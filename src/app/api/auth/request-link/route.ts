@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createEmailProvider } from "@/adapters/email";
+import { createEmailProvider, renderVerificationEmail } from "@/adapters/email";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { authenticateOrRegisterUser } from "@/application/runtime-state";
 import { issueToken } from "@/application/tokens";
@@ -68,24 +68,15 @@ export async function POST(request: Request) {
     const unsubscribeUrl = `${config.appBaseUrl}/api/unsubscribe?token=${encodeURIComponent(unsubToken.rawToken)}&locale=${locale}`;
     const emailProvider = createEmailProvider(config);
     await emailProvider
-      .send({
-        notificationKey: `verify_email:${result.user.id}:${verification.tokenHash.slice(0, 12)}`,
-        locale,
-        unsubscribeUrl,
-        to: result.user.email,
-        subject:
-          locale === "fr"
-            ? "SilentDiff : confirmez votre adresse email"
-            : "SilentDiff: verify your email address",
-        html:
-          locale === "fr"
-            ? `<p>Bienvenue sur SilentDiff.</p><p><a href="${verifyUrl}">Confirmer mon adresse email</a> (lien valable 24 heures).</p>`
-            : `<p>Welcome to SilentDiff.</p><p><a href="${verifyUrl}">Verify my email address</a> (valid for 24 hours).</p>`,
-        text:
-          locale === "fr"
-            ? `Bienvenue sur SilentDiff. Confirmez votre email : ${verifyUrl}`
-            : `Welcome to SilentDiff. Verify your email: ${verifyUrl}`,
-      })
+      .send(
+        renderVerificationEmail({
+          notificationKey: `verify_email:${result.user.id}:${verification.tokenHash.slice(0, 12)}`,
+          to: result.user.email,
+          locale,
+          verifyUrl,
+          unsubscribeUrl,
+        }),
+      )
       .catch(() => {
         // Non-fatal in local dev if mail provider is unreachable
       });

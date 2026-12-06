@@ -32,6 +32,69 @@ export function hashRecipientForLog(email: string): string {
     .slice(0, 16);
 }
 
+function escapeHtml(s: string): string {
+  return s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+const RADAR_LOGO_SVG = `<svg width="24" height="24" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SilentDiff" style="vertical-align:middle;display:inline-block;">
+  <circle cx="16" cy="16" r="14" stroke="#1d5bff" stroke-width="2.2"/>
+  <circle cx="16" cy="16" r="8.5" stroke="#1d5bff" stroke-width="1.8" stroke-opacity="0.55"/>
+  <path d="M16 16L25.5 9.5" stroke="#1d5bff" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="16" cy="16" r="2.6" fill="#1d5bff"/>
+</svg>`;
+
+function renderEmailShell(params: {
+  readonly locale: Locale;
+  readonly preheader: string;
+  readonly title: string;
+  readonly bodyHtml: string;
+  readonly ctaLabel: string;
+  readonly ctaUrl: string;
+  readonly footerHtml: string;
+}): string {
+  return `<!doctype html>
+<html lang="${params.locale}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtml(params.title)}</title>
+</head>
+<body style="margin:0;padding:32px 16px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0b111a;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(params.preheader)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;margin:0 auto;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+    <tr>
+      <td style="padding:22px 28px;border-bottom:1px solid #f1f5f9;">
+        <table role="presentation" cellspacing="0" cellpadding="0">
+          <tr>
+            <td style="padding-right:10px;">${RADAR_LOGO_SVG}</td>
+            <td style="font-size:16px;font-weight:700;letter-spacing:-0.02em;color:#0b111a;">SilentDiff</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:28px;">
+        <h1 style="margin:0 0 14px;font-size:20px;line-height:1.3;letter-spacing:-0.02em;color:#0b111a;">${escapeHtml(params.title)}</h1>
+        ${params.bodyHtml}
+        <p style="margin:24px 0 0;">
+          <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;padding:11px 20px;border-radius:9999px;background-color:#1d5bff;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;">${escapeHtml(params.ctaLabel)}</a>
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:18px 28px;background-color:#f8fafc;border-top:1px solid #f1f5f9;font-size:12px;line-height:1.55;color:#64748b;">
+        ${params.footerHtml}
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
 /**
  * Builds accessible bilingual (EN/FR) change-alert email content (HTML + plaintext).
  */
@@ -53,43 +116,112 @@ export function renderChangeAlertEmail(params: {
 
   const text = isFr
     ? [
-        `${params.companyName} (${params.documentTitle})`,
+        `${params.companyName} · ${params.documentTitle}`,
         "",
         params.summary,
         "",
-        `Voir le comparateur : ${params.viewUrl}`,
-        `Source officielle : ${params.sourceUrl}`,
+        `Ouvrir le comparateur : ${params.viewUrl}`,
+        `Page officielle : ${params.sourceUrl}`,
         "",
-        "Ceci est un suivi automatisé de changements publics et ne constitue pas un avis juridique.",
-        `Se désabonner en un clic : ${params.unsubscribeUrl}`,
+        "Suivi automatisé de pages publiques (ne constitue pas un avis juridique).",
+        `Se désabonner : ${params.unsubscribeUrl}`,
       ].join("\n")
     : [
-        `${params.companyName} (${params.documentTitle})`,
+        `${params.companyName} · ${params.documentTitle}`,
         "",
         params.summary,
         "",
-        `Inspect comparison: ${params.viewUrl}`,
-        `Official source: ${params.sourceUrl}`,
+        `Open diff viewer: ${params.viewUrl}`,
+        `Official page: ${params.sourceUrl}`,
         "",
-        "This is an automated record of observed public changes and is not legal advice.",
-        `One-click unsubscribe: ${params.unsubscribeUrl}`,
+        "Automated public page monitoring (not legal advice).",
+        `Unsubscribe: ${params.unsubscribeUrl}`,
       ].join("\n");
 
-  const escapeHtml = (s: string) =>
-    s
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;");
+  const bodyHtml = `
+    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;">${escapeHtml(params.summary)}</p>
+    <div style="padding:12px 14px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#475569;">
+      <strong style="color:#0b111a;">${isFr ? "Page officielle" : "Official page"}:</strong><br/>
+      <a href="${escapeHtml(params.sourceUrl)}" style="color:#1d5bff;word-break:break-all;">${escapeHtml(params.sourceUrl)}</a>
+    </div>`;
 
-  const html = `<!doctype html><html lang="${params.locale}"><body style="font-family:system-ui,sans-serif;color:#0b111a;max-width:600px;margin:0 auto;padding:24px;">
-<h2 style="margin:0 0 12px;">${escapeHtml(params.companyName)}: ${escapeHtml(params.documentTitle)}</h2>
-<p style="line-height:1.6;color:#334155;">${escapeHtml(params.summary)}</p>
-<p style="margin:20px 0;"><a href="${escapeHtml(params.viewUrl)}" style="display:inline-block;padding:10px 18px;border-radius:9999px;background:#1d5bff;color:#ffffff;text-decoration:none;font-weight:600;">${isFr ? "Voir le changement et le diff" : "Review change and diff"}</a></p>
-<p style="font-size:13px;color:#64748b;">${isFr ? "Source officielle" : "Official source"}: <a href="${escapeHtml(params.sourceUrl)}">${escapeHtml(params.sourceUrl)}</a></p>
-<hr style="border:0;border-top:1px solid #e2e8f0;margin:20px 0;"/>
-<p style="font-size:12px;color:#64748b;">${isFr ? "Ne constitue pas un avis juridique." : "Not legal advice."} <a href="${escapeHtml(params.unsubscribeUrl)}">${isFr ? "Se désabonner" : "Unsubscribe"}</a></p>
-</body></html>`;
+  const footerHtml = isFr
+    ? `Suivi automatisé de pages publiques. Ne constitue pas un avis juridique. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Se désabonner en un clic</a>`
+    : `Automated public page monitoring. Not legal advice. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">One-click unsubscribe</a>`;
+
+  const html = renderEmailShell({
+    locale: params.locale,
+    preheader: params.summary.slice(0, 110),
+    title: `${params.companyName}: ${params.documentTitle}`,
+    bodyHtml,
+    ctaLabel: isFr ? "Voir le diff exact" : "Inspect exact diff",
+    ctaUrl: params.viewUrl,
+    footerHtml,
+  });
+
+  return {
+    notificationKey: params.notificationKey,
+    to: params.to,
+    locale: params.locale,
+    subject,
+    html,
+    text,
+    unsubscribeUrl: params.unsubscribeUrl,
+  };
+}
+
+/**
+ * Builds accessible bilingual (EN/FR) email-verification message (HTML + plaintext).
+ */
+export function renderVerificationEmail(params: {
+  readonly notificationKey: string;
+  readonly to: string;
+  readonly locale: Locale;
+  readonly verifyUrl: string;
+  readonly unsubscribeUrl: string;
+}): EmailMessage {
+  const isFr = params.locale === "fr";
+  const subject = isFr
+    ? "[SilentDiff] Confirmez votre adresse email"
+    : "[SilentDiff] Confirm your email address";
+
+  const text = isFr
+    ? [
+        "Confirmez votre adresse email pour activer vos alertes SilentDiff.",
+        "",
+        `Confirmer mon email : ${params.verifyUrl}`,
+        "",
+        "Ce lien expire dans 24 heures.",
+      ].join("\n")
+    : [
+        "Confirm your email address to activate your SilentDiff alerts.",
+        "",
+        `Confirm email: ${params.verifyUrl}`,
+        "",
+        "This link expires in 24 hours.",
+      ].join("\n");
+
+  const bodyHtml = `<p style="margin:0;font-size:15px;line-height:1.6;color:#334155;">${
+    isFr
+      ? "Cliquez ci-dessous pour confirmer votre adresse email et recevoir vos alertes SilentDiff. Ce lien à usage unique est valable 24 heures."
+      : "Click below to confirm your email address and receive your SilentDiff alerts. This single-use link is valid for 24 hours."
+  }</p>`;
+
+  const footerHtml = isFr
+    ? "Vous n'avez pas créé de compte SilentDiff ? Ignorez simplement cet email."
+    : "Did not create a SilentDiff account? You can safely ignore this email.";
+
+  const html = renderEmailShell({
+    locale: params.locale,
+    preheader: isFr
+      ? "Confirmez votre email SilentDiff (valable 24 h)."
+      : "Confirm your SilentDiff email (valid 24h).",
+    title: isFr ? "Confirmez votre adresse email" : "Confirm your email address",
+    bodyHtml,
+    ctaLabel: isFr ? "Confirmer mon email" : "Confirm my email",
+    ctaUrl: params.verifyUrl,
+    footerHtml,
+  });
 
   return {
     notificationKey: params.notificationKey,
@@ -115,41 +247,48 @@ export function renderPasswordResetEmail(params: {
 }): EmailMessage {
   const isFr = params.locale === "fr";
   const subject = isFr
-    ? "[SilentDiff] Réinitialisation de votre mot de passe"
+    ? "[SilentDiff] Réinitialisation du mot de passe"
     : "[SilentDiff] Reset your password";
 
   const text = isFr
     ? [
-        "Vous avez demandé la réinitialisation du mot de passe de votre compte SilentDiff.",
+        "Vous avez demandé un nouveau mot de passe pour votre compte SilentDiff.",
         "",
         `Choisir un nouveau mot de passe : ${params.resetUrl}`,
         "",
-        `Ce lien à usage unique expire dans ${params.expiresMinutes} minutes.`,
-        "Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet email.",
+        `Lien à usage unique valable ${params.expiresMinutes} minutes.`,
+        "Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.",
       ].join("\n")
     : [
-        "You requested a password reset for your SilentDiff account.",
+        "You requested a new password for your SilentDiff account.",
         "",
         `Set a new password: ${params.resetUrl}`,
         "",
-        `This single-use link expires in ${params.expiresMinutes} minutes.`,
-        "If you did not request this change, you can safely ignore this email.",
+        `Single-use link valid for ${params.expiresMinutes} minutes.`,
+        "If you did not request this, ignore this email.",
       ].join("\n");
 
-  const escapeHtml = (s: string) =>
-    s
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;");
+  const bodyHtml = `<p style="margin:0;font-size:15px;line-height:1.6;color:#334155;">${
+    isFr
+      ? `Cliquez ci-dessous pour définir un nouveau mot de passe. Ce lien à usage unique expire dans ${params.expiresMinutes} minutes.`
+      : `Click below to set a new password. This single-use link expires in ${params.expiresMinutes} minutes.`
+  }</p>`;
 
-  const html = `<!doctype html><html lang="${params.locale}"><body style="font-family:system-ui,sans-serif;color:#0b111a;max-width:600px;margin:0 auto;padding:24px;">
-<h2 style="margin:0 0 12px;">${isFr ? "Réinitialiser votre mot de passe" : "Reset your password"}</h2>
-<p style="line-height:1.6;color:#334155;">${isFr ? "Cliquez sur le bouton ci-dessous pour définir un nouveau mot de passe pour votre compte SilentDiff." : "Click the button below to choose a new password for your SilentDiff account."}</p>
-<p style="margin:20px 0;"><a href="${escapeHtml(params.resetUrl)}" style="display:inline-block;padding:10px 18px;border-radius:9999px;background:#1d5bff;color:#ffffff;text-decoration:none;font-weight:600;">${isFr ? "Définir un nouveau mot de passe" : "Set new password"}</a></p>
-<p style="font-size:13px;color:#64748b;">${isFr ? `Ce lien à usage unique expire dans ${params.expiresMinutes} minutes.` : `This single-use link expires in ${params.expiresMinutes} minutes.`}</p>
-<p style="font-size:12px;color:#64748b;">${isFr ? "Si vous n'êtes pas à l'origine de cette demande, ignorez cet email." : "If you did not request this reset, ignore this email."}</p>
-</body></html>`;
+  const footerHtml = isFr
+    ? "Si vous n'avez pas demandé cette réinitialisation, votre mot de passe actuel reste inchangé."
+    : "If you did not request this reset, your current password remains unchanged.";
+
+  const html = renderEmailShell({
+    locale: params.locale,
+    preheader: isFr
+      ? `Lien de réinitialisation SilentDiff (${params.expiresMinutes} min).`
+      : `SilentDiff password reset link (${params.expiresMinutes} min).`,
+    title: isFr ? "Réinitialiser votre mot de passe" : "Reset your password",
+    bodyHtml,
+    ctaLabel: isFr ? "Choisir un nouveau mot de passe" : "Set new password",
+    ctaUrl: params.resetUrl,
+    footerHtml,
+  });
 
   return {
     notificationKey: params.notificationKey,
