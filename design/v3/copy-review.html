@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff. Feuille de relecture et annotation des textes (EN / FR)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0b111a; background: #ffffff; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 36px 24px 64px; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; padding-bottom: 20px; border-bottom: 1px solid #d8e0ec; margin-bottom: 28px; }
+    h1 { margin: 0 0 6px; font-size: 1.625rem; letter-spacing: -0.02em; }
+    h2 { margin: 32px 0 12px; font-size: 1.125rem; color: #1649d4; border-bottom: 1px solid #e5eaf2; padding-bottom: 6px; }
+    p.sub { margin: 0; color: #475569; max-width: 640px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    button { font: inherit; font-size: 0.875rem; font-weight: 600; padding: 8px 16px; border-radius: 9999px; border: 1px solid #d8e0ec; background: #fff; cursor: pointer; }
+    button.primary { background: #1d5bff; color: #fff; border-color: #1d5bff; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { text-align: left; vertical-align: top; padding: 12px 10px; border-bottom: 1px solid #e5eaf2; font-size: 0.875rem; }
+    th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; background: #f8fafc; }
+    td[contenteditable="true"] { background: #ffffff; }
+    td[contenteditable="true"]:focus { outline: 2px solid #1d5bff; background: #eff5ff; }
+    .key { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.75rem; color: #475569; width: 150px; }
+    .note { width: 190px; color: #475569; }
+    @media print { .actions { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>SilentDiff. Feuille de relecture des textes (EN / FR)</h1>
+        <p class="sub">Cliquez sur n'importe quelle cellule EN, FR ou Note pour corriger ou annoter directement le texte, puis exportez vos modifications en Markdown.</p>
+      </div>
+      <div class="actions">
+        <button type="button" onclick="window.print()">Imprimer / PDF</button>
+        <button type="button" class="primary" id="export-md">Exporter en Markdown</button>
+      </div>
+    </header>
+
+    <h2>1. Landing page (index.html, Radar Stage)</h2>
+    <table>
+      <thead><tr><th>Bloc</th><th>English (editable)</th><th>Francais (editable)</th><th>Vos notes / corrections</th></tr></thead>
+      <tbody>
+        <tr><td class="key">hero.eyebrow</td><td contenteditable="true">Open-source web transparency</td><td contenteditable="true">Transparence open source du web</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">hero.title</td><td contenteditable="true">Stay informed when the web changes.</td><td contenteditable="true">Restez informe quand le web evolue.</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">hero.subtitle</td><td contenteditable="true">Follow the companies you rely on. SilentDiff finds their official terms, privacy policies, pricing, and public docs, then alerts you when something important changes.</td><td contenteditable="true">Suivez les entreprises que vous utilisez au quotidien. SilentDiff trouve leurs conditions officielles, politiques de confidentialite, tarifs et documentations, puis vous alerte quand un changement important survient.</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">discovery.cta</td><td contenteditable="true">Discover official documents</td><td contenteditable="true">Decouvrir les documents officiels</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">showcase.title</td><td contenteditable="true">Clear context directly on the words that changed.</td><td contenteditable="true">Un contexte clair directement sur les mots modifies.</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">audience.title</td><td contenteditable="true">Useful whether you are an individual, a team, or a compliance lead.</td><td contenteditable="true">Utile que vous soyez un particulier, une equipe ou un responsable conformite.</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">byok.title</td><td contenteditable="true">Are you a developer? Deploy SilentDiff yourself with your own keys.</td><td contenteditable="true">Vous etes developpeur ? Deployez SilentDiff chez vous avec vos propres cles.</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">byok.body</td><td contenteditable="true">Bring Your Own Keys (BYOK): plug in your Context.dev API key for reliable web monitoring, choose the AI model you prefer (Claude, OpenAI, or Gemini) to explain variations, and connect Resend or your own SMTP server for alerts.</td><td contenteditable="true">Mode Bring Your Own Keys (BYOK) : branchez votre cle API Context.dev pour la surveillance web, choisissez le modele IA de votre choix (Claude, OpenAI ou Gemini) pour analyser les variations, et connectez Resend ou votre serveur SMTP pour les alertes.</td><td class="note" contenteditable="true"></td></tr>
+      </tbody>
+    </table>
+
+    <h2>2. Catalogue public (companies.html)</h2>
+    <table>
+      <thead><tr><th>Bloc</th><th>English (editable)</th><th>Francais (editable)</th><th>Vos notes / corrections</th></tr></thead>
+      <tbody>
+        <tr><td class="key">companies.title</td><td contenteditable="true">Companies tracked in the shared catalogue</td><td contenteditable="true">Entreprises suivies dans le catalogue partage</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">companies.lead</td><td contenteditable="true">Follow official public sources already verified by SilentDiff. Personal alerts and full change history live inside your account dashboard.</td><td contenteditable="true">Suivez les sources publiques officielles deja verifiees par SilentDiff. Vos alertes personnelles et l'historique detaille vivent dans votre tableau de bord.</td><td class="note" contenteditable="true"></td></tr>
+      </tbody>
+    </table>
+
+    <h2>3. Espace compte (dashboard.html & change.html)</h2>
+    <table>
+      <thead><tr><th>Bloc</th><th>English (editable)</th><th>Francais (editable)</th><th>Vos notes / corrections</th></tr></thead>
+      <tbody>
+        <tr><td class="key">dashboard.title</td><td contenteditable="true">Alerts & recent changes</td><td contenteditable="true">Alertes et changements recents</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">dashboard.tabs</td><td contenteditable="true">Recent changes | Followed sources</td><td contenteditable="true">Changements recents | Sources suivies</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">dashboard.error</td><td contenteditable="true">This page temporarily blocked our automated check. Your previous version is safely kept and no false removal was recorded. We will retry automatically tomorrow, or you can open the official page directly.</td><td contenteditable="true">Cette page a temporairement bloque notre controle automatise. Votre version precedente est conservee et aucune fausse suppression n'a ete enregistree. Nouvelle tentative demain, ou ouvrez la page officielle directement.</td><td class="note" contenteditable="true"></td></tr>
+      </tbody>
+    </table>
+
+    <h2>4. Documentation & auto-hebergement (docs.html)</h2>
+    <table>
+      <thead><tr><th>Bloc</th><th>English (editable)</th><th>Francais (editable)</th><th>Vos notes / corrections</th></tr></thead>
+      <tbody>
+        <tr><td class="key">docs.title</td><td contenteditable="true">How SilentDiff works and how to self-host it</td><td contenteditable="true">Comment fonctionne SilentDiff et comment l'auto-heberger</td><td class="note" contenteditable="true"></td></tr>
+        <tr><td class="key">docs.byok</td><td contenteditable="true">If you are a developer, you can run SilentDiff yourself with Docker Compose and PostgreSQL. Supply your own API keys so you control your spend, retention, and AI model choice.</td><td contenteditable="true">Si vous etes developpeur, vous pouvez heberger SilentDiff vous-meme avec Docker Compose et PostgreSQL. Utilisez vos propres cles API pour maitriser vos couts, votre retention et votre modele IA.</td><td class="note" contenteditable="true"></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    document.getElementById("export-md").onclick = function () {
+      let md = "# SilentDiff Copy Review Export\n\n";
+      document.querySelectorAll("h2").forEach((h2) => {
+        md += "## " + h2.textContent + "\n\n";
+        const tbl = h2.nextElementSibling;
+        tbl.querySelectorAll("tbody tr").forEach((tr) => {
+          const cells = tr.querySelectorAll("td");
+          md += `- **${cells[0].textContent}**\n  - EN: ${cells[1].textContent.trim()}\n  - FR: ${cells[2].textContent.trim()}\n`;
+          if (cells[3].textContent.trim()) md += `  - Note: ${cells[3].textContent.trim()}\n`;
+        });
+        md += "\n";
+      });
+      const blob = new Blob([md], { type: "text/markdown" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "silentdiff-copy-review.md";
+      a.click();
+    };
+  </script>
+</body>
+</html>

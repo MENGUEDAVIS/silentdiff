@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff. Account Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link" data-en="Skip to main content" data-fr="Aller au contenu principal">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand">
+        <svg class="brand-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M18 3.5A14.5 14.5 0 1 1 5.8 10.2" stroke="#1D5BFF" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M18 8.5A9.5 9.5 0 1 1 10.2 23.4" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="3.4" stroke="#1D5BFF" stroke-width="2.6"/>
+          <g class="radar-needle">
+            <line x1="20.4" y1="15.6" x2="27.2" y2="8.8" stroke="#1D5BFF" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="7.8" r="2.6" fill="#1D5BFF"/>
+          </g>
+        </svg>
+        <span>SilentDiff</span>
+      </a>
+      <nav class="nav-desktop" aria-label="Primary">
+        <a href="./index.html" data-en="Discover" data-fr="Decouvrir">Discover</a>
+        <a href="./companies.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./docs.html" data-en="Docs" data-fr="Documentation">Docs</a>
+        <a href="./dashboard.html" aria-current="page" data-en="Dashboard" data-fr="Tableau de bord">Dashboard</a>
+      </nav>
+      <div class="header-actions">
+        <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+        <a href="./index.html#radar-discovery" class="btn-pill btn-accent" data-en="+ Follow a company" data-fr="+ Suivre une entreprise">+ Follow a company</a>
+      </div>
+      <button class="mobile-menu-btn" type="button" data-mobile-menu-btn aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">☰</button>
+    </div>
+    <div id="mobile-drawer" class="mobile-drawer" hidden>
+      <nav class="mobile-drawer-nav" aria-label="Mobile">
+        <a href="./index.html" data-en="Discover" data-fr="Decouvrir">Discover</a>
+        <a href="./companies.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./docs.html" data-en="Docs" data-fr="Documentation">Docs</a>
+        <a href="./dashboard.html" aria-current="page" data-en="Dashboard" data-fr="Tableau de bord">Dashboard</a>
+      </nav>
+      <div class="mobile-drawer-controls">
+        <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="section" style="padding: 44px 0 72px; border-top: none;">
+      <div class="container" style="max-width: 960px;">
+        <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 24px;">
+          <div>
+            <div class="section-kicker" data-en="Your account" data-fr="Votre compte">Your account</div>
+            <h1 class="section-title" style="margin-bottom: 6px;" data-en="Alerts & recent changes" data-fr="Alertes et changements recents">Alerts &amp; recent changes</h1>
+            <p class="section-lead" data-en="Everything you follow lives here. Subscriptions last 30 days and renew only when you confirm." data-fr="Tout ce que vous suivez est regroupe ici. Les abonnements durent 30 jours et ne se renouvellent que sur votre confirmation.">
+              Everything you follow lives here. Subscriptions last 30 days and renew only when you confirm.
+            </p>
+          </div>
+          <div class="tab-bar" role="tablist" aria-label="Dashboard sections">
+            <button id="dash-tab-changes" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="dash-panel-changes" data-en="Recent changes" data-fr="Changements recents">Recent changes</button>
+            <button id="dash-tab-alerts" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="dash-panel-alerts" data-en="Followed sources (3)" data-fr="Sources suivies (3)">Followed sources (3)</button>
+          </div>
+        </div>
+
+        <!-- TAB 1: Personalized Recent Changes (Inside Account) -->
+        <div id="dash-panel-changes" role="tabpanel" aria-labelledby="dash-tab-changes" style="border-top: 1px solid var(--border-default);">
+          <article class="list-item-row">
+            <div class="list-item-top">
+              <div class="company-id">
+                <img src="https://media.brand.dev/f84ec17d-0743-4adf-9692-5c8c7cf4c65f.svg" alt="Stripe" />
+                <div>
+                  <strong>Stripe, Pricing &amp; Fees</strong>
+                  <div style="font-size: 0.8125rem; color: var(--text-muted);" data-en="Observed Dec 5, 2026" data-fr="Observe le 5 dec. 2026">Observed Dec 5, 2026</div>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <span class="badge badge-warn" data-en="Pricing update" data-fr="Changement tarifaire">Pricing update</span>
+                <a href="./change.html" class="btn-pill btn-outline-blue" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="Read brief & diff →" data-fr="Lire le resume et diff →">Read brief &amp; diff →</a>
+              </div>
+            </div>
+            <p style="margin: 0; color: var(--text-secondary); font-size: 0.9375rem;" data-en="Starter seat pricing moved from $9 to $19 per month, and unused monthly credits now expire at the end of each billing cycle instead of rolling over for 30 days." data-fr="Le tarif Starter passe de 9 $ a 19 $ par mois, et les credits mensuels inutilises expirent a la fin du cycle au lieu d'etre reportes 30 jours.">
+              Starter seat pricing moved from $9 to $19 per month, and unused monthly credits now expire at the end of each billing cycle instead of rolling over for 30 days.
+            </p>
+          </article>
+
+          <article class="list-item-row">
+            <div class="list-item-top">
+              <div class="company-id">
+                <img class="logo-invert-dark" src="https://media.brand.dev/3b0c65ee-7044-4a6b-9d77-bf8c1e59e2fa.png" alt="GitHub" />
+                <div>
+                  <strong>GitHub, Terms of Service</strong>
+                  <div style="font-size: 0.8125rem; color: var(--text-muted);" data-en="Observed Dec 2, 2026" data-fr="Observe le 2 dec. 2026">Observed Dec 2, 2026</div>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <span class="badge badge-blue" data-en="Terms update" data-fr="Conditions d'utilisation">Terms update</span>
+                <a href="./change.html" class="btn-pill btn-outline" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="Read brief & diff →" data-fr="Lire le resume et diff →">Read brief &amp; diff →</a>
+              </div>
+            </div>
+            <p style="margin: 0; color: var(--text-secondary); font-size: 0.9375rem;" data-en="Clarified acceptable automated access rules for public repositories and updated notice periods for policy revisions." data-fr="Clarification des regles d'acces automatise sur les depots publics et mise a jour des delais de preavis.">
+              Clarified acceptable automated access rules for public repositories and updated notice periods for policy revisions.
+            </p>
+          </article>
+        </div>
+
+        <!-- TAB 2: Followed Sources & Alert Controls -->
+        <div id="dash-panel-alerts" role="tabpanel" aria-labelledby="dash-tab-alerts" hidden style="border-top: 1px solid var(--border-default);">
+          <article class="list-item-row">
+            <div class="list-item-top">
+              <div class="company-id">
+                <img src="https://media.brand.dev/f84ec17d-0743-4adf-9692-5c8c7cf4c65f.svg" alt="Stripe" />
+                <div>
+                  <strong>Stripe, Pricing &amp; Fees</strong>
+                  <div style="font-size: 0.8125rem; color: var(--text-muted);" data-en="Next check tomorrow at 06:00, ends Jan 2, 2027" data-fr="Prochain controle demain a 06h00, fin le 2 janv. 2027">Next check tomorrow at 06:00, ends Jan 2, 2027</div>
+                </div>
+              </div>
+              <span class="badge badge-ok" data-en="Active" data-fr="Actif">Active</span>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <a href="./change.html" class="btn-pill btn-outline" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="View history" data-fr="Voir l'historique">View history</a>
+              <button type="button" class="btn-pill btn-outline" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="Unsubscribe" data-fr="Se desabonner">Unsubscribe</button>
+            </div>
+          </article>
+
+          <article class="list-item-row">
+            <div class="list-item-top">
+              <div class="company-id">
+                <img class="logo-invert-dark" src="https://media.brand.dev/a7b47394-c02c-46a9-91f9-1c4837404086.svg" alt="OpenAI" />
+                <div>
+                  <strong>OpenAI, Privacy Policy</strong>
+                  <div style="font-size: 0.8125rem; color: var(--text-muted);" data-en="Next check tomorrow at 05:30, ends Dec 9, 2026" data-fr="Prochain controle demain a 05h30, fin le 9 dec. 2026">Next check tomorrow at 05:30, ends Dec 9, 2026</div>
+                </div>
+              </div>
+              <span class="badge badge-warn" data-en="Ending in 3 days" data-fr="Expire dans 3 jours">Ending in 3 days</span>
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button type="button" class="btn-pill btn-accent" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="Renew for 30 days" data-fr="Renouveler 30 jours">Renew for 30 days</button>
+              <button type="button" class="btn-pill btn-outline" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="Cancel alert" data-fr="Annuler l'alerte">Cancel alert</button>
+            </div>
+          </article>
+
+          <article class="list-item-row">
+            <div class="list-item-top">
+              <div class="company-id">
+                <img class="logo-invert-dark" src="https://media.brand.dev/0a7f8891-c898-4781-9032-d0b2f53e15a5.svg" alt="Notion" />
+                <div>
+                  <strong>Notion, Master Subscription Agreement</strong>
+                  <div style="font-size: 0.8125rem; color: var(--text-muted);" data-en="Last checked yesterday" data-fr="Dernier controle hier">Last checked yesterday</div>
+                </div>
+              </div>
+              <span class="badge badge-err" data-en="Temporarily unreachable" data-fr="Temporairement inaccessible">Temporarily unreachable</span>
+            </div>
+            <div class="notice-inline is-err" data-en="This page temporarily blocked our automated check. Your previous version is safely kept and no false removal was recorded. We will retry automatically tomorrow, or you can open the official page directly." data-fr="Cette page a temporairement bloque notre controle automatise. Votre version precedente est conservee et aucune fausse suppression n'a ete enregistree. Nouvelle tentative demain, ou ouvrez la page officielle directement.">
+              This page temporarily blocked our automated check. Your previous version is safely kept and no false removal was recorded. We will retry automatically tomorrow, or you can open the official page directly.
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <a href="https://www.notion.so/terms" target="_blank" rel="noreferrer" class="btn-pill btn-outline" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="Open official page ↗" data-fr="Ouvrir la page officielle ↗">Open official page ↗</a>
+              <button type="button" class="btn-pill btn-outline" style="padding: 6px 14px; font-size: 0.8125rem;" data-en="Cancel alert" data-fr="Annuler l'alerte">Cancel alert</button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+  <script>
+    (function () {
+      const tCh = document.getElementById("dash-tab-changes");
+      const tAl = document.getElementById("dash-tab-alerts");
+      const pCh = document.getElementById("dash-panel-changes");
+      const pAl = document.getElementById("dash-panel-alerts");
+      tCh.onclick = () => { tCh.setAttribute("aria-selected", "true"); tAl.setAttribute("aria-selected", "false"); pCh.hidden = false; pAl.hidden = true; };
+      tAl.onclick = () => { tCh.setAttribute("aria-selected", "false"); tAl.setAttribute("aria-selected", "true"); pCh.hidden = true; pAl.hidden = false; };
+    })();
+  </script>
+</body>
+</html>

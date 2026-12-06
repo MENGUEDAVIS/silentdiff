@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff. Documentation & Self-Hosting (BYOK)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link" data-en="Skip to main content" data-fr="Aller au contenu principal">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand">
+        <svg class="brand-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M18 3.5A14.5 14.5 0 1 1 5.8 10.2" stroke="#1D5BFF" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M18 8.5A9.5 9.5 0 1 1 10.2 23.4" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="3.4" stroke="#1D5BFF" stroke-width="2.6"/>
+          <g class="radar-needle">
+            <line x1="20.4" y1="15.6" x2="27.2" y2="8.8" stroke="#1D5BFF" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="7.8" r="2.6" fill="#1D5BFF"/>
+          </g>
+        </svg>
+        <span>SilentDiff</span>
+      </a>
+      <nav class="nav-desktop" aria-label="Primary">
+        <a href="./index.html" data-en="Discover" data-fr="Decouvrir">Discover</a>
+        <a href="./companies.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./docs.html" aria-current="page" data-en="Docs" data-fr="Documentation">Docs</a>
+        <a href="./dashboard.html" data-en="Dashboard" data-fr="Tableau de bord">Dashboard</a>
+      </nav>
+      <div class="header-actions">
+        <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+        <a href="https://github.com/MENGUEDAVIS/silentdiff" class="btn-pill btn-ink" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>
+      <button class="mobile-menu-btn" type="button" data-mobile-menu-btn aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">☰</button>
+    </div>
+    <div id="mobile-drawer" class="mobile-drawer" hidden>
+      <nav class="mobile-drawer-nav" aria-label="Mobile">
+        <a href="./index.html" data-en="Discover" data-fr="Decouvrir">Discover</a>
+        <a href="./companies.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./docs.html" aria-current="page" data-en="Docs" data-fr="Documentation">Docs</a>
+        <a href="./dashboard.html" data-en="Dashboard" data-fr="Tableau de bord">Dashboard</a>
+      </nav>
+      <div class="mobile-drawer-controls">
+        <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="section" style="padding: 48px 0 72px; border-top: none;">
+      <div class="container" style="max-width: 880px;">
+        <div class="section-kicker" data-en="Documentation" data-fr="Documentation">Documentation</div>
+        <h1 class="section-title" data-en="How SilentDiff works and how to self-host it" data-fr="Comment fonctionne SilentDiff et comment l'auto-heberger">How SilentDiff works and how to self-host it</h1>
+        <p class="section-lead" data-en="SilentDiff runs the exact same open-source core in hosted mode and on your own server. No feature gating, no mandatory cloud account." data-fr="SilentDiff execute exactement le meme coeur open source en version hebergee et sur votre propre serveur. Aucune fonctionnalite bridee, aucun compte obligatoire.">
+          SilentDiff runs the exact same open-source core in hosted mode and on your own server. No feature gating, no mandatory cloud account.
+        </p>
+
+        <div class="hairline-cols-3" style="grid-template-columns: 1fr 1fr; margin-bottom: 40px;">
+          <div class="hairline-col">
+            <h3 data-en="1. Discovery & verification" data-fr="1. Decouverte et verification">1. Discovery &amp; verification</h3>
+            <p data-en="When you submit a company domain, SilentDiff maps official legal, privacy, pricing, and documentation pages on verified subdomains. Nothing starts until you select documents and confirm your email." data-fr="Lorsque vous entrez un domaine, SilentDiff identifie les pages legales, tarifaires et documentaires officielles. Rien ne demarre avant votre selection et la confirmation de votre email.">When you submit a company domain, SilentDiff maps official legal, privacy, pricing, and documentation pages on verified subdomains. Nothing starts until you select documents and confirm your email.</p>
+          </div>
+          <div class="hairline-col">
+            <h3 data-en="2. Deterministic diff, then optional AI" data-fr="2. Diff deterministe, puis IA optionnelle">2. Deterministic diff, then optional AI</h3>
+            <p data-en="Every snapshot is hashed and compared deterministically first. When a real text change occurs, your chosen AI provider explains the impact while citing exact before and after passages." data-fr="Chaque capture est hachee et comparee de maniere deterministe. Lorsqu'un vrai changement apparait, le modele IA de votre choix explique l'impact en citant les passages exacts.">Every snapshot is hashed and compared deterministically first. When a real text change occurs, your chosen AI provider explains the impact while citing exact before and after passages.</p>
+          </div>
+        </div>
+
+        <h2 style="font-size: 1.375rem; margin: 0 0 10px;" data-en="Deploy on your own infrastructure (Bring Your Own Keys)" data-fr="Deployer sur votre propre infrastructure (Bring Your Own Keys)">Deploy on your own infrastructure (Bring Your Own Keys)</h2>
+        <p style="color: var(--text-secondary); margin: 0 0 18px;" data-en="If you are a developer, you can run SilentDiff yourself with Docker Compose and PostgreSQL. Supply your own API keys so you control your spend, retention, and AI model choice." data-fr="Si vous etes developpeur, vous pouvez heberger SilentDiff vous-meme avec Docker Compose et PostgreSQL. Utilisez vos propres cles API pour maitriser vos couts, votre retention et votre modele IA.">
+          If you are a developer, you can run SilentDiff yourself with Docker Compose and PostgreSQL. Supply your own API keys so you control your spend, retention, and AI model choice.
+        </p>
+
+        <div class="byok-terminal" style="margin-bottom: 28px;">
+          <div class="byok-terminal-head mono">
+            <span>Quickstart</span>
+            <span>Apache-2.0 (Proposed)</span>
+          </div>
+          <pre class="mono">git clone https://github.com/MENGUEDAVIS/silentdiff.git
+cd silentdiff
+cp .env.example .env
+
+<span class="byok-com"># Required for live monitoring</span>
+<span class="byok-key">CONTEXT_DEV_API_KEY</span>=<span class="byok-val">ctx_live_...</span>
+
+<span class="byok-com"># Optional AI analysis (bring your own key: Claude, OpenAI, or Gemini)</span>
+<span class="byok-key">AI_PROVIDER</span>=<span class="byok-val">anthropic</span>
+<span class="byok-key">ANTHROPIC_API_KEY</span>=<span class="byok-val">sk-ant-...</span>
+
+<span class="byok-com"># Email alerts (Resend or any SMTP server)</span>
+<span class="byok-key">EMAIL_PROVIDER</span>=<span class="byok-val">smtp</span>
+<span class="byok-key">SMTP_URL</span>=<span class="byok-val">smtp://user:pass@mail.example.com:587</span>
+
+docker compose up -d</pre>
+        </div>
+
+        <h2 id="security" style="font-size: 1.25rem; margin: 0 0 8px;" data-en="Security & privacy guarantees" data-fr="Garanties de securite et confidentialite">Security &amp; privacy guarantees</h2>
+        <p id="privacy" style="color: var(--text-secondary); margin: 0 0 24px;" data-en="All external URLs pass strict SSRF and public DNS validation. Incoming Context.dev webhooks are verified over raw request bytes with HMAC-SHA256 before JSON parsing. Monitored page content is treated strictly as untrusted data and can never execute instructions." data-fr="Toutes les URL externes passent une validation stricte SSRF et DNS public. Les webhooks Context.dev sont verifies par HMAC-SHA256 sur les octets bruts avant le parsing JSON. Le contenu surveille est traite comme une donnee non fiable et ne peut jamais executer d'instructions.">
+          All external URLs pass strict SSRF and public DNS validation. Incoming Context.dev webhooks are verified over raw request bytes with HMAC-SHA256 before JSON parsing. Monitored page content is treated strictly as untrusted data and can never execute instructions.
+        </p>
+
+        <a href="https://github.com/MENGUEDAVIS/silentdiff" class="btn-pill btn-ink" target="_blank" rel="noreferrer" data-en="Open public GitHub repository ↗" data-fr="Ouvrir le depot GitHub public ↗">Open public GitHub repository ↗</a>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

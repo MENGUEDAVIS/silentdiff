@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff. Stay informed when the web changes.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link" data-en="Skip to main content" data-fr="Aller au contenu principal">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand">
+        <svg class="brand-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M18 3.5A14.5 14.5 0 1 1 5.8 10.2" stroke="#1D5BFF" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M18 8.5A9.5 9.5 0 1 1 10.2 23.4" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="3.4" stroke="#1D5BFF" stroke-width="2.6"/>
+          <g class="radar-needle">
+            <line x1="20.4" y1="15.6" x2="27.2" y2="8.8" stroke="#1D5BFF" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="7.8" r="2.6" fill="#1D5BFF"/>
+          </g>
+        </svg>
+        <span>SilentDiff</span>
+      </a>
+
+      <nav class="nav-desktop" aria-label="Primary">
+        <a href="./index.html" aria-current="page" data-en="Discover" data-fr="Découvrir">Discover</a>
+        <a href="./companies.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./docs.html" data-en="Docs" data-fr="Documentation">Docs</a>
+        <a href="./dashboard.html" data-en="Dashboard" data-fr="Tableau de bord">Dashboard</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn mono" type="button" data-lang-toggle aria-label="Switch language">FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Toggle color theme">Dark</button>
+        <a href="./dashboard.html" class="btn-pill btn-ink" data-en="Open dashboard" data-fr="Ouvrir mon compte">Open dashboard</a>
+      </div>
+
+      <button class="mobile-menu-btn" type="button" data-mobile-menu-btn aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="mobile-drawer" class="mobile-drawer" hidden>
+      <nav class="mobile-drawer-nav" aria-label="Mobile">
+        <a href="./index.html" aria-current="page" data-en="Discover" data-fr="Découvrir">Discover</a>
+        <a href="./companies.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./docs.html" data-en="Docs" data-fr="Documentation">Docs</a>
+        <a href="./dashboard.html" data-en="Dashboard" data-fr="Tableau de bord">Dashboard</a>
+      </nav>
+      <div class="mobile-drawer-controls">
+        <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero: Radar Stage -->
+    <section class="hero-stage-section">
+      <div class="hero-dots" aria-hidden="true"></div>
+      <div class="container">
+        <div class="hero-center">
+          <span class="eyebrow-pill" data-en="Open-source web transparency" data-fr="Transparence open source du web">Open-source web transparency</span>
+          <h1 class="hero-title">
+            <span data-en="Stay informed when " data-fr="Restez informé quand ">Stay informed when </span>
+            <span class="accent-word" data-en="the web changes." data-fr="le web évolue.">the web changes.</span>
+          </h1>
+          <p class="hero-sub" data-en="Follow the companies you rely on. SilentDiff finds their official terms, privacy policies, pricing, and public docs, then alerts you when something important changes." data-fr="Suivez les entreprises que vous utilisez au quotidien. SilentDiff trouve leurs conditions officielles, politiques de confidentialite, tarifs et documentations, puis vous alerte quand un changement important survient.">
+            Follow the companies you rely on. SilentDiff finds their official terms, privacy policies, pricing, and public docs, then alerts you when something important changes.
+          </p>
+        </div>
+
+        <div class="radar-stage" id="radar-discovery">
+          <div class="discovery-card">
+            <div data-step="start">
+              <label for="company-domain" class="field-label" data-en="Which company would you like to follow?" data-fr="Quelle entreprise souhaitez-vous suivre ?">Which company would you like to follow?</label>
+              <div class="domain-input-wrap">
+                <input id="company-domain" data-domain-input type="text" autocomplete="off" value="stripe.com" data-placeholder-en="Enter a company domain, such as stripe.com or openai.com" data-placeholder-fr="Entrez un domaine d'entreprise, comme stripe.com ou openai.com" placeholder="Enter a company domain, such as stripe.com or openai.com" />
+              </div>
+
+              <div data-cat-wrap style="margin-top: 20px;">
+                <div class="field-label" style="margin-bottom: 2px;" data-en="What matters to you?" data-fr="Qu'est-ce qui compte pour vous ?">What matters to you?</div>
+                <p style="margin: 0; font-size: 0.8125rem; color: var(--text-secondary);" data-en="Pick up to two topics. We find the official pages for you." data-fr="Choisissez jusqu'a deux themes. Nous trouvons les pages officielles pour vous.">Pick up to two topics. We find the official pages for you.</p>
+                <div class="category-grid" data-cat-grid></div>
+              </div>
+
+              <div class="discovery-footer-row">
+                <span data-cat-count>2 of 2 categories selected</span>
+                <span data-en="Free 30-day monitoring, manual renewal" data-fr="Suivi gratuit 30 jours, renouvellement manuel">Free 30-day monitoring, manual renewal</span>
+              </div>
+
+              <button type="button" class="btn-pill btn-accent" data-discover-btn style="width: 100%; padding: 13px 20px;" data-en="Discover official documents →" data-fr="Découvrir les documents officiels →">Discover official documents →</button>
+
+              <div style="text-align: center; margin-top: 14px; font-size: 0.8125rem; color: var(--text-secondary);">
+                <span data-en="Already have an exact link?" data-fr="Vous avez deja le lien exact ?">Already have an exact link?</span>
+                <button type="button" data-direct-toggle style="background: none; border: 0; color: var(--accent-text); font-weight: 600; cursor: pointer; text-decoration: underline;" data-en="Use a direct document URL" data-fr="Utiliser une URL directe">Use a direct document URL</button>
+              </div>
+            </div>
+
+            <div data-step="loading" hidden>
+              <h2 style="margin: 0 0 6px; font-size: 1.25rem;" data-en="Finding official pages..." data-fr="Recherche des pages officielles...">Finding official pages...</h2>
+              <p style="margin: 0; font-size: 0.875rem; color: var(--text-secondary);" data-en="Checking the verified domain and documentation subdomains. Nothing starts until you confirm." data-fr="Verification du domaine officiel et des sous-domaines de documentation. Rien ne demarre avant votre confirmation.">Checking the verified domain and documentation subdomains. Nothing starts until you confirm.</p>
+              <div class="progress-list">
+                <div class="progress-item"><span class="spinner" aria-hidden="true"></span><span data-en="Checking official company domain" data-fr="Verification du domaine officiel">Checking official company domain</span></div>
+                <div class="progress-item"><span class="spinner" aria-hidden="true"></span><span data-en="Locating terms, privacy, and pricing pages" data-fr="Localisation des conditions, confidentialite et tarifs">Locating terms, privacy, and pricing pages</span></div>
+                <div class="progress-item"><span class="spinner" aria-hidden="true"></span><span data-en="Matching existing public monitors" data-fr="Correspondance avec le catalogue public">Matching existing public monitors</span></div>
+              </div>
+            </div>
+
+            <div data-step="results" hidden>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap;">
+                <button type="button" class="btn-pill btn-outline" data-back-start style="padding: 6px 14px; font-size: 0.8125rem;" data-en="← Change company" data-fr="← Changer d'entreprise">← Change company</button>
+                <span class="badge badge-blue" data-company-heading>stripe.com</span>
+              </div>
+              <h2 style="margin: 0 0 4px; font-size: 1.25rem;" data-en="Choose the documents to follow" data-fr="Choisissez les documents a suivre">Choose the documents to follow</h2>
+              <p style="margin: 0; font-size: 0.875rem; color: var(--text-secondary);" data-en="Select up to 3 documents. Confirm your email on the next step to activate alerts." data-fr="Selectionnez jusqu'a 3 documents. Confirmez votre email a l'etape suivante pour activer les alertes.">Select up to 3 documents. Confirm your email on the next step to activate alerts.</p>
+              <div class="candidate-list" data-candidates></div>
+              <div class="discovery-footer-row">
+                <span data-doc-count>1 of 3 documents selected</span>
+                <span data-en="Daily checks for 30 days" data-fr="Verification quotidienne pendant 30 jours">Daily checks for 30 days</span>
+              </div>
+              <button type="button" class="btn-pill btn-accent" data-continue-btn style="width: 100%; padding: 13px 20px;" data-en="Continue to email verification →" data-fr="Continuer vers la verification d'email →">Continue to email verification →</button>
+            </div>
+
+            <div data-step="email" hidden>
+              <button type="button" class="btn-pill btn-outline" data-back-start style="padding: 6px 14px; font-size: 0.8125rem; margin-bottom: 14px;" data-en="← Start over" data-fr="← Recommencer">← Start over</button>
+              <h2 style="margin: 0 0 6px; font-size: 1.25rem;" data-en="Verify your email to activate alerts" data-fr="Verifiez votre email pour activer les alertes">Verify your email to activate alerts</h2>
+              <p style="margin: 0 0 16px; font-size: 0.875rem; color: var(--text-secondary);" data-en="We send a single-use link to confirm your address and open your personal dashboard. Your email stays private." data-fr="Nous envoyons un lien a usage unique pour confirmer votre adresse et ouvrir votre tableau de bord. Votre email reste prive.">We send a single-use link to confirm your address and open your personal dashboard. Your email stays private.</p>
+              <label for="email-addr" class="field-label" data-en="Email address" data-fr="Adresse email">Email address</label>
+              <div class="domain-input-wrap" style="margin-bottom: 16px;">
+                <input id="email-addr" type="email" placeholder="you@example.com" />
+              </div>
+              <a href="./dashboard.html" class="btn-pill btn-accent" style="width: 100%; padding: 13px 20px;" data-en="Send verification link & open dashboard →" data-fr="Envoyer le lien et ouvrir mon tableau de bord →">Send verification link &amp; open dashboard →</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Real Company Logos fetched via Context.dev Brand API -->
+        <div class="brand-strip">
+          <div class="brand-strip-label" data-en="Start with a company people already watch" data-fr="Commencez avec une entreprise deja suivie">Start with a company people already watch</div>
+          <div class="brand-logo-row">
+            <button type="button" class="brand-pick" data-quick-company="stripe.com">
+              <img class="logo-invert-dark" src="https://media.brand.dev/f84ec17d-0743-4adf-9692-5c8c7cf4c65f.svg" alt="Stripe" />
+              <span>Stripe</span>
+            </button>
+            <button type="button" class="brand-pick" data-quick-company="openai.com">
+              <img class="logo-invert-dark" src="https://media.brand.dev/a7b47394-c02c-46a9-91f9-1c4837404086.svg" alt="OpenAI" />
+              <span>OpenAI</span>
+            </button>
+            <button type="button" class="brand-pick" data-quick-company="github.com">
+              <img class="logo-invert-dark" src="https://media.brand.dev/3b0c65ee-7044-4a6b-9d77-bf8c1e59e2fa.png" alt="GitHub" />
+              <span>GitHub</span>
+            </button>
+            <button type="button" class="brand-pick" data-quick-company="anthropic.com">
+              <img class="logo-invert-dark" src="https://media.brand.dev/dfc8aba1-bc98-4794-9071-5a33e460b0e5.svg" alt="Anthropic" />
+              <span>Anthropic</span>
+            </button>
+            <button type="button" class="brand-pick" data-quick-company="notion.so">
+              <img class="logo-invert-dark" src="https://media.brand.dev/0a7f8891-c898-4781-9032-d0b2f53e15a5.svg" alt="Notion" />
+              <span>Notion</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Editorial Interactive Document Reading Showcase (No Generic AI Rounded Boxes) -->
+    <section class="section">
+      <div class="container">
+        <div class="section-kicker" data-en="How SilentDiff reads between the lines" data-fr="Comment SilentDiff lit entre les lignes">How SilentDiff reads between the lines</div>
+        <h2 class="section-title" data-en="Clear context directly on the words that changed." data-fr="Un contexte clair directement sur les mots modifiés.">Clear context directly on the words that changed.</h2>
+        <p class="section-lead" data-en="Instead of dumping raw legal walls of text into your inbox, SilentDiff highlights the exact phrasing that moved and explains what it means in plain language." data-fr="Au lieu d'envoyer des pages juridiques brutes dans votre boite mail, SilentDiff met en evidence les phrases exactes qui ont bouge et explique ce que cela implique en langage simple.">
+          Instead of dumping raw legal walls of text into your inbox, SilentDiff highlights the exact phrasing that moved and explains what it means in plain language.
+        </p>
+
+        <div class="editorial-showcase">
+          <div class="doc-sheet">
+            <div class="doc-sheet-bar">
+              <div class="doc-meta-brand">
+                <img class="logo-invert-dark" src="https://media.brand.dev/f84ec17d-0743-4adf-9692-5c8c7cf4c65f.svg" alt="Stripe" />
+                <span data-en="Illustrative billing clause excerpt" data-fr="Extrait illustratif d'une clause tarifaire">Illustrative billing clause excerpt</span>
+              </div>
+              <div class="version-switch" role="group" aria-label="Document version toggle">
+                <button id="ex-diff" type="button" aria-pressed="true" data-en="Compare" data-fr="Comparer">Compare</button>
+                <button id="ex-before" type="button" aria-pressed="false" data-en="Before" data-fr="Avant">Before</button>
+                <button id="ex-after" type="button" aria-pressed="false" data-en="After" data-fr="Apres">After</button>
+              </div>
+            </div>
+
+            <div class="doc-excerpt" id="editorial-excerpt">
+              <h3 data-en="Section 4.2, Plan Billing and Unused Credits" data-fr="Section 4.2, Facturation et credits non utilises">Section 4.2, Plan Billing and Unused Credits</h3>
+              <p>
+                All paid workspaces are billed monthly in USD unless a written annual order applies.
+                The Starter plan is priced at
+                <span class="inline-del" data-part="del">$9</span>
+                <span class="inline-add" data-part="add">$19</span>
+                per seat per month and includes 10,000 monthly requests.
+                Unused monthly request credits
+                <span class="inline-del" data-part="del">roll over for 30 days</span>
+                <span class="inline-add" data-part="add">expire at the end of each billing cycle</span>.
+              </p>
+            </div>
+          </div>
+
+          <div class="doc-margin-note">
+            <div>
+              <span class="badge badge-blue" data-en="Plain-language brief" data-fr="Resume en langage clair">Plain-language brief</span>
+              <ul class="note-list">
+                <li>
+                  <strong data-en="Monthly seat cost increased" data-fr="Hausse du tarif mensuel">Monthly seat cost increased</strong>
+                  <span data-en="Starter seats moved from $9 to $19 per month. The 10,000 request allowance stayed identical." data-fr="Le forfait Starter passe de 9 $ a 19 $ par mois. Le quota de 10 000 requetes reste identique.">Starter seats moved from $9 to $19 per month. The 10,000 request allowance stayed identical.</span>
+                </li>
+                <li>
+                  <strong data-en="Credit rollover removed" data-fr="Fin du report de credits">Credit rollover removed</strong>
+                  <span data-en="Unused credits now reset every billing cycle instead of carrying over for 30 days." data-fr="Les credits inutilises expirent a chaque cycle au lieu d'etre reportes 30 jours.">Unused credits now reset every billing cycle instead of carrying over for 30 days.</span>
+                </li>
+                <li>
+                  <strong data-en="What remains unknown" data-fr="Ce qui reste incertain">What remains unknown</strong>
+                  <span data-en="The passage does not state whether existing customers keep their previous rate." data-fr="Le passage ne precise pas si les clients existants conservent leur ancien tarif.">The passage does not state whether existing customers keep their previous rate.</span>
+                </li>
+              </ul>
+            </div>
+            <div style="font-size: 0.8125rem; color: var(--text-muted);">
+              <a href="./dashboard.html" style="font-weight: 600;" data-en="See how alerts appear in your account dashboard →" data-fr="Voir comment les alertes s'affichent dans votre compte →">See how alerts appear in your account dashboard →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Built for Everyday People and Teams (Non-Developer First) -->
+    <section class="section section-surface">
+      <div class="container">
+        <div class="section-kicker" data-en="Built for clarity" data-fr="Conçu pour la clarté">Built for clarity</div>
+        <h2 class="section-title" data-en="Useful whether you are an individual, a team, or a compliance lead." data-fr="Utile que vous soyez un particulier, une équipe ou un responsable conformité.">Useful whether you are an individual, a team, or a compliance lead.</h2>
+
+        <div class="hairline-cols-3">
+          <div class="hairline-col">
+            <h3 data-en="Privacy-conscious users" data-fr="Utilisateurs soucieux de leurs donnees">Privacy-conscious users</h3>
+            <p data-en="Know when services you use daily change how they store your data, share it with partners, or train models on your content." data-fr="Sachez quand vos services quotidiens changent la facon dont ils conservent vos donnees, les partagent ou les utilisent pour l'IA.">Know when services you use daily change how they store your data, share it with partners, or train models on your content.</p>
+          </div>
+          <div class="hairline-col">
+            <h3 data-en="Founders & product teams" data-fr="Fondateurs et equipes produit">Founders &amp; product teams</h3>
+            <p data-en="Catch vendor pricing updates, seat changes, and API deprecations early instead of discovering them on next month's invoice." data-fr="Reperez tot les hausses tarifaires, limites de forfaits et depreciations API au lieu de les decouvrir sur la facture suivante.">Catch vendor pricing updates, seat changes, and API deprecations early instead of discovering them on next month's invoice.</p>
+          </div>
+          <div class="hairline-col">
+            <h3 data-en="Security & compliance" data-fr="Securite et conformite">Security &amp; compliance</h3>
+            <p data-en="Keep a verifiable record of every observed public change, with direct citations to the exact before and after text." data-fr="Conservez une trace verifiable de chaque changement public observe, avec des citations directes vers les passages avant et apres.">Keep a verifiable record of every observed public change, with direct citations to the exact before and after text.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dedicated Developer & Self-Host BYOK Section -->
+    <section class="section" id="developers">
+      <div class="container byok-band">
+        <div>
+          <div class="section-kicker" data-en="For developers & self-hosters" data-fr="Pour les développeurs et l'auto-hébergement">For developers &amp; self-hosters</div>
+          <h2 class="section-title" data-en="Are you a developer? Deploy SilentDiff yourself with your own keys." data-fr="Vous êtes développeur ? Déployez SilentDiff chez vous avec vos propres clés.">Are you a developer? Deploy SilentDiff yourself with your own keys.</h2>
+          <p class="section-lead" style="margin-bottom: 18px;" data-en="SilentDiff is open source with full self-hosting parity. Run the exact same platform on your own infrastructure at your own cost, with no mandatory hosted account." data-fr="SilentDiff est open source et 100% auto-hebergeable. Deploiement sur votre propre infrastructure a vos frais, sans aucun compte heberge obligatoire.">
+            SilentDiff is open source with full self-hosting parity. Run the exact same platform on your own infrastructure at your own cost, with no mandatory hosted account.
+          </p>
+          <p style="margin: 0 0 24px; color: var(--text-secondary); font-size: 0.9375rem;" data-en="Bring Your Own Keys (BYOK): plug in your Context.dev API key for reliable web monitoring, choose the AI model you prefer (Claude, OpenAI, or Gemini) to explain variations, and connect Resend or your own SMTP server for alerts." data-fr="Mode Bring Your Own Keys (BYOK) : branchez votre cle API Context.dev pour la surveillance web, choisissez le modele IA de votre choix (Claude, OpenAI ou Gemini) pour analyser les variations, et connectez Resend ou votre serveur SMTP pour les alertes.">
+            Bring Your Own Keys (BYOK): plug in your Context.dev API key for reliable web monitoring, choose the AI model you prefer (Claude, OpenAI, or Gemini) to explain variations, and connect Resend or your own SMTP server for alerts.
+          </p>
+          <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+            <a href="./docs.html" class="btn-pill btn-ink" data-en="Read self-hosting docs" data-fr="Lire la documentation">Read self-hosting docs</a>
+            <a href="https://github.com/MENGUEDAVIS/silentdiff" class="btn-pill btn-outline" target="_blank" rel="noreferrer" data-en="View on GitHub ↗" data-fr="Voir sur GitHub ↗">View on GitHub ↗</a>
+          </div>
+        </div>
+
+        <div class="byok-terminal" aria-label="Self-hosting environment configuration example">
+          <div class="byok-terminal-head mono">
+            <span>.env (Bring Your Own Keys)</span>
+            <span>Docker Compose</span>
+          </div>
+          <pre class="mono"><span class="byok-com"># 1. Web monitoring engine</span>
+<span class="byok-key">CONTEXT_DEV_API_KEY</span>=<span class="byok-val">ctx_live_...</span>
+
+<span class="byok-com"># 2. Choose your AI analysis provider (BYOK)</span>
+<span class="byok-key">AI_PROVIDER</span>=<span class="byok-val">anthropic</span> <span class="byok-com"># anthropic | openai | gemini | disabled</span>
+<span class="byok-key">ANTHROPIC_API_KEY</span>=<span class="byok-val">sk-ant-...</span>
+
+<span class="byok-com"># 3. Email delivery (Resend or SMTP)</span>
+<span class="byok-key">EMAIL_PROVIDER</span>=<span class="byok-val">resend</span>
+<span class="byok-key">RESEND_API_KEY</span>=<span class="byok-val">re_...</span>
+
+<span class="byok-com"># Start locally in one command</span>
+$ docker compose up -d</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <div class="brand" style="margin-bottom: 10px;">
+          <svg class="brand-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+            <path d="M18 3.5A14.5 14.5 0 1 1 5.8 10.2" stroke="#1D5BFF" stroke-width="2.8" stroke-linecap="round"/>
+            <path d="M18 8.5A9.5 9.5 0 1 1 10.2 23.4" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="18" cy="18" r="3.4" stroke="#1D5BFF" stroke-width="2.6"/>
+            <line x1="20.4" y1="15.6" x2="27.2" y2="8.8" stroke="#1D5BFF" stroke-width="2.6" stroke-linecap="round"/>
+            <circle cx="28.2" cy="7.8" r="2.6" fill="#1D5BFF"/>
+          </svg>
+          <span>SilentDiff</span>
+        </div>
+        <p style="margin: 0; max-width: 300px;" data-en="Open-source web document transparency. Observed dates are not legal effective dates. Not legal advice." data-fr="Transparence open source des documents web. Les dates d'observation ne sont pas des dates d'effet legales. Ne constitue pas un avis juridique.">Open-source web document transparency. Observed dates are not legal effective dates. Not legal advice.</p>
+      </div>
+      <div class="footer-col">
+        <h4 data-en="Platform" data-fr="Plateforme">Platform</h4>
+        <ul>
+          <li><a href="./index.html" data-en="Discover" data-fr="Découvrir">Discover</a></li>
+          <li><a href="./companies.html" data-en="Public companies" data-fr="Entreprises publiques">Public companies</a></li>
+          <li><a href="./dashboard.html" data-en="Account dashboard" data-fr="Tableau de bord">Account dashboard</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4 data-en="Developers" data-fr="Developpeurs">Developers</h4>
+        <ul>
+          <li><a href="./docs.html" data-en="Documentation & BYOK" data-fr="Documentation et BYOK">Documentation &amp; BYOK</a></li>
+          <li><a href="https://github.com/MENGUEDAVIS/silentdiff" target="_blank" rel="noreferrer">GitHub Repository</a></li>
+          <li><a href="./copy-review.html" data-en="Copy review sheet" data-fr="Feuille de relecture textes">Copy review sheet</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4 data-en="Standards" data-fr="Engagements">Standards</h4>
+        <ul>
+          <li><a href="./docs.html#privacy" data-en="Privacy & data handling" data-fr="Confidentialite">Privacy &amp; data handling</a></li>
+          <li><a href="./docs.html#security" data-en="Security & SSRF policy" data-fr="Securite et SSRF">Security &amp; SSRF policy</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+  <script>
+    window.initRadarDiscovery("radar-discovery");
+    (function () {
+      const bDiff = document.getElementById("ex-diff");
+      const bBefore = document.getElementById("ex-before");
+      const bAfter = document.getElementById("ex-after");
+      const dels = document.querySelectorAll('[data-part="del"]');
+      const adds = document.querySelectorAll('[data-part="add"]');
+      function setMode(mode) {
+        [bDiff, bBefore, bAfter].forEach((b) => b.setAttribute("aria-pressed", "false"));
+        if (mode === "diff") {
+          bDiff.setAttribute("aria-pressed", "true");
+          dels.forEach((el) => (el.hidden = false));
+          adds.forEach((el) => (el.hidden = false));
+        } else if (mode === "before") {
+          bBefore.setAttribute("aria-pressed", "true");
+          dels.forEach((el) => (el.hidden = false));
+          adds.forEach((el) => (el.hidden = true));
+        } else {
+          bAfter.setAttribute("aria-pressed", "true");
+          dels.forEach((el) => (el.hidden = true));
+          adds.forEach((el) => (el.hidden = false));
+        }
+      }
+      bDiff.onclick = () => setMode("diff");
+      bBefore.onclick = () => setMode("before");
+      bAfter.onclick = () => setMode("after");
+    })();
+  </script>
+</body>
+</html>

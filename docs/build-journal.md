@@ -65,3 +65,20 @@ Complete Phase 1: Inspo design analysis (`docs/DESIGN.md`, `docs/design/referenc
   - Mobile (`390x844`, French): `horizontalOverflow: false` on both landing and dashboard; mobile nav drawer opens cleanly (`mobileDrawerOpened: true`).
 - Updated `docs/PLAN.md` and `docs/security/threat-model.md` with bounded company discovery architecture and credit-amplification / domain-spoofing mitigations.
 - **Actual Context.dev credits consumed:** 0 (cumulative total: 0).
+
+---
+
+## Entry 004 — Phase 1 v3: Radar Stage Refinement, Real Brand Logos & Multi-Page IA (2026-12-06)
+
+### Owner Review & Pivot Applied
+- Locked **Direction A (Radar Stage)** as the sole homepage direction; removed B/C switcher, all demo/prototype banners, and generic AI-generated rounded card grids.
+- Removed all em-dashes and en-dashes across product copy.
+- Replaced generic before/after boxes with a flat 1px editorial inline comparison showcase (`Compare / Before / After`) paired with a plain-language margin brief.
+- Restructured navigation to multi-page product IA: **Discover** (`index.html`), **Companies** (`companies.html`), **Docs** (`docs.html` with dedicated developer BYOK self-hosting section and GitHub link), and **Dashboard** (`dashboard.html` housing personalized Recent Changes & Followed Sources, linking to `change.html`).
+- Added printable/editable consolidated copy review sheet (`design/v3/copy-review.html`).
+
+### Real Context.dev Brand API Usage
+- Called Context.dev MCP `get-brand` (`maxSpeed: true`) for 5 companies: `stripe.com`, `openai.com`, `github.com`, `anthropic.com`, `notion.so`.
+- **Actual Context.dev credits consumed in Entry 004:** **50 credits** (5 x 10 credits; cumulative project total: **50 credits**).
+- Verified all 5 official company logos rendered (`naturalWidth > 0`) in real Chromium browser (`agent-browser`), with dark-mode contrast inversion verified.
+- Confirmed `get-brand` also returns verified official Terms/Privacy/Pricing links directly for Stripe, OpenAI, and GitHub, reducing future discovery credit cost.
