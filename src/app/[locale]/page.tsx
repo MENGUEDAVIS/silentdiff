@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { EditorialShowcase } from "@/components/EditorialShowcase";
+import { RadarDiscovery } from "@/components/RadarDiscovery";
+import { RadarLogo } from "@/components/RadarLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { loadPublicConfig } from "@/config";
 import { isLocale, MESSAGES } from "@/i18n/messages";
 
@@ -12,9 +16,7 @@ export async function generateStaticParams() {
   return [{ locale: "en" }, { locale: "fr" }];
 }
 
-export async function generateMetadata({
-  params,
-}: PageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
   const msg = MESSAGES[locale];
@@ -36,6 +38,7 @@ export async function generateMetadata({
       title: msg.seo.title,
       description: msg.seo.description,
       url: canonical,
+      siteName: "SilentDiff",
       locale: locale === "fr" ? "fr_FR" : "en_US",
       type: "website",
     },
@@ -73,29 +76,29 @@ export default async function LocalizedHomePage({ params }: PageProps) {
       <header className="site-header">
         <div className="container header-inner">
           <Link href={`/${locale}`} className="brand">
-            <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-              <path d="M18 3.5A14.5 14.5 0 1 1 5.8 10.2" stroke="#1D5BFF" strokeWidth="2.8" strokeLinecap="round" />
-              <path d="M18 8.5A9.5 9.5 0 1 1 10.2 23.4" stroke="#3B82F6" strokeWidth="2.6" strokeLinecap="round" />
-              <circle cx="18" cy="18" r="3.4" stroke="#1D5BFF" strokeWidth="2.6" />
-              <line x1="20.4" y1="15.6" x2="27.2" y2="8.8" stroke="#1D5BFF" strokeWidth="2.6" strokeLinecap="round" />
-              <circle cx="28.2" cy="7.8" r="2.6" fill="#1D5BFF" />
-            </svg>
+            <RadarLogo />
             <span>SilentDiff</span>
           </Link>
 
+          {/* Public navigation: strictly NO Dashboard link for unauthenticated visitors */}
           <nav className="nav-links" aria-label="Primary">
-            <Link href={`/${locale}#explore`}>{msg.nav.explore}</Link>
+            <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
             <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
-            <Link href={`/${locale}#developers`}>{msg.nav.docs}</Link>
-            <a href="https://github.com/MENGUEDAVIS/silentdiff" target="_blank" rel="noreferrer">
+            <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
+            <a
+              href="https://github.com/MENGUEDAVIS/silentdiff"
+              target="_blank"
+              rel="noreferrer"
+            >
               {msg.nav.github}
             </a>
           </nav>
 
           <div className="header-actions">
-            <Link href={`/${otherLocale}`} className="btn-pill btn-outline">
+            <Link href={`/${otherLocale}`} className="btn-pill btn-outline mono">
               {otherLocale.toUpperCase()}
             </Link>
+            <ThemeToggle locale={locale} />
             <Link href={`/${locale}/login`} className="btn-pill btn-outline">
               {msg.nav.login}
             </Link>
@@ -115,39 +118,27 @@ export default async function LocalizedHomePage({ params }: PageProps) {
               <span className="accent">{msg.hero.titleAccent}</span>
             </h1>
             <p>{msg.hero.subtitle}</p>
-
-            <div className="radar-stage">
-              <div className="radar-card">
-                <label htmlFor="domain-input" style={{ display: "block", fontWeight: 600, marginBottom: 8 }}>
-                  {msg.hero.domainLabel}
-                </label>
-                <input
-                  id="domain-input"
-                  type="text"
-                  placeholder={msg.hero.domainPlaceholder}
-                  style={{
-                    width: "100%",
-                    padding: "12px 14px",
-                    borderRadius: 10,
-                    border: "1.5px solid var(--border-default)",
-                    fontSize: "1rem",
-                    marginBottom: 16,
-                  }}
-                />
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
-                    {msg.hero.freeNote}
-                  </span>
-                  <Link href={`/${locale}/login`} className="btn-pill btn-accent">
-                    {msg.hero.discoverCta}
-                  </Link>
-                </div>
-              </div>
-            </div>
+            <RadarDiscovery locale={locale} />
           </div>
         </section>
 
-        <section className="section" id="how-it-works">
+        <section className="section">
+          <div className="container">
+            <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
+              {locale === "fr"
+                ? "Comment SilentDiff lit entre les lignes"
+                : "How SilentDiff reads between the lines"}
+            </div>
+            <h2 style={{ margin: 0, fontSize: "1.875rem", letterSpacing: "-0.025em" }}>
+              {locale === "fr"
+                ? "Un contexte clair directement sur les mots modifiés."
+                : "Clear context directly on the words that changed."}
+            </h2>
+            <EditorialShowcase locale={locale} />
+          </div>
+        </section>
+
+        <section className="section section-surface" id="how-it-works">
           <div className="container">
             <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
               {msg.features.kicker}
@@ -168,27 +159,52 @@ export default async function LocalizedHomePage({ params }: PageProps) {
           </div>
         </section>
 
-        <section className="section" id="developers" style={{ background: "var(--bg-surface)" }}>
-          <div className="container">
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
-              {msg.developers.kicker}
+        <section className="section" id="developers">
+          <div className="container byok-band">
+            <div>
+              <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
+                {msg.developers.kicker}
+              </div>
+              <h2 style={{ margin: "0 0 12px", fontSize: "1.875rem", letterSpacing: "-0.025em" }}>
+                {msg.developers.title}
+              </h2>
+              <p style={{ margin: "0 0 24px", color: "var(--text-secondary)" }}>
+                {msg.developers.body}
+              </p>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <Link href={`/${locale}/docs`} className="btn-pill btn-ink">
+                  {msg.developers.docsCta}
+                </Link>
+                <a
+                  href="https://github.com/MENGUEDAVIS/silentdiff"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-pill btn-outline"
+                >
+                  {msg.developers.githubCta} ↗
+                </a>
+              </div>
             </div>
-            <h2 style={{ margin: "0 0 12px", fontSize: "1.875rem", letterSpacing: "-0.025em" }}>
-              {msg.developers.title}
-            </h2>
-            <p style={{ margin: "0 0 24px", maxWidth: 640, color: "var(--text-secondary)" }}>
-              {msg.developers.body}
-            </p>
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-              <a href="https://github.com/MENGUEDAVIS/silentdiff" target="_blank" rel="noreferrer" className="btn-pill btn-ink">
-                {msg.developers.githubCta}
-              </a>
+
+            <div className="byok-terminal">
+              <pre className="mono">{`# Web monitoring
+CONTEXT_DEV_API_KEY=ctx_live_...
+
+# Bring Your Own AI Key (Claude, OpenAI, Gemini, Grok, or AWS Bedrock)
+AI_PROVIDER=anthropic # anthropic | openai | gemini | grok | bedrock
+ANTHROPIC_API_KEY=sk-ant-...
+
+# Email alerts (Resend or SMTP)
+EMAIL_PROVIDER=resend
+RESEND_API_KEY=re_...
+
+$ docker compose up -d`}</pre>
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="section" style={{ padding: "32px 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+      <footer className="section section-surface" style={{ padding: "32px 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
         <div className="container">{msg.footer.disclaimer}</div>
       </footer>
     </div>
