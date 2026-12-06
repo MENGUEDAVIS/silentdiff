@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { createEmailProvider } from "@/adapters/email";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { authenticateOrRegisterUser } from "@/application/runtime-state";
+import { issueToken } from "@/application/tokens";
 import { loadConfig } from "@/config";
 
 const UserAuthSchema = z.object({
@@ -49,6 +51,46 @@ export async function POST(request: Request) {
   }
 
   const config = loadConfig();
+  if (parsed.data.mode === "register") {
+    const verification = issueToken({
+      userId: result.user.id,
+      email: result.user.email,
+      purpose: "verify_email",
+      ttlMs: 24 * 60 * 60 * 1000,
+    });
+    const unsubToken = issueToken({
+      userId: result.user.id,
+      email: result.user.email,
+      purpose: "unsubscribe",
+      ttlMs: 365 * 24 * 60 * 60 * 1000,
+    });
+    const verifyUrl = `${config.appBaseUrl}/api/auth/verify-email?token=${encodeURIComponent(verification.rawToken)}&locale=${locale}`;
+    const unsubscribeUrl = `${config.appBaseUrl}/api/unsubscribe?token=${encodeURIComponent(unsubToken.rawToken)}&locale=${locale}`;
+    const emailProvider = createEmailProvider(config);
+    await emailProvider
+      .send({
+        notificationKey: `verify_email:${result.user.id}:${verification.tokenHash.slice(0, 12)}`,
+        locale,
+        unsubscribeUrl,
+        to: result.user.email,
+        subject:
+          locale === "fr"
+            ? "SilentDiff : confirmez votre adresse email"
+            : "SilentDiff: verify your email address",
+        html:
+          locale === "fr"
+            ? `<p>Bienvenue sur SilentDiff.</p><p><a href="${verifyUrl}">Confirmer mon adresse email</a> (lien valable 24 heures).</p>`
+            : `<p>Welcome to SilentDiff.</p><p><a href="${verifyUrl}">Verify my email address</a> (valid for 24 hours).</p>`,
+        text:
+          locale === "fr"
+            ? `Bienvenue sur SilentDiff. Confirmez votre email : ${verifyUrl}`
+            : `Welcome to SilentDiff. Verify your email: ${verifyUrl}`,
+      })
+      .catch(() => {
+        // Non-fatal in local dev if mail provider is unreachable
+      });
+  }
+
   const now = Math.floor(Date.now() / 1000);
   const token = signSessionToken(
     {

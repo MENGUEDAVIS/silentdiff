@@ -13,7 +13,10 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:migrate": "tsx src/db/migrate.ts"
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed-admin": "tsx scripts/seed-admin.ts",
+    "worker:once": "tsx src/worker/run-monitors.ts --once",
+    "worker:loop": "tsx src/worker/run-monitors.ts --interval-ms=300000"
   },
   "dependencies": {
     "next": "^15.3.0",

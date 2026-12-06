@@ -8,7 +8,12 @@ export const metadata = {
 
 interface LoginPageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ error?: string; mode?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    mode?: string;
+    verified?: string;
+    reset?: string;
+  }>;
 }
 
 function getLoginErrorMessage(error: string | undefined, isFr: boolean): string | null {
@@ -48,6 +53,10 @@ function getLoginErrorMessage(error: string | undefined, isFr: boolean): string 
       return isFr
         ? "Les nouvelles inscriptions sont temporairement désactivées par l'administrateur."
         : "New signups are temporarily paused by the instance administrator.";
+    case "invalid_token":
+      return isFr
+        ? "Le lien de vérification est invalide, expiré ou a déjà été utilisé."
+        : "This verification link is invalid, expired, or has already been used.";
     default:
       return isFr
         ? "Une erreur d'authentification s'est produite."
@@ -57,11 +66,21 @@ function getLoginErrorMessage(error: string | undefined, isFr: boolean): string 
 
 export default async function LoginPage({ params, searchParams }: LoginPageProps) {
   const { locale } = await params;
-  const { error, mode } = await searchParams;
+  const { error, mode, verified, reset } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
   const isRegister = mode === "register";
   const errorMessage = getLoginErrorMessage(error, isFr);
+  const statusMessage =
+    verified === "1"
+      ? isFr
+        ? "Votre adresse email a été vérifiée. Vous pouvez maintenant vous connecter."
+        : "Your email address has been verified. You can now sign in."
+      : reset === "1"
+        ? isFr
+          ? "Votre mot de passe a été mis à jour. Connectez-vous avec votre nouveau mot de passe."
+          : "Your password has been updated. Sign in with your new password."
+        : null;
 
   return (
     <main
@@ -141,6 +160,24 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
               ? "Accédez à votre espace de veille documentaire personnel."
               : "Access your personal document monitoring workspace."}
           </p>
+
+          {statusMessage ? (
+            <div
+              role="status"
+              style={{
+                padding: "12px 14px",
+                marginBottom: 16,
+                borderRadius: 10,
+                background: "var(--bg-surface)",
+                color: "var(--text-primary)",
+                fontSize: "0.8125rem",
+                lineHeight: 1.45,
+                border: "1px solid var(--border-hairline)",
+              }}
+            >
+              {statusMessage}
+            </div>
+          ) : null}
 
           {errorMessage ? (
             <div
@@ -247,6 +284,14 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
                   : "Sign in →"}
             </button>
           </form>
+
+          {!isRegister ? (
+            <p style={{ marginTop: 14, fontSize: "0.8125rem", textAlign: "center" }}>
+              <Link href={`/${safeLocale}/forgot-password`} style={{ color: "var(--text-secondary)" }}>
+                {isFr ? "Mot de passe oublié ?" : "Forgot your password?"}
+              </Link>
+            </p>
+          ) : null}
 
           <p style={{ marginTop: 18, fontSize: "0.875rem", color: "var(--text-secondary)", textAlign: "center" }}>
             {isRegister ? (

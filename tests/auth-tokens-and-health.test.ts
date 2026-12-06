@@ -1,0 +1,377 @@
+import { createHash } from "node:crypto";
+import { beforeEach, describe, expect, it } from "vitest";
+import { getSharedLocalEmailProvider } from "@/adapters/email";
+import { POST as forgotPasswordPost } from "@/app/api/auth/forgot-password/route";
+import { POST as resetPasswordPost } from "@/app/api/auth/reset-password/route";
+import { GET as verifyEmailGet } from "@/app/api/auth/verify-email/route";
+import { GET as healthGet } from "@/app/api/health/route";
+import { GET as unsubscribeGet } from "@/app/api/unsubscribe/route";
+import {
+  authenticateAdmin,
+  authenticateOrRegisterUser,
+  getUserProfile,
+} from "@/application/runtime-state";
+import {
+  consumeToken,
+  generateSingleUseToken,
+  issueToken,
+  resetTokenStore,
+} from "@/application/tokens";
+
+describe("Single-use auth & unsubscribe tokens", () => {
+  beforeEach(() => {
+    resetTokenStore();
+    getSharedLocalEmailProvider().sent.length = 0;
+  });
+
+  it("generates a 32-byte base64url rawToken and matching SHA-256 hex tokenHash", () => {
+    const first = generateSingleUseToken();
+    const second = generateSingleUseToken();
+
+    // 32 random bytes encoded as base64url is always 43 characters
+    expect(first.rawToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(first.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(first.tokenHash).toBe(
+      createHash("sha256").update(first.rawToken, "utf8").digest("hex"),
+    );
+    expect(first.rawToken).not.toBe(second.rawToken);
+    expect(first.tokenHash).not.toBe(second.tokenHash);
+  });
+
+  it("enforces single-use consumption and rejects replays", () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const issued = issueToken({
+      purpose: "verify_email",
+      userId: "usr_local_1",
+      email: "user@silentdiff.local",
+      ttlMs: 60_000,
+      nowMs: now,
+    });
+
+    const firstConsume = consumeToken({
+      rawToken: issued.rawToken,
+      expectedPurpose: "verify_email",
+      nowMs: now + 10_000,
+    });
+    expect(firstConsume).toEqual({
+      userId: "usr_local_1",
+      email: "user@silentdiff.local",
+      purpose: "verify_email",
+    });
+
+    // Replay attempt must return null
+    const replayConsume = consumeToken({
+      rawToken: issued.rawToken,
+      expectedPurpose: "verify_email",
+      nowMs: now + 15_000,
+    });
+    expect(replayConsume).toBeNull();
+  });
+
+  it("rejects tokens at or after their strict UTC expiration timestamp", () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const issued = issueToken({
+      purpose: "reset_password",
+      userId: "usr_local_1",
+      email: "user@silentdiff.local",
+      ttlMs: 3_600_000,
+      nowMs: now,
+    });
+
+    // At exact expiry boundary -> rejected
+    expect(
+      consumeToken({
+        rawToken: issued.rawToken,
+        expectedPurpose: "reset_password",
+        nowMs: now + 3_600_000,
+      }),
+    ).toBeNull();
+
+    // Past expiry -> still rejected
+    expect(
+      consumeToken({
+        rawToken: issued.rawToken,
+        expectedPurpose: "reset_password",
+        nowMs: now + 3_600_001,
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects purpose mismatch without consuming the token for a different purpose", () => {
+    const now = Date.UTC(2026, 11, 6, 12, 0, 0);
+    const issued = issueToken({
+      purpose: "unsubscribe",
+      userId: "usr_local_1",
+      email: "user@silentdiff.local",
+      ttlMs: 60_000,
+      nowMs: now,
+    });
+
+    expect(
+      consumeToken({
+        rawToken: issued.rawToken,
+        expectedPurpose: "reset_password",
+        nowMs: now + 1_000,
+      }),
+    ).toBeNull();
+
+    // Original purpose still works once
+    expect(
+      consumeToken({
+        rawToken: issued.rawToken,
+        expectedPurpose: "unsubscribe",
+        nowMs: now + 2_000,
+      }),
+    ).not.toBeNull();
+  });
+});
+
+describe("GET /api/health", () => {
+  it("returns HTTP 200 with ok status and never leaks secrets or env values", async () => {
+    const prevSecret = process.env.SESSION_SECRET;
+    process.env.SESSION_SECRET = "super-secret-canary-value-123456";
+    try {
+      const res = await healthGet();
+      expect(res.status).toBe(200);
+      const rawText = await res.text();
+      expect(rawText).not.toContain("super-secret-canary-value-123456");
+      expect(rawText).not.toContain("DATABASE_URL");
+      expect(rawText).not.toContain("ADMIN_ACCESS_KEY");
+
+      const body = JSON.parse(rawText) as {
+        status: string;
+        timestamp: string;
+        service: string;
+      };
+      expect(body.status).toBe("ok");
+      expect(body.service).toBe("silentdiff");
+      expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
+      expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+    } finally {
+      if (prevSecret === undefined) {
+        delete process.env.SESSION_SECRET;
+      } else {
+        process.env.SESSION_SECRET = prevSecret;
+      }
+    }
+  });
+});
+
+describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
+  beforeEach(() => {
+    resetTokenStore();
+    getSharedLocalEmailProvider().sent.length = 0;
+  });
+
+  it("returns identical generic confirmation for existing and non-existent emails on forgot-password", async () => {
+    const existingRes = await forgotPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          email: "user@silentdiff.local",
+          locale: "en",
+        }),
+      }),
+    );
+
+    const unknownRes = await forgotPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          email: "does-not-exist@example.com",
+          locale: "en",
+        }),
+      }),
+    );
+
+    expect(existingRes.status).toBe(200);
+    expect(unknownRes.status).toBe(200);
+
+    const existingBody = (await existingRes.json()) as {
+      ok: boolean;
+      message: string;
+    };
+    const unknownBody = (await unknownRes.json()) as {
+      ok: boolean;
+      message: string;
+    };
+    expect(existingBody).toEqual(unknownBody);
+    expect(existingBody.ok).toBe(true);
+
+    // Only the existing user actually received an email
+    const sent = getSharedLocalEmailProvider().sent;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe("user@silentdiff.local");
+    expect(sent[0]?.text).toContain("/en/reset-password?token=");
+  });
+
+  it("resets password in users table only, rejects replays, and never touches admins", async () => {
+    const reg = authenticateOrRegisterUser({
+      email: "reset-target@example.com",
+      password: "OldPassword!2026",
+      mode: "register",
+      displayName: "Reset Target",
+      locale: "en",
+    });
+    expect(reg.ok).toBe(true);
+    if (!reg.ok) return;
+
+    const issued = issueToken({
+      purpose: "reset_password",
+      userId: reg.user.id,
+      email: reg.user.email,
+      ttlMs: 3_600_000,
+    });
+
+    const resetRes = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          token: issued.rawToken,
+          password: "NewPassword!2026",
+          confirmPassword: "NewPassword!2026",
+          locale: "en",
+        }),
+      }),
+    );
+    expect(resetRes.status).toBe(200);
+
+    // New password works, old password rejected
+    expect(
+      authenticateOrRegisterUser({
+        email: "reset-target@example.com",
+        password: "NewPassword!2026",
+        mode: "login",
+      }).ok,
+    ).toBe(true);
+    expect(
+      authenticateOrRegisterUser({
+        email: "reset-target@example.com",
+        password: "OldPassword!2026",
+        mode: "login",
+      }).ok,
+    ).toBe(false);
+
+    // Replay of the same token fails
+    const replayRes = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          token: issued.rawToken,
+          password: "AnotherPassword!2026",
+          locale: "en",
+        }),
+      }),
+    );
+    expect(replayRes.status).toBe(400);
+
+    // Attempting reset with an admin's ID must NEVER touch the admins table
+    const adminToken = issueToken({
+      purpose: "reset_password",
+      userId: "adm_primary",
+      email: "admin@silentdiff.local",
+      ttlMs: 3_600_000,
+    });
+    const adminResetRes = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          token: adminToken.rawToken,
+          password: "HijackAttempt!2026",
+          locale: "en",
+        }),
+      }),
+    );
+    expect(adminResetRes.status).toBe(400);
+    expect(
+      authenticateAdmin("admin@silentdiff.local", "Admin!SilentDiff2026"),
+    ).not.toBeNull();
+  });
+
+  it("verifies email once via GET /api/auth/verify-email and rejects replay", async () => {
+    const issued = issueToken({
+      purpose: "verify_email",
+      userId: "usr_local_1",
+      email: "user@silentdiff.local",
+      ttlMs: 3_600_000,
+    });
+
+    const okRes = await verifyEmailGet(
+      new Request(
+        `http://localhost:3000/api/auth/verify-email?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
+      ),
+    );
+    expect(okRes.status).toBe(303);
+    expect(okRes.headers.get("location")).toBe(
+      "http://localhost:3000/fr/login?verified=1",
+    );
+
+    const replayRes = await verifyEmailGet(
+      new Request(
+        `http://localhost:3000/api/auth/verify-email?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
+      ),
+    );
+    expect(replayRes.status).toBe(303);
+    expect(replayRes.headers.get("location")).toBe(
+      "http://localhost:3000/fr/login?error=invalid_token",
+    );
+  });
+
+  it("supports one-click unsubscribe without login and rejects replays", async () => {
+    const reg = authenticateOrRegisterUser({
+      email: "unsub-target@example.com",
+      password: "Password!2026",
+      mode: "register",
+      displayName: "Unsub Target",
+      locale: "fr",
+    });
+    expect(reg.ok).toBe(true);
+    if (!reg.ok) return;
+
+    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(true);
+
+    const issued = issueToken({
+      purpose: "unsubscribe",
+      userId: reg.user.id,
+      email: reg.user.email,
+      ttlMs: 3_600_000,
+    });
+
+    const res = await unsubscribeGet(
+      new Request(
+        `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
+      ),
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Désabonnement confirmé");
+    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(false);
+
+    const replay = await unsubscribeGet(
+      new Request(
+        `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
+      ),
+    );
+    expect(replay.status).toBe(400);
+  });
+});

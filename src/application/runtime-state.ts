@@ -30,6 +30,7 @@ export interface UserAccountRecord {
   passwordHash: string;
   alertLanguage: "en" | "fr";
   emailAlertsEnabled: boolean;
+  emailVerifiedAt?: string | null;
   createdAt: string;
 }
 
@@ -140,6 +141,7 @@ function getStore(): GlobalRuntimeStore {
           passwordHash: hashPassword("User!SilentDiff2026"),
           alertLanguage: "fr",
           emailAlertsEnabled: true,
+          emailVerifiedAt: "2026-12-05T00:00:00.000Z",
           createdAt: "2026-12-05",
         },
       ],
@@ -335,8 +337,80 @@ export function updateUserProfile(params: {
       displayName: user.displayName,
       alertLanguage: user.alertLanguage,
       emailAlertsEnabled: user.emailAlertsEnabled,
+      emailVerifiedAt: user.emailVerifiedAt ?? null,
       createdAt: user.createdAt,
     },
+  };
+}
+
+export function findUserByEmail(
+  email: string,
+): Omit<UserAccountRecord, "passwordHash"> | null {
+  const normalized = email.trim().toLowerCase();
+  const user = getStore().users.find((u) => u.email === normalized);
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    alertLanguage: user.alertLanguage,
+    emailAlertsEnabled: user.emailAlertsEnabled,
+    emailVerifiedAt: user.emailVerifiedAt ?? null,
+    createdAt: user.createdAt,
+  };
+}
+
+export function markUserEmailVerified(
+  userId: string,
+  nowIso: string = new Date().toISOString(),
+): Omit<UserAccountRecord, "passwordHash"> | null {
+  const user = getStore().users.find((u) => u.id === userId);
+  if (!user) return null;
+  user.emailVerifiedAt = nowIso;
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    alertLanguage: user.alertLanguage,
+    emailAlertsEnabled: user.emailAlertsEnabled,
+    emailVerifiedAt: user.emailVerifiedAt,
+    createdAt: user.createdAt,
+  };
+}
+
+/**
+ * Resets a user password by userId in the `users` table ONLY.
+ * Never touches `admins`.
+ */
+export function resetUserPasswordById(
+  userId: string,
+  newPassword: string,
+): { ok: true } | { ok: false; error: "USER_NOT_FOUND" | "PASSWORD_TOO_SHORT" } {
+  if (newPassword.length < 8) {
+    return { ok: false, error: "PASSWORD_TOO_SHORT" };
+  }
+  const user = getStore().users.find((u) => u.id === userId);
+  if (!user) {
+    return { ok: false, error: "USER_NOT_FOUND" };
+  }
+  user.passwordHash = hashPassword(newPassword);
+  return { ok: true };
+}
+
+export function disableUserEmailAlerts(
+  userId: string,
+): Omit<UserAccountRecord, "passwordHash"> | null {
+  const user = getStore().users.find((u) => u.id === userId);
+  if (!user) return null;
+  user.emailAlertsEnabled = false;
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    alertLanguage: user.alertLanguage,
+    emailAlertsEnabled: user.emailAlertsEnabled,
+    emailVerifiedAt: user.emailVerifiedAt ?? null,
+    createdAt: user.createdAt,
   };
 }
 
