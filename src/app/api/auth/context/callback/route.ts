@@ -2,8 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
-import { OAUTH_PKCE_COOKIE } from "@/app/api/auth/context/start/route";
+import { OAUTH_PKCE_COOKIE, SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { loadConfig } from "@/config";
 
 const PkceCookieSchema = z.object({

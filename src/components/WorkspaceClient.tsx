@@ -2,44 +2,53 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { LiveSubscription } from "@/application/runtime-state";
+import type { LiveSubscription, UserAccountRecord } from "@/application/runtime-state";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { PublicCatalogueCompany } from "@/data/catalogue";
+import type { DocumentCategory } from "@/domain/discovery";
 import type { Locale } from "@/i18n/messages";
 
-type TabKey = "overview" | "follow" | "companies" | "documents" | "changes" | "settings";
+type TabKey = "watched" | "follow" | "changes" | "guide" | "profile";
 
 export function WorkspaceClient(props: {
   locale: Locale;
-  email: string;
+  initialProfile: Omit<UserAccountRecord, "passwordHash">;
   initialSubscriptions: readonly LiveSubscription[];
-  companies: readonly PublicCatalogueCompany[];
+  suggestedCompanies: readonly PublicCatalogueCompany[];
   initialKillSwitch: boolean;
 }) {
   const isFr = props.locale === "fr";
-  const [tab, setTab] = useState<TabKey>("overview");
+  const [tab, setTab] = useState<TabKey>("watched");
+  const [profile, setProfile] = useState(props.initialProfile);
   const [subs, setSubs] = useState<LiveSubscription[]>([...props.initialSubscriptions]);
+  const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
   const [killSwitch] = useState(props.initialKillSwitch);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  // In-dashboard Follow a Company state (never redirects to homepage!)
-  const [domainQuery, setDomainQuery] = useState("openai.com");
-  const [customUrl, setCustomUrl] = useState("");
-  const [customTitle, setCustomTitle] = useState("");
+  // Follow a Company form — ALWAYS starts completely empty (never pre-filled)
+  const [companyName, setCompanyName] = useState("");
+  const [documentTitle, setDocumentTitle] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [category, setCategory] = useState<DocumentCategory>("pricing");
 
-  const matchedCompany = props.companies.find(
-    (c) =>
-      c.domain === domainQuery.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0],
-  );
+  // Profile form state
+  const [displayNameInput, setDisplayNameInput] = useState(props.initialProfile.displayName);
+  const [alertLang, setAlertLang] = useState<"en" | "fr">(props.initialProfile.alertLanguage);
+  const [emailAlerts, setEmailAlerts] = useState(props.initialProfile.emailAlertsEnabled);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
 
   async function followDocument(params: {
     companyName: string;
-    domain: string;
+    domain?: string;
     documentTitle: string;
+    category: DocumentCategory;
     sourceUrl: string;
   }) {
+    setBusy(true);
     setErrorMsg(null);
     setFeedback(null);
     const res = await fetch("/api/app/subscriptions", {
@@ -48,20 +57,29 @@ export function WorkspaceClient(props: {
       body: JSON.stringify(params),
     });
     const data = (await res.json()) as { subscription?: LiveSubscription; error?: string };
+    setBusy(false);
     if (!res.ok || !data.subscription) {
-      setErrorMsg(data.error ?? "Unable to activate monitor.");
+      setErrorMsg(data.error ?? (isFr ? "Impossible d'activer ce suivi." : "Unable to activate monitor."));
       return;
     }
-    setSubs((prev) => [data.subscription!, ...prev]);
+    setSubs((prev) => {
+      const exists = prev.some((s) => s.id === data.subscription!.id);
+      return exists ? prev : [data.subscription!, ...prev];
+    });
+    setCompanyName("");
+    setDocumentTitle("");
+    setSourceUrl("");
+    setSelectedSubId(data.subscription.id);
     setFeedback(
       isFr
         ? `Suivi activé pour ${params.companyName} (${params.documentTitle}).`
         : `Monitoring activated for ${params.companyName} (${params.documentTitle}).`,
     );
-    setTab("documents");
+    setTab("watched");
   }
 
   async function mutateSub(id: string, action: "renew" | "cancel" | "toggle_pause") {
+    setBusy(true);
     setErrorMsg(null);
     setFeedback(null);
     const res = await fetch("/api/app/subscriptions", {
@@ -70,20 +88,22 @@ export function WorkspaceClient(props: {
       body: JSON.stringify({ id, action }),
     });
     const data = (await res.json()) as { subscription?: LiveSubscription; error?: string };
+    setBusy(false);
     if (!res.ok || !data.subscription) {
       setErrorMsg(data.error ?? "Update failed.");
       return;
     }
     if (action === "cancel") {
       setSubs((prev) => prev.filter((s) => s.id !== id));
-      setFeedback(isFr ? "Abonnement annulé." : "Subscription cancelled.");
+      if (selectedSubId === id) setSelectedSubId(null);
+      setFeedback(isFr ? "Suivi supprimé de votre liste." : "Removed from your watched list.");
     } else {
       setSubs((prev) => prev.map((s) => (s.id === id ? data.subscription! : s)));
       setFeedback(
         action === "renew"
           ? isFr
-            ? "Abonnement renouvelé pour 30 jours."
-            : "Subscription renewed for 30 days."
+            ? "Suivi renouvelé pour 30 jours."
+            : "Monitoring renewed for 30 days."
           : isFr
             ? "Statut du suivi mis à jour."
             : "Monitor status updated.",
@@ -91,14 +111,58 @@ export function WorkspaceClient(props: {
     }
   }
 
+  async function saveProfile() {
+    setBusy(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    const payload: Record<string, unknown> = {
+      displayName: displayNameInput,
+      alertLanguage: alertLang,
+      emailAlertsEnabled: emailAlerts,
+    };
+    if (newPassword.trim()) {
+      payload.currentPassword = currentPassword;
+      payload.newPassword = newPassword;
+    }
+    const res = await fetch("/api/app/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as {
+      profile?: Omit<UserAccountRecord, "passwordHash">;
+      error?: string;
+    };
+    setBusy(false);
+    if (res.ok && data.profile) {
+      setProfile(data.profile);
+      setCurrentPassword("");
+      setNewPassword("");
+      setFeedback(isFr ? "Profil et préférences enregistrés." : "Profile and preferences saved.");
+    } else {
+      setErrorMsg(
+        data.error === "INVALID_CURRENT_PASSWORD"
+          ? isFr
+            ? "Mot de passe actuel incorrect."
+            : "Current password is incorrect."
+          : data.error === "PASSWORD_TOO_SHORT"
+            ? isFr
+              ? "Le nouveau mot de passe doit faire au moins 8 caractères."
+              : "New password must be at least 8 characters."
+            : data.error ?? "Failed to save profile.",
+      );
+    }
+  }
+
   const navItems: { key: TabKey; label: string }[] = [
-    { key: "overview", label: isFr ? "Vue d'ensemble" : "Overview" },
+    { key: "watched", label: isFr ? "Mes suivis" : "My Watched Pages" },
     { key: "follow", label: isFr ? "+ Suivre une entreprise" : "+ Follow a company" },
-    { key: "companies", label: isFr ? "Entreprises suivies" : "Followed companies" },
-    { key: "documents", label: isFr ? "Documents surveillés" : "Monitored documents" },
-    { key: "changes", label: isFr ? "Changements récents" : "Recent changes" },
-    { key: "settings", label: isFr ? "Paramètres & Context.dev" : "Settings & Context.dev" },
+    { key: "changes", label: isFr ? "Changements détectés" : "Detected Changes" },
+    { key: "guide", label: isFr ? "Guide rapide" : "Quick Guide" },
+    { key: "profile", label: isFr ? "Profil & Paramètres" : "Profile & Settings" },
   ];
+
+  const selectedSub = subs.find((s) => s.id === selectedSubId) ?? null;
 
   return (
     <div className="app-shell" lang={props.locale}>
@@ -136,9 +200,8 @@ export function WorkspaceClient(props: {
         </nav>
 
         <div style={{ marginTop: "auto", paddingTop: 14, borderTop: "1px solid var(--border-hairline)", fontSize: "0.8125rem", color: "var(--text-muted)" }}>
-          <div style={{ fontWeight: 600, color: "var(--text-primary)", marginBottom: 8 }}>
-            {props.email}
-          </div>
+          <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{profile.displayName}</div>
+          <div style={{ marginBottom: 10 }}>{profile.email}</div>
           <form method="post" action="/api/auth/logout">
             <button type="submit" className="btn-pill btn-outline" style={{ padding: "5px 12px", fontSize: "0.75rem" }}>
               {isFr ? "Déconnexion" : "Sign out"}
@@ -154,7 +217,11 @@ export function WorkspaceClient(props: {
             <ThemeToggle locale={props.locale} />
             <button
               type="button"
-              onClick={() => setTab("follow")}
+              onClick={() => {
+                setTab("follow");
+                setFeedback(null);
+                setErrorMsg(null);
+              }}
               className="btn-pill btn-accent"
               style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
             >
@@ -167,8 +234,8 @@ export function WorkspaceClient(props: {
           {killSwitch && (
             <div className="notice-inline is-err" style={{ marginBottom: 18 }}>
               {isFr
-                ? "Le kill switch global a été activé par l'administrateur. L'ajout de nouveaux suivis est temporairement suspendu."
-                : "Global kill switch is active by administrator. Adding new monitors is temporarily paused."}
+                ? "L'ajout de nouveaux suivis est temporairement suspendu par l'administrateur."
+                : "Adding new monitors is temporarily paused by the administrator."}
             </div>
           )}
           {feedback && (
@@ -182,387 +249,548 @@ export function WorkspaceClient(props: {
             </div>
           )}
 
-          {tab === "overview" && (
+          {tab === "watched" && (
             <div className="step-anim">
               <div className="kpi-strip">
                 <div className="kpi-cell">
                   <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
-                    {isFr ? "Documents surveillés" : "Monitored documents"}
+                    {isFr ? "Pages suivies" : "Watched pages"}
                   </div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 700 }}>{subs.length}</div>
+                  <div className="mono" style={{ fontSize: "1.5rem", fontWeight: 700 }}>
+                    {subs.length}
+                  </div>
                 </div>
                 <div className="kpi-cell">
                   <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
-                    {isFr ? "Actifs" : "Active"}
+                    {isFr ? "Actives" : "Active"}
                   </div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--accent-text)" }}>
+                  <div className="mono" style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--accent-text)" }}>
                     {subs.filter((s) => s.status === "active").length}
-                  </div>
-                </div>
-                <div className="kpi-cell">
-                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
-                    {isFr ? "Expire bientôt" : "Expiring soon"}
-                  </div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 700 }}>
-                    {subs.filter((s) => s.status === "expiring").length}
                   </div>
                 </div>
                 <div className="kpi-cell">
                   <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
                     {isFr ? "En pause" : "Paused"}
                   </div>
-                  <div style={{ fontSize: "1.5rem", fontWeight: 700 }}>
+                  <div className="mono" style={{ fontSize: "1.5rem", fontWeight: 700 }}>
                     {subs.filter((s) => s.status === "paused").length}
                   </div>
                 </div>
-              </div>
-
-              <h2 style={{ fontSize: "1.125rem", margin: "0 0 12px" }}>
-                {isFr ? "Vos suivis récents" : "Your active monitors"}
-              </h2>
-              <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                {subs.map((s) => (
-                  <div
-                    key={s.id}
-                    style={{
-                      padding: "16px 0",
-                      borderBottom: "1px solid var(--border-hairline)",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 12,
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <div>
-                      <strong>
-                        {s.companyName}, {s.documentTitle}
-                      </strong>{" "}
-                      <span
-                        className={`badge ${
-                          s.status === "active"
-                            ? "badge-ok"
-                            : s.status === "expiring"
-                              ? "badge-warn"
-                              : "badge-blue"
-                        }`}
-                      >
-                        {s.status}
-                      </span>
-                      <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>
-                        {s.sourceUrl} · {isFr ? "Fin" : "Ends"} {s.expiresAt}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <Link
-                        href={`/${props.locale}/app/changes/northstar-pricing-v2`}
-                        className="btn-pill btn-outline"
-                        style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
-                      >
-                        {isFr ? "Voir diff →" : "Inspect diff →"}
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => mutateSub(s.id, "renew")}
-                        className="btn-pill btn-accent"
-                        style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
-                      >
-                        {isFr ? "Renouveler +30j" : "Renew +30d"}
-                      </button>
-                    </div>
+                <div className="kpi-cell">
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                    {isFr ? "Alertes email" : "Email alerts"}
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* IN-DASHBOARD FOLLOW A COMPANY (never redirects to homepage!) */}
-          {tab === "follow" && (
-            <div className="step-anim">
-              <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
-                {isFr ? "Suivre une nouvelle entreprise ou URL" : "Follow a new company or document URL"}
-              </h2>
-              <p style={{ margin: "0 0 18px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
-                {isFr
-                  ? "Choisissez une entreprise vérifiée ci-dessous ou saisissez une URL HTTPS officielle directement depuis votre espace."
-                  : "Pick a verified company below or submit an official HTTPS document URL directly inside your workspace."}
-              </p>
-
-              <div className="brand-logo-row" style={{ justifyContent: "flex-start", marginBottom: 18 }}>
-                {props.companies.map((c) => (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    className="brand-pick"
-                    onClick={() => setDomainQuery(c.domain)}
-                  >
-                    <img
-                      src={c.logoUrl}
-                      alt={c.name}
-                      className={c.invertInDark ? "logo-invert-dark" : undefined}
-                    />
-                    <span>{c.name}</span>
-                  </button>
-                ))}
+                  <div style={{ fontSize: "1rem", fontWeight: 700 }}>
+                    {profile.emailAlertsEnabled
+                      ? isFr
+                        ? "Activées"
+                        : "Enabled"
+                      : isFr
+                        ? "Désactivées"
+                        : "Paused"}
+                  </div>
+                </div>
               </div>
 
-              <label htmlFor="dash-domain" style={{ display: "block", fontWeight: 600, marginBottom: 6 }}>
-                {isFr ? "Domaine de l'entreprise" : "Company domain"}
-              </label>
-              <input
-                id="dash-domain"
-                type="text"
-                value={domainQuery}
-                onChange={(e) => setDomainQuery(e.target.value)}
-                className="domain-input"
-                style={{ marginBottom: 18 }}
-              />
-
-              {matchedCompany ? (
-                <div style={{ borderTop: "1px solid var(--border-default)", marginBottom: 28 }}>
-                  {matchedCompany.documents.map((doc) => (
-                    <div
-                      key={doc.id}
-                      style={{
-                        padding: "14px 0",
-                        borderBottom: "1px solid var(--border-hairline)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 12,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div>
-                        <strong>{doc.title}</strong>
-                        <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                          {doc.officialUrl}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          followDocument({
-                            companyName: matchedCompany.name,
-                            domain: matchedCompany.domain,
-                            documentTitle: doc.title,
-                            sourceUrl: doc.officialUrl,
-                          })
-                        }
-                        className="btn-pill btn-accent"
-                        style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
-                      >
-                        {isFr ? "+ Activer ce suivi" : "+ Start monitoring"}
-                      </button>
-                    </div>
-                  ))}
+              {subs.length === 0 ? (
+                <div
+                  style={{
+                    background: "var(--bg-surface)",
+                    border: "1px dashed var(--border-strong)",
+                    borderRadius: 16,
+                    padding: "36px 28px",
+                    textAlign: "center",
+                  }}
+                >
+                  <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
+                    {isFr ? "Vous ne suivez encore aucune entreprise" : "You are not following any companies yet"}
+                  </h2>
+                  <p style={{ margin: "0 auto 20px", maxWidth: 480, color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                    {isFr
+                      ? "Ajoutez l'URL d'une page Tarifs, CGU, Politique de confidentialité ou Documentation API. SilentDiff la vérifie automatiquement et vous alerte uniquement en cas de modification réelle."
+                      : "Add any Pricing, Terms of Service, Privacy Policy, or API documentation URL. SilentDiff checks it automatically and alerts you only when real text changes."}
+                  </p>
+                  <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+                    <button type="button" onClick={() => setTab("follow")} className="btn-pill btn-accent">
+                      {isFr ? "+ Suivre ma première entreprise" : "+ Follow my first company"}
+                    </button>
+                    <button type="button" onClick={() => setTab("guide")} className="btn-pill btn-outline">
+                      {isFr ? "Voir le guide rapide" : "Read quick guide"}
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <div className="notice-inline" style={{ marginBottom: 24 }}>
-                  {isFr
-                    ? "Domaine absent du catalogue partagé : utilisez le formulaire URL directe ci-dessous (validé SSRF)."
-                    : "Domain not yet in shared catalogue: submit a verified direct HTTPS URL below (SSRF validated)."}
-                </div>
-              )}
-
-              <div style={{ paddingTop: 18, borderTop: "1px solid var(--border-default)" }}>
-                <h3 style={{ margin: "0 0 10px", fontSize: "1rem" }}>
-                  {isFr ? "Ou ajouter une URL HTTPS directe" : "Or add a direct HTTPS document URL"}
-                </h3>
-                <div style={{ display: "grid", gap: 10, maxWidth: 560 }}>
-                  <input
-                    type="text"
-                    placeholder={isFr ? "Titre (ex. Conditions Stripe)" : "Document title (e.g. Stripe Terms)"}
-                    value={customTitle}
-                    onChange={(e) => setCustomTitle(e.target.value)}
-                    className="domain-input"
-                  />
-                  <input
-                    type="url"
-                    placeholder="https://example.com/legal/terms"
-                    value={customUrl}
-                    onChange={(e) => setCustomUrl(e.target.value)}
-                    className="domain-input"
-                  />
-                  <button
-                    type="button"
-                    disabled={!customUrl.trim() || !customTitle.trim()}
-                    onClick={() =>
-                      followDocument({
-                        companyName: domainQuery || "Custom",
-                        domain: domainQuery || "custom",
-                        documentTitle: customTitle,
-                        sourceUrl: customUrl,
-                      })
-                    }
-                    className="btn-pill btn-ink"
-                    style={{ width: "fit-content" }}
-                  >
-                    {isFr ? "Valider et suivre cette URL" : "Validate and follow URL"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {(tab === "companies" || tab === "documents") && (
-            <div className="step-anim">
-              <h2 style={{ margin: "0 0 14px", fontSize: "1.125rem" }}>
-                {tab === "companies"
-                  ? isFr
-                    ? "Entreprises disponibles & suivies"
-                    : "Tracked & available companies"
-                  : isFr
-                    ? "Gérer vos documents surveillés"
-                    : "Manage your monitored documents"}
-              </h2>
-
-              {tab === "companies" ? (
-                <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                  {props.companies.map((c) => (
-                    <div
-                      key={c.slug}
-                      style={{
-                        padding: "16px 0",
-                        borderBottom: "1px solid var(--border-hairline)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 12,
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                        <img
-                          src={c.logoUrl}
-                          alt={c.name}
-                          width={24}
-                          height={24}
-                          style={{ objectFit: "contain" }}
-                          className={c.invertInDark ? "logo-invert-dark" : undefined}
-                        />
+                <>
+                  <h2 style={{ fontSize: "1.125rem", margin: "0 0 12px" }}>
+                    {isFr ? "Entreprises et pages que vous suivez" : "Companies & pages you follow"}
+                  </h2>
+                  <div style={{ borderTop: "1px solid var(--border-default)" }}>
+                    {subs.map((s) => (
+                      <div
+                        key={s.id}
+                        style={{
+                          padding: "16px 0",
+                          borderBottom: "1px solid var(--border-hairline)",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 12,
+                          flexWrap: "wrap",
+                        }}
+                      >
                         <div>
-                          <strong>{c.name}</strong>
-                          <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                            {c.domain} · {c.documents.length} docs
+                          <strong>
+                            {s.companyName} · {s.documentTitle}
+                          </strong>{" "}
+                          <span className="badge badge-blue">{s.category}</span>{" "}
+                          <span className={`badge ${s.status === "active" ? "badge-ok" : "badge-warn"}`}>
+                            {s.status}
+                          </span>
+                          <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>
+                            {s.sourceUrl} · {isFr ? "Fin" : "Ends"} {s.expiresAt}
                           </div>
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDomainQuery(c.domain);
-                          setTab("follow");
-                        }}
-                        className="btn-pill btn-outline"
-                        style={{ padding: "6px 14px", fontSize: "0.8125rem" }}
-                      >
-                        {isFr ? "Choisir des docs →" : "Pick docs →"}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                  {subs.map((s) => (
-                    <div
-                      key={s.id}
-                      style={{
-                        padding: "16px 0",
-                        borderBottom: "1px solid var(--border-hairline)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 12,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div>
-                        <strong>
-                          {s.companyName}, {s.documentTitle}
-                        </strong>{" "}
-                        <span className="badge badge-blue">{s.status}</span>
-                        <div style={{ fontSize: "0.8125rem", color: "var(--text-muted)" }}>
-                          {s.sourceUrl} · {s.expiresAt}
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSubId(selectedSubId === s.id ? null : s.id)}
+                            className="btn-pill btn-outline"
+                            style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
+                          >
+                            {selectedSubId === s.id
+                              ? isFr
+                                ? "Fermer détails"
+                                : "Hide details"
+                              : isFr
+                                ? "Inspecter"
+                                : "Inspect"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => mutateSub(s.id, "renew")}
+                            className="btn-pill btn-accent"
+                            style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
+                          >
+                            {isFr ? "Renouveler +30j" : "Renew +30d"}
+                          </button>
                         </div>
                       </div>
+                    ))}
+                  </div>
+
+                  {selectedSub ? (
+                    <div
+                      style={{
+                        marginTop: 20,
+                        background: "var(--bg-surface)",
+                        border: "1px solid var(--border-default)",
+                        borderRadius: 14,
+                        padding: 20,
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+                        <div>
+                          <h3 style={{ margin: 0, fontSize: "1.0625rem" }}>
+                            {selectedSub.companyName} · {selectedSub.documentTitle}
+                          </h3>
+                          <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                            {selectedSub.sourceUrl}
+                          </div>
+                        </div>
+                        <span className={`badge ${selectedSub.status === "active" ? "badge-ok" : "badge-warn"}`}>
+                          {selectedSub.status}
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginBottom: 16 }}>
+                        {isFr
+                          ? `Dernière vérification : ${selectedSub.lastCheckedAt}. Expiration du cycle gratuit : ${selectedSub.expiresAt}. Dès qu'une modification textuelle est détectée sur cette URL, le diff exact apparaît ici et vous est envoyé par email.`
+                          : `Last checked: ${selectedSub.lastCheckedAt}. Free cycle ends: ${selectedSub.expiresAt}. As soon as a textual change is detected on this URL, the exact diff appears here and is emailed to you.`}
+                      </div>
+
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          onClick={() => mutateSub(s.id, "renew")}
-                          className="btn-pill btn-accent"
-                          style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
-                        >
-                          {isFr ? "Renouveler +30j" : "Renew +30d"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => mutateSub(s.id, "toggle_pause")}
+                        <a
+                          href={selectedSub.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="btn-pill btn-outline"
                           style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
                         >
-                          {s.status === "paused"
+                          {isFr ? "Ouvrir la page officielle ↗" : "Open official page ↗"}
+                        </a>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => mutateSub(selectedSub.id, "toggle_pause")}
+                          className="btn-pill btn-outline"
+                          style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
+                        >
+                          {selectedSub.status === "paused"
                             ? isFr
-                              ? "Reprendre"
+                              ? "Reprendre la veille"
                               : "Resume"
                             : isFr
-                              ? "Pause"
+                              ? "Mettre en pause"
                               : "Pause"}
                         </button>
                         <button
                           type="button"
-                          onClick={() => mutateSub(s.id, "cancel")}
+                          disabled={busy}
+                          onClick={() => mutateSub(selectedSub.id, "cancel")}
                           className="btn-pill btn-outline"
                           style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
                         >
-                          {isFr ? "Désabonner" : "Unsubscribe"}
+                          {isFr ? "Arrêter de suivre" : "Unfollow"}
                         </button>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  ) : null}
+                </>
               )}
+            </div>
+          )}
+
+          {tab === "follow" && (
+            <div className="step-anim">
+              <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
+                {isFr ? "Suivre une entreprise ou une page" : "Follow a company or page"}
+              </h2>
+              <p style={{ margin: "0 0 20px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                {isFr
+                  ? "Saisissez le nom de l'entreprise, le titre du document et l'URL publique HTTPS à surveiller."
+                  : "Enter the company name, document title, and public HTTPS URL you want SilentDiff to watch."}
+              </p>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void followDocument({
+                    companyName,
+                    documentTitle,
+                    sourceUrl,
+                    category,
+                  });
+                }}
+                style={{ display: "grid", gap: 14, maxWidth: 540, marginBottom: 28 }}
+              >
+                <div>
+                  <label htmlFor="follow-company" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Nom de l'entreprise" : "Company name"}
+                  </label>
+                  <input
+                    id="follow-company"
+                    type="text"
+                    required
+                    placeholder={isFr ? "ex. Stripe, Linear, Notion..." : "e.g. Stripe, Linear, Notion..."}
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    className="domain-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="follow-title" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Titre du document" : "Document title"}
+                  </label>
+                  <input
+                    id="follow-title"
+                    type="text"
+                    required
+                    placeholder={isFr ? "ex. Page Tarifs, CGU, Politique de confidentialité" : "e.g. Pricing Page, Terms of Service, Privacy Policy"}
+                    value={documentTitle}
+                    onChange={(e) => setDocumentTitle(e.target.value)}
+                    className="domain-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="follow-url" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "URL officielle (HTTPS)" : "Official HTTPS URL"}
+                  </label>
+                  <input
+                    id="follow-url"
+                    type="url"
+                    required
+                    placeholder="https://example.com/pricing"
+                    value={sourceUrl}
+                    onChange={(e) => setSourceUrl(e.target.value)}
+                    className="domain-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="follow-cat" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Catégorie" : "Category"}
+                  </label>
+                  <select
+                    id="follow-cat"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value as "pricing" | "tos" | "privacy" | "api")}
+                    className="domain-input"
+                  >
+                    <option value="pricing">{isFr ? "Tarifs & Abonnements" : "Pricing & Plans"}</option>
+                    <option value="tos">{isFr ? "Conditions générales (CGU)" : "Terms of Service"}</option>
+                    <option value="privacy">{isFr ? "Politique de confidentialité" : "Privacy Policy"}</option>
+                    <option value="api">{isFr ? "Documentation API" : "API Documentation"}</option>
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || !companyName.trim() || !documentTitle.trim() || !sourceUrl.trim()}
+                  className="btn-pill btn-accent"
+                  style={{ width: "fit-content" }}
+                >
+                  {isFr ? "Activer la surveillance →" : "Start watching →"}
+                </button>
+              </form>
+
+              <div style={{ paddingTop: 18, borderTop: "1px solid var(--border-hairline)" }}>
+                <div style={{ fontSize: "0.8125rem", fontWeight: 600, color: "var(--text-muted)", marginBottom: 10 }}>
+                  {isFr
+                    ? "Suggestions rapides (cliquez pour pré-remplir le formulaire si vous le souhaitez)"
+                    : "Quick suggestions (click to fill the form if you wish)"}
+                </div>
+                <div className="brand-logo-row" style={{ justifyContent: "flex-start" }}>
+                  {props.suggestedCompanies.map((c) => {
+                    const firstDoc = c.documents[0];
+                    if (!firstDoc) return null;
+                    return (
+                      <button
+                        key={c.slug}
+                        type="button"
+                        className="brand-pick"
+                        onClick={() => {
+                          setCompanyName(c.name);
+                          setDocumentTitle(firstDoc.title);
+                          setSourceUrl(firstDoc.officialUrl);
+                          setCategory(firstDoc.category);
+                        }}
+                      >
+                        <img
+                          src={c.logoUrl}
+                          alt={c.name}
+                          className={c.invertInDark ? "logo-invert-dark" : undefined}
+                        />
+                        <span>{c.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
           {tab === "changes" && (
             <div className="step-anim">
-              <h2 style={{ margin: "0 0 14px", fontSize: "1.125rem" }}>
-                {isFr ? "Changements récents" : "Recent changes"}
+              <h2 style={{ margin: "0 0 8px", fontSize: "1.125rem" }}>
+                {isFr ? "Changements détectés" : "Detected changes"}
               </h2>
-              <div style={{ padding: "18px 0", borderTop: "1px solid var(--border-default)", borderBottom: "1px solid var(--border-hairline)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <p style={{ margin: "0 0 18px", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+                {isFr
+                  ? "Les modifications détectées sur vos pages suivies apparaissent ici avec un comparateur ligne par ligne."
+                  : "Changes detected on your watched pages appear here with a line-by-line diff viewer."}
+              </p>
+
+              <div
+                style={{
+                  padding: "18px 20px",
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-default)",
+                  borderRadius: 12,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
                 <div>
-                  <strong>Northstar Cloud, Pricing &amp; Quotas</strong>{" "}
-                  <span className="badge badge-warn">Simulation</span>
-                  <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+                  <strong>Northstar Cloud · Pricing &amp; Quotas</strong>{" "}
+                  <span className="badge badge-blue">{isFr ? "Exemple de diff" : "Sample diff"}</span>
+                  <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: 4 }}>
                     {isFr
-                      ? "Tarif Starter passé de 9 $ à 19 $/siège et fin du report de crédits."
-                      : "Starter seat price increased from $9 to $19 and 30-day credit rollover ended."}
+                      ? "Découvrez à quoi ressemble une alerte vérifiée (hausse de 9 $ à 19 $/siège + fin du report de crédits)."
+                      : "Preview what a verified alert looks like ($9 to $19/seat hike + credit rollover removal)."}
                   </div>
                 </div>
                 <Link
                   href={`/${props.locale}/app/changes/northstar-pricing-v2`}
-                  className="btn-pill btn-accent"
+                  className="btn-pill btn-outline"
                   style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
                 >
-                  {isFr ? "Ouvrir le comparateur →" : "Open diff viewer →"}
+                  {isFr ? "Voir l'exemple de diff →" : "Preview diff viewer →"}
                 </Link>
               </div>
             </div>
           )}
 
-          {tab === "settings" && (
-            <div className="step-anim">
-              <h2 style={{ margin: "0 0 10px", fontSize: "1.125rem" }}>
-                {isFr ? "Paramètres du compte & Context.dev" : "Account settings & Context.dev"}
+          {tab === "guide" && (
+            <div className="step-anim" style={{ maxWidth: 640 }}>
+              <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
+                {isFr ? "Guide rapide d'utilisation" : "Quick User Guide"}
               </h2>
-              <p style={{ color: "var(--text-secondary)", margin: "0 0 16px" }}>
+              <p style={{ margin: "0 0 22px", color: "var(--text-secondary)" }}>
                 {isFr
-                  ? "Votre adresse vérifiée reçoit des alertes bilingues avec lien de désabonnement en un clic. Vous pouvez également connecter votre propre compte Context.dev."
-                  : "Your verified email receives bilingual alerts with one-click unsubscribe. You can also connect your own Context.dev account."}
+                  ? "Comment tirer le meilleur parti de SilentDiff en 3 étapes simples :"
+                  : "How to get the most out of SilentDiff in 3 simple steps:"}
               </p>
-              <Link href={`/${props.locale}/docs`} className="btn-pill btn-outline">
-                {isFr ? "Documentation BYOK & Context.dev →" : "BYOK & Context.dev docs →"}
-              </Link>
+
+              <div style={{ display: "grid", gap: 14 }}>
+                {[
+                  {
+                    step: "1",
+                    title: isFr ? "Ajoutez vos propres URLs officielles" : "Add your own official URLs",
+                    body: isFr
+                      ? "Ouvrez l'onglet « + Suivre une entreprise », indiquez le nom de l'entreprise, le document (Tarifs, CGU, Confidentialité, API) et son lien HTTPS exact."
+                      : "Open « + Follow a company », enter the company name, document title (Pricing, Terms, Privacy, API), and its exact HTTPS link.",
+                  },
+                  {
+                    step: "2",
+                    title: isFr ? "Surveillance automatique et dédupliquée" : "Automatic, deduplicated monitoring",
+                    body: isFr
+                      ? "SilentDiff vérifie vos pages automatiquement. Chaque suivi est actif pendant 30 jours et renouvelable gratuitement en un clic depuis « Mes suivis »."
+                      : "SilentDiff checks your pages automatically. Each monitor runs for 30 days and can be renewed for free in one click from « My Watched Pages ».",
+                  },
+                  {
+                    step: "3",
+                    title: isFr ? "Recevez le diff exact + résumé clair" : "Receive exact diffs + clear summaries",
+                    body: isFr
+                      ? "En cas de changement réel (hausse de prix, nouvelle clause, retrait d'une option), vous recevez un email dans la langue choisie dans votre profil avec les passages exacts modifiés."
+                      : "When real text changes (price hike, new clause, removed feature), you receive an email in your preferred language citing the exact modified lines.",
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.step}
+                    style={{
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-default)",
+                      borderRadius: 12,
+                      padding: 18,
+                      display: "flex",
+                      gap: 14,
+                    }}
+                  >
+                    <div
+                      className="mono"
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: "50%",
+                        background: "var(--accent-soft)",
+                        color: "var(--accent-text)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontWeight: 700,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {item.step}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>{item.title}</div>
+                      <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)" }}>{item.body}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === "profile" && (
+            <div className="step-anim" style={{ maxWidth: 480 }}>
+              <h2 style={{ margin: "0 0 8px", fontSize: "1.125rem" }}>
+                {isFr ? "Profil & Préférences d'alerte" : "Profile & Alert Preferences"}
+              </h2>
+              <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem", margin: "0 0 18px" }}>
+                {isFr
+                  ? "Gérez votre identité, votre langue d'alerte et votre mot de passe."
+                  : "Manage your display name, alert language, and password."}
+              </p>
+
+              <div style={{ display: "grid", gap: 14 }}>
+                <div>
+                  <label htmlFor="usr-email-ro" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    Email
+                  </label>
+                  <input id="usr-email-ro" type="email" value={profile.email} disabled className="domain-input" />
+                </div>
+
+                <div>
+                  <label htmlFor="usr-name" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Nom d'affichage" : "Display name"}
+                  </label>
+                  <input
+                    id="usr-name"
+                    type="text"
+                    value={displayNameInput}
+                    onChange={(e) => setDisplayNameInput(e.target.value)}
+                    className="domain-input"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="usr-lang" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Langue des alertes email" : "Email alert language"}
+                  </label>
+                  <select
+                    id="usr-lang"
+                    value={alertLang}
+                    onChange={(e) => setAlertLang(e.target.value as "en" | "fr")}
+                    className="domain-input"
+                  >
+                    <option value="fr">Français</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+
+                <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.9375rem", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={emailAlerts}
+                    onChange={(e) => setEmailAlerts(e.target.checked)}
+                  />
+                  <span>
+                    {isFr
+                      ? "Recevoir un email dès qu'un changement est détecté"
+                      : "Receive an email whenever a change is detected"}
+                  </span>
+                </label>
+
+                <div style={{ borderTop: "1px solid var(--border-hairline)", paddingTop: 14 }}>
+                  <div style={{ fontWeight: 600, fontSize: "0.9375rem", marginBottom: 10 }}>
+                    {isFr ? "Changer mon mot de passe" : "Change password"}
+                  </div>
+                  <div style={{ display: "grid", gap: 10 }}>
+                    <input
+                      type="password"
+                      placeholder={isFr ? "Mot de passe actuel" : "Current password"}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="domain-input"
+                    />
+                    <input
+                      type="password"
+                      placeholder={isFr ? "Nouveau mot de passe (min. 8 caractères)" : "New password (min. 8 chars)"}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="domain-input"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={saveProfile}
+                  className="btn-pill btn-accent"
+                  style={{ width: "fit-content" }}
+                >
+                  {isFr ? "Enregistrer mon profil" : "Save profile"}
+                </button>
+              </div>
             </div>
           )}
         </main>

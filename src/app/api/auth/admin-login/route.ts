@@ -1,0 +1,60 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import { authenticateAdmin } from "@/application/runtime-state";
+import { loadConfig } from "@/config";
+
+const AdminLoginSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1),
+});
+
+/**
+ * Authenticates an instance administrator against the dedicated `admins` table.
+ * Completely isolated from standard user accounts.
+ */
+export async function POST(request: Request) {
+  const form = await request.formData().catch(() => null);
+  const locale = form?.get("locale") === "fr" ? "fr" : "en";
+  const parsed = AdminLoginSchema.safeParse({
+    email: String(form?.get("email") ?? ""),
+    password: String(form?.get("password") ?? ""),
+  });
+
+  if (!parsed.success) {
+    return NextResponse.redirect(
+      new URL(`/${locale}/admin/login?error=invalid_credentials`, request.url),
+      303,
+    );
+  }
+
+  const admin = authenticateAdmin(parsed.data.email, parsed.data.password);
+  if (!admin) {
+    return NextResponse.redirect(
+      new URL(`/${locale}/admin/login?error=invalid_credentials`, request.url),
+      303,
+    );
+  }
+
+  const config = loadConfig();
+  const now = Math.floor(Date.now() / 1000);
+  const token = signSessionToken(
+    {
+      userId: admin.id,
+      email: admin.email,
+      role: "instance_admin",
+      exp: now + 60 * 60 * 12,
+    },
+    config.sessionSecret,
+  );
+
+  const response = NextResponse.redirect(new URL(`/${locale}/admin`, request.url), 303);
+  response.cookies.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: config.nodeEnv === "production",
+    path: "/",
+    maxAge: 60 * 60 * 12,
+  });
+  return response;
+}

@@ -8,7 +8,7 @@ export const metadata = {
 
 interface LoginPageProps {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; mode?: string }>;
 }
 
 function getLoginErrorMessage(error: string | undefined, isFr: boolean): string | null {
@@ -32,10 +32,22 @@ function getLoginErrorMessage(error: string | undefined, isFr: boolean): string 
       return isFr
         ? "Impossible de finaliser la connexion avec Context.dev. Vérifiez les identifiants OAuth."
         : "Could not complete Context.dev sign-in. Verify your OAuth client credentials.";
-    case "invalid_email":
+    case "invalid_credentials":
       return isFr
-        ? "Veuillez saisir une adresse email valide."
-        : "Please enter a valid email address.";
+        ? "Email ou mot de passe incorrect."
+        : "Invalid email or password.";
+    case "email_already_registered":
+      return isFr
+        ? "Un compte existe déjà avec cet email. Connectez-vous directement."
+        : "An account already exists with this email. Sign in instead.";
+    case "password_too_short":
+      return isFr
+        ? "Le mot de passe doit contenir au moins 8 caractères."
+        : "Password must be at least 8 characters long.";
+    case "signups_disabled":
+      return isFr
+        ? "Les nouvelles inscriptions sont temporairement désactivées par l'administrateur."
+        : "New signups are temporarily paused by the instance administrator.";
     default:
       return isFr
         ? "Une erreur d'authentification s'est produite."
@@ -45,9 +57,10 @@ function getLoginErrorMessage(error: string | undefined, isFr: boolean): string 
 
 export default async function LoginPage({ params, searchParams }: LoginPageProps) {
   const { locale } = await params;
-  const { error } = await searchParams;
+  const { error, mode } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
+  const isRegister = mode === "register";
   const errorMessage = getLoginErrorMessage(error, isFr);
 
   return (
@@ -93,8 +106,8 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
           </h2>
           <p style={{ color: "var(--text-secondary)", margin: 0 }}>
             {isFr
-              ? "Vos entreprises suivies, vos diff exacts et vos alertes bilingues sont centralisés dans votre espace privé."
-              : "Your followed companies, exact diffs, and bilingual alerts live in one private workspace."}
+              ? "Ajoutez vos propres entreprises et URLs à suivre, consultez les diffs exacts et recevez des alertes claires par email."
+              : "Add your own companies and URLs to watch, inspect exact diffs, and receive clear email alerts."}
           </p>
         </div>
 
@@ -115,12 +128,18 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
       >
         <div style={{ width: "100%", maxWidth: 400 }}>
           <h1 style={{ margin: "0 0 8px", fontSize: "1.75rem", letterSpacing: "-0.025em" }}>
-            {isFr ? "Connexion ou création de compte" : "Sign in or create an account"}
+            {isRegister
+              ? isFr
+                ? "Créer un compte"
+                : "Create an account"
+              : isFr
+                ? "Connexion utilisateur"
+                : "Sign in to SilentDiff"}
           </h1>
           <p style={{ color: "var(--text-secondary)", margin: "0 0 24px", fontSize: "0.9375rem" }}>
             {isFr
-              ? "Connectez-vous avec votre compte Context.dev ou saisissez votre email pour accéder à votre espace."
-              : "Sign in with Context.dev or enter your email address to access your workspace."}
+              ? "Accédez à votre espace de veille documentaire personnel."
+              : "Access your personal document monitoring workspace."}
           </p>
 
           {errorMessage ? (
@@ -164,12 +183,31 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
 
           <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "16px 0", color: "var(--text-muted)", fontSize: "0.75rem" }}>
             <span style={{ flex: 1, height: 1, background: "var(--border-hairline)" }} />
-            <span>{isFr ? "ou par email" : "or with email"}</span>
+            <span>{isFr ? "ou par email et mot de passe" : "or with email & password"}</span>
             <span style={{ flex: 1, height: 1, background: "var(--border-hairline)" }} />
           </div>
 
           <form method="post" action="/api/auth/request-link">
             <input type="hidden" name="locale" value={safeLocale} />
+            <input type="hidden" name="mode" value={isRegister ? "register" : "login"} />
+
+            {isRegister ? (
+              <>
+                <label htmlFor="login-name" style={{ display: "block", fontWeight: 600, marginBottom: 6, fontSize: "0.875rem" }}>
+                  {isFr ? "Nom d'affichage" : "Display name"}
+                </label>
+                <input
+                  id="login-name"
+                  name="displayName"
+                  type="text"
+                  required
+                  placeholder={isFr ? "Votre nom" : "Your name"}
+                  className="domain-input"
+                  style={{ marginBottom: 12 }}
+                />
+              </>
+            ) : null}
+
             <label htmlFor="login-email" style={{ display: "block", fontWeight: 600, marginBottom: 6, fontSize: "0.875rem" }}>
               {isFr ? "Adresse email" : "Email address"}
             </label>
@@ -178,14 +216,55 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
               name="email"
               type="email"
               required
+              autoComplete="email"
               placeholder="you@example.com"
               className="domain-input"
               style={{ marginBottom: 12 }}
             />
+
+            <label htmlFor="login-password" style={{ display: "block", fontWeight: 600, marginBottom: 6, fontSize: "0.875rem" }}>
+              {isFr ? "Mot de passe" : "Password"}
+            </label>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              required
+              minLength={8}
+              autoComplete={isRegister ? "new-password" : "current-password"}
+              placeholder="••••••••"
+              className="domain-input"
+              style={{ marginBottom: 16 }}
+            />
+
             <button type="submit" className="btn-pill btn-accent" style={{ width: "100%", padding: "12px 18px" }}>
-              {isFr ? "Continuer par email →" : "Continue with email →"}
+              {isRegister
+                ? isFr
+                  ? "Créer mon compte →"
+                  : "Create account →"
+                : isFr
+                  ? "Se connecter →"
+                  : "Sign in →"}
             </button>
           </form>
+
+          <p style={{ marginTop: 18, fontSize: "0.875rem", color: "var(--text-secondary)", textAlign: "center" }}>
+            {isRegister ? (
+              <>
+                {isFr ? "Déjà inscrit ?" : "Already have an account?"}{" "}
+                <Link href={`/${safeLocale}/login`} style={{ fontWeight: 600 }}>
+                  {isFr ? "Se connecter" : "Sign in"}
+                </Link>
+              </>
+            ) : (
+              <>
+                {isFr ? "Pas encore de compte ?" : "New to SilentDiff?"}{" "}
+                <Link href={`/${safeLocale}/login?mode=register`} style={{ fontWeight: 600 }}>
+                  {isFr ? "Créer un compte" : "Create an account"}
+                </Link>
+              </>
+            )}
+          </p>
         </div>
       </section>
     </main>

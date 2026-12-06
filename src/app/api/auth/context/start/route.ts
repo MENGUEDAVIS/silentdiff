@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
+import { OAUTH_PKCE_COOKIE } from "@/application/auth";
 import { loadConfig } from "@/config";
-
-export const OAUTH_PKCE_COOKIE = "silentdiff_ctx_oauth";
 
 /**
  * Initiates official Context.dev OAuth 2.0 Authorization Code + PKCE (S256) flow.

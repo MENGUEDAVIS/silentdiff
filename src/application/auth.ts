@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SESSION_COOKIE_NAME = "silentdiff_session";
+export const OAUTH_PKCE_COOKIE = "silentdiff_ctx_oauth";
 
 export interface AuthenticatedSession {
   readonly userId: string;

@@ -6,8 +6,10 @@ import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import {
   addCatalogueSource,
+  getAdminAnalytics,
   getAdminSettings,
-  listAllCompanies,
+  listSharedSources,
+  toggleSharedSourceStatus,
   updateAdminSettings,
 } from "@/application/runtime-state";
 import { loadConfig } from "@/config";
@@ -30,16 +32,23 @@ async function requireAdmin() {
 const UpdateSettingsSchema = z.object({
   monthlyCreditCap: z.number().int().min(0).optional(),
   maxActiveMonitors: z.number().int().min(1).optional(),
+  defaultWindowDays: z.number().int().min(7).max(90).optional(),
+  allowPublicSignups: z.boolean().optional(),
   killSwitchActive: z.boolean().optional(),
 });
 
 const AddSourceSchema = z.object({
   action: z.literal("add_source"),
-  name: z.string().min(1).max(120),
-  domain: z.string().min(3).max(160),
-  documentTitle: z.string().min(1).max(160),
-  sourceUrl: z.string().url(),
+  name: z.string().trim().min(1).max(120),
+  domain: z.string().trim().min(3).max(160),
+  documentTitle: z.string().trim().min(1).max(160),
+  sourceUrl: z.string().trim().url(),
   category: z.enum(["tos", "privacy", "pricing", "api"]),
+});
+
+const ToggleSourceSchema = z.object({
+  action: z.literal("toggle_source"),
+  sourceId: z.string().min(1),
 });
 
 const ProbeSchema = z.object({
@@ -53,7 +62,8 @@ export async function GET() {
   }
   return NextResponse.json({
     settings: getAdminSettings(),
-    companies: listAllCompanies(),
+    sharedSources: listSharedSources(),
+    analytics: getAdminAnalytics(),
   });
 }
 
@@ -67,7 +77,10 @@ export async function PATCH(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
-  return NextResponse.json({ settings: updateAdminSettings(parsed.data) });
+  return NextResponse.json({
+    settings: updateAdminSettings(parsed.data),
+    analytics: getAdminAnalytics(),
+  });
 }
 
 export async function POST(request: Request) {
@@ -77,11 +90,31 @@ export async function POST(request: Request) {
   }
   const body: unknown = await request.json().catch(() => null);
 
+  const toggleParsed = ToggleSourceSchema.safeParse(body);
+  if (toggleParsed.success) {
+    const updated = toggleSharedSourceStatus(toggleParsed.data.sourceId);
+    if (!updated) {
+      return NextResponse.json({ error: "SOURCE_NOT_FOUND" }, { status: 404 });
+    }
+    return NextResponse.json({
+      source: updated,
+      sharedSources: listSharedSources(),
+      analytics: getAdminAnalytics(),
+    });
+  }
+
   const addParsed = AddSourceSchema.safeParse(body);
   if (addParsed.success) {
     try {
-      const company = addCatalogueSource(addParsed.data);
-      return NextResponse.json({ company, companies: listAllCompanies() }, { status: 201 });
+      const source = addCatalogueSource(addParsed.data);
+      return NextResponse.json(
+        {
+          source,
+          sharedSources: listSharedSources(),
+          analytics: getAdminAnalytics(),
+        },
+        { status: 201 },
+      );
     } catch (err) {
       return NextResponse.json(
         { error: err instanceof Error ? err.message : "INVALID_SOURCE" },
@@ -129,7 +162,7 @@ export async function POST(request: Request) {
       });
       return NextResponse.json({
         ok: res.analysisStatus === "completed",
-        message: `Bedrock (${res.model}): ${res.analysisStatus} — ${res.summary}`,
+        message: `Bedrock (${res.model}): ${res.analysisStatus} | ${res.summary}`,
       });
     }
   }

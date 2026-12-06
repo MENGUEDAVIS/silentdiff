@@ -1,66 +1,200 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
-import type { RuntimeAdminSettings } from "@/application/runtime-state";
+import type {
+  AdminAccountRecord,
+  AdminAnalyticsSnapshot,
+  RuntimeAdminSettings,
+  SharedMonitoredSource,
+} from "@/application/runtime-state";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import type { PublicCatalogueCompany } from "@/data/catalogue";
 import type { Locale } from "@/i18n/messages";
 
-type AdminTab = "ops" | "monitors" | "sources" | "providers";
+type AdminTab = "overview" | "sources" | "providers" | "settings" | "profile";
+
+function formatNumber(value: number, locale: Locale): string {
+  return new Intl.NumberFormat(locale === "fr" ? "fr-FR" : "en-US").format(value);
+}
+
+/**
+ * Clean, deterministic SVG area/line trend chart (SSR-safe, zero hydration mismatch).
+ */
+function TrendChartCard(props: {
+  title: string;
+  subtitle: string;
+  metricValue: string;
+  labels: readonly string[];
+  values: readonly number[];
+  strokeColor: string;
+  fillColor: string;
+}) {
+  const width = 420;
+  const height = 148;
+  const padX = 22;
+  const padY = 18;
+  const innerW = width - padX * 2;
+  const innerH = height - padY * 2 - 20;
+  const maxVal = Math.max(1, ...props.values);
+  const stepX = props.values.length > 1 ? innerW / (props.values.length - 1) : innerW;
+
+  const points = props.values.map((v, idx) => {
+    const x = padX + idx * stepX;
+    const y = padY + innerH - (v / maxVal) * innerH;
+    return { x, y, v };
+  });
+
+  const linePath = points
+    .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(" ");
+
+  const first = points[0];
+  const last = points[points.length - 1];
+  const areaPath =
+    first && last
+      ? `${linePath} L ${last.x.toFixed(1)} ${(padY + innerH).toFixed(1)} L ${first.x.toFixed(1)} ${(padY + innerH).toFixed(1)} Z`
+      : "";
+
+  return (
+    <div
+      style={{
+        background: "var(--bg-surface)",
+        border: "1px solid var(--border-default)",
+        borderRadius: 14,
+        padding: 18,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+        <div>
+          <div style={{ fontWeight: 600, fontSize: "0.9375rem" }}>{props.title}</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{props.subtitle}</div>
+        </div>
+        <div className="mono" style={{ fontSize: "1.25rem", fontWeight: 700, color: props.strokeColor }}>
+          {props.metricValue}
+        </div>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ width: "100%", height: "auto", display: "block" }}
+        role="img"
+        aria-label={props.title}
+      >
+        {[0, 0.5, 1].map((ratio) => {
+          const y = padY + innerH * ratio;
+          return (
+            <line
+              key={ratio}
+              x1={padX}
+              x2={width - padX}
+              y1={y}
+              y2={y}
+              stroke="var(--border-hairline)"
+              strokeDasharray="3 4"
+            />
+          );
+        })}
+        {areaPath ? <path d={areaPath} fill={props.fillColor} /> : null}
+        {linePath ? (
+          <path
+            d={linePath}
+            fill="none"
+            stroke={props.strokeColor}
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+        {points.map((p, idx) => (
+          <g key={idx}>
+            <circle cx={p.x} cy={p.y} r={3.5} fill={props.strokeColor} />
+            <text
+              x={p.x}
+              y={height - 4}
+              textAnchor="middle"
+              fontSize="10"
+              fill="var(--text-muted)"
+            >
+              {props.labels[idx] ?? ""}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
 
 export function AdminConsoleClient(props: {
   locale: Locale;
-  email: string;
+  initialProfile: Omit<AdminAccountRecord, "passwordHash">;
   initialSettings: RuntimeAdminSettings;
-  initialCompanies: readonly PublicCatalogueCompany[];
+  initialSharedSources: readonly SharedMonitoredSource[];
+  initialAnalytics: AdminAnalyticsSnapshot;
   aiProvider: string;
   aiModel: string;
   hasContextKey: boolean;
   hasBedrockKey: boolean;
 }) {
   const isFr = props.locale === "fr";
-  const [tab, setTab] = useState<AdminTab>("ops");
+  const [tab, setTab] = useState<AdminTab>("overview");
+  const [profile, setProfile] = useState(props.initialProfile);
   const [settings, setSettings] = useState<RuntimeAdminSettings>(props.initialSettings);
-  const [companies, setCompanies] = useState<PublicCatalogueCompany[]>([...props.initialCompanies]);
+  const [sources, setSources] = useState<SharedMonitoredSource[]>([...props.initialSharedSources]);
+  const [analytics, setAnalytics] = useState<AdminAnalyticsSnapshot>(props.initialAnalytics);
+
+  // Settings form state
   const [capInput, setCapInput] = useState(String(props.initialSettings.monthlyCreditCap));
   const [monCapInput, setMonCapInput] = useState(String(props.initialSettings.maxActiveMonitors));
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [probeOutput, setProbeOutput] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [windowInput, setWindowInput] = useState(String(props.initialSettings.defaultWindowDays));
 
-  // Add new source form
+  // Add shared source form (never pre-filled)
   const [newName, setNewName] = useState("");
   const [newDomain, setNewDomain] = useState("");
   const [newDocTitle, setNewDocTitle] = useState("");
   const [newUrl, setNewUrl] = useState("");
+  const [newCategory, setNewCategory] = useState<"pricing" | "tos" | "privacy" | "api">("pricing");
+
+  // Profile form state
+  const [displayNameInput, setDisplayNameInput] = useState(props.initialProfile.displayName);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [probeOutput, setProbeOutput] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   async function saveSettings(patch: Partial<RuntimeAdminSettings>) {
     setBusy(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     const res = await fetch("/api/admin/settings", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    const data = (await res.json()) as { settings?: RuntimeAdminSettings; error?: string };
+    const data = (await res.json()) as {
+      settings?: RuntimeAdminSettings;
+      analytics?: AdminAnalyticsSnapshot;
+      error?: string;
+    };
     setBusy(false);
     if (res.ok && data.settings) {
       setSettings(data.settings);
+      if (data.analytics) setAnalytics(data.analytics);
       setStatusMsg(
         isFr
-          ? "Paramètres globaux enregistrés et appliqués en temps réel."
-          : "Global settings saved and enforced live across the application.",
+          ? "Paramètres d'instance enregistrés et appliqués en direct."
+          : "Instance settings saved and applied live.",
       );
     } else {
-      setStatusMsg(data.error ?? "Failed to update settings.");
+      setErrorMsg(data.error ?? "Failed to update settings.");
     }
   }
 
   async function runProbe(action: "probe_context" | "probe_bedrock") {
     setBusy(true);
-    setProbeOutput(isFr ? "Test en cours..." : "Running live check...");
+    setProbeOutput(isFr ? "Vérification en cours..." : "Running live check...");
     const res = await fetch("/api/admin/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -74,6 +208,7 @@ export function AdminConsoleClient(props: {
   async function addSource() {
     setBusy(true);
     setStatusMsg(null);
+    setErrorMsg(null);
     const res = await fetch("/api/admin/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -83,28 +218,98 @@ export function AdminConsoleClient(props: {
         domain: newDomain,
         documentTitle: newDocTitle,
         sourceUrl: newUrl,
-        category: "pricing",
+        category: newCategory,
       }),
     });
-    const data = (await res.json()) as { companies?: PublicCatalogueCompany[]; error?: string };
+    const data = (await res.json()) as {
+      sharedSources?: SharedMonitoredSource[];
+      analytics?: AdminAnalyticsSnapshot;
+      error?: string;
+    };
     setBusy(false);
-    if (res.ok && data.companies) {
-      setCompanies(data.companies);
+    if (res.ok && data.sharedSources) {
+      setSources(data.sharedSources);
+      if (data.analytics) setAnalytics(data.analytics);
       setNewName("");
       setNewDomain("");
       setNewDocTitle("");
       setNewUrl("");
-      setStatusMsg(isFr ? "Source vérifiée et ajoutée au registre global." : "Verified source added to global registry.");
+      setStatusMsg(
+        isFr
+          ? "Source mutualisée ajoutée (1 seul moniteur partagé pour tous les abonnés)."
+          : "Shared source added (1 single monitor shared across all subscribers).",
+      );
     } else {
-      setStatusMsg(data.error ?? "Failed to add source.");
+      setErrorMsg(data.error ?? "Failed to add source.");
+    }
+  }
+
+  async function toggleSource(sourceId: string) {
+    setBusy(true);
+    setStatusMsg(null);
+    const res = await fetch("/api/admin/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "toggle_source", sourceId }),
+    });
+    const data = (await res.json()) as {
+      sharedSources?: SharedMonitoredSource[];
+      analytics?: AdminAnalyticsSnapshot;
+    };
+    setBusy(false);
+    if (res.ok && data.sharedSources) {
+      setSources(data.sharedSources);
+      if (data.analytics) setAnalytics(data.analytics);
+    }
+  }
+
+  async function saveAdminProfile() {
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    const payload: Record<string, string> = { displayName: displayNameInput };
+    if (newPassword.trim()) {
+      payload.currentPassword = currentPassword;
+      payload.newPassword = newPassword;
+    }
+    const res = await fetch("/api/admin/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as {
+      profile?: Omit<AdminAccountRecord, "passwordHash">;
+      error?: string;
+    };
+    setBusy(false);
+    if (res.ok && data.profile) {
+      setProfile(data.profile);
+      setCurrentPassword("");
+      setNewPassword("");
+      setStatusMsg(
+        isFr ? "Profil administrateur mis à jour." : "Administrator profile updated.",
+      );
+    } else {
+      setErrorMsg(
+        data.error === "INVALID_CURRENT_PASSWORD"
+          ? isFr
+            ? "Mot de passe actuel incorrect."
+            : "Current password is incorrect."
+          : data.error === "PASSWORD_TOO_SHORT"
+            ? isFr
+              ? "Le nouveau mot de passe admin doit faire au moins 10 caractères."
+              : "New admin password must be at least 10 characters."
+            : data.error ?? "Profile update failed.",
+      );
     }
   }
 
   const tabs: { key: AdminTab; label: string }[] = [
-    { key: "ops", label: isFr ? "Opérations & Crédits" : "Operations & Credits" },
-    { key: "monitors", label: isFr ? "Moniteurs globaux" : "Global Monitors" },
-    { key: "sources", label: isFr ? "Registre des sources" : "Source Registry" },
-    { key: "providers", label: "Context.dev & Bedrock" },
+    { key: "overview", label: isFr ? "Vue d'ensemble & Courbes" : "Overview & Trends" },
+    { key: "sources", label: isFr ? "Sources mutualisées" : "Shared Sources" },
+    { key: "providers", label: isFr ? "Fournisseurs & IA" : "Providers & AI" },
+    { key: "settings", label: isFr ? "Paramètres d'instance" : "Instance Settings" },
+    { key: "profile", label: isFr ? "Profil Admin" : "Admin Profile" },
   ];
 
   return (
@@ -123,6 +328,7 @@ export function AdminConsoleClient(props: {
               onClick={() => {
                 setTab(t.key);
                 setStatusMsg(null);
+                setErrorMsg(null);
               }}
               aria-current={tab === t.key ? "page" : undefined}
               style={{
@@ -139,14 +345,12 @@ export function AdminConsoleClient(props: {
               {t.label}
             </button>
           ))}
-          <Link href={`/${props.locale}/app`} style={{ marginTop: 10 }}>
-            {isFr ? "← Vue utilisateur" : "← User workspace"}
-          </Link>
         </nav>
 
         <div style={{ marginTop: "auto", paddingTop: 14, borderTop: "1px solid var(--border-hairline)", fontSize: "0.8125rem" }}>
-          <span className="badge badge-warn" style={{ marginBottom: 6 }}>instance_admin</span>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>{props.email}</div>
+          <span className="badge badge-warn" style={{ marginBottom: 6 }}>table: admins</span>
+          <div style={{ fontWeight: 600 }}>{profile.displayName}</div>
+          <div style={{ color: "var(--text-muted)", marginBottom: 10 }}>{profile.email}</div>
           <form method="post" action="/api/auth/logout">
             <button type="submit" className="btn-pill btn-outline" style={{ padding: "5px 12px", fontSize: "0.75rem" }}>
               {isFr ? "Déconnexion" : "Sign out"}
@@ -168,118 +372,199 @@ export function AdminConsoleClient(props: {
 
         <main className="app-content">
           {statusMsg && <div className="notice-inline" style={{ marginBottom: 18 }}>{statusMsg}</div>}
+          {errorMsg && <div className="notice-inline is-err" style={{ marginBottom: 18 }}>{errorMsg}</div>}
 
-          {tab === "ops" && (
+          {tab === "overview" && (
             <div className="step-anim">
               <div className="kpi-strip">
                 <div className="kpi-cell">
-                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Monthly Credit Cap</div>
-                  <div className="mono" style={{ fontSize: "1.375rem", fontWeight: 700 }}>{settings.monthlyCreditCap.toLocaleString()}</div>
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                    {isFr ? "Utilisateurs inscrits" : "Registered Users"}
+                  </div>
+                  <div className="mono" style={{ fontSize: "1.375rem", fontWeight: 700 }}>
+                    {formatNumber(analytics.totalUsers, props.locale)}
+                  </div>
                 </div>
                 <div className="kpi-cell">
-                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Max Active Monitors</div>
-                  <div className="mono" style={{ fontSize: "1.375rem", fontWeight: 700 }}>{settings.maxActiveMonitors}</div>
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                    {isFr ? "Sources uniques monitorées" : "Unique Shared Sources"}
+                  </div>
+                  <div className="mono" style={{ fontSize: "1.375rem", fontWeight: 700, color: "var(--accent-text)" }}>
+                    {formatNumber(analytics.uniqueSharedSources, props.locale)}
+                  </div>
                 </div>
                 <div className="kpi-cell">
-                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Companies</div>
-                  <div className="mono" style={{ fontSize: "1.375rem", fontWeight: 700 }}>{companies.length}</div>
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                    {isFr ? "Plafond crédits / mois" : "Monthly Credit Cap"}
+                  </div>
+                  <div className="mono" style={{ fontSize: "1.375rem", fontWeight: 700 }}>
+                    {formatNumber(settings.monthlyCreditCap, props.locale)}
+                  </div>
                 </div>
                 <div className="kpi-cell">
-                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>AI Provider</div>
-                  <div className="mono" style={{ fontSize: "1.125rem", fontWeight: 700, color: "var(--accent-text)" }}>{props.aiProvider}</div>
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+                    {isFr ? "Fournisseur IA actif" : "Active AI Provider"}
+                  </div>
+                  <div className="mono" style={{ fontSize: "1.0625rem", fontWeight: 700 }}>
+                    {props.aiProvider}
+                  </div>
+                  <div className="mono" style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
+                    {props.aiModel}
+                  </div>
                 </div>
               </div>
 
-              <h2 style={{ fontSize: "1.125rem", margin: "0 0 12px" }}>
-                {isFr ? "Fixer les plafonds de crédits & Kill Switch" : "Set Credit Ceilings & Emergency Kill Switch"}
-              </h2>
-              <div style={{ display: "grid", gap: 14, maxWidth: 480 }}>
-                <div>
-                  <label htmlFor="credit-cap" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
-                    {isFr ? "Plafond mensuel de crédits Context.dev" : "Context.dev Monthly Credit Cap"}
-                  </label>
-                  <input id="credit-cap" type="number" value={capInput} onChange={(e) => setCapInput(e.target.value)} className="domain-input" />
-                </div>
-                <div>
-                  <label htmlFor="mon-cap" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
-                    {isFr ? "Plafond de moniteurs actifs" : "Active Monitors Cap"}
-                  </label>
-                  <input id="mon-cap" type="number" value={monCapInput} onChange={(e) => setMonCapInput(e.target.value)} className="domain-input" />
-                </div>
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      saveSettings({
-                        monthlyCreditCap: Number(capInput),
-                        maxActiveMonitors: Number(monCapInput),
-                      })
-                    }
-                    className="btn-pill btn-accent"
-                  >
-                    {isFr ? "Enregistrer les plafonds" : "Save limits"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => saveSettings({ killSwitchActive: !settings.killSwitchActive })}
-                    className="btn-pill btn-outline"
-                  >
-                    {settings.killSwitchActive
-                      ? isFr ? "Désactiver le Kill Switch" : "Disable Kill Switch"
-                      : isFr ? "Activer le Kill Switch global" : "Activate Global Kill Switch"}
-                  </button>
-                </div>
+              <div
+                style={{
+                  background: "var(--accent-soft)",
+                  border: "1px solid var(--accent-border)",
+                  borderRadius: 12,
+                  padding: "14px 16px",
+                  marginBottom: 22,
+                  fontSize: "0.875rem",
+                }}
+              >
+                <strong>
+                  {isFr ? "Principe de mutualisation globale : " : "Global source deduplication: "}
+                </strong>
+                {isFr
+                  ? `Si 100 utilisateurs suivent la même URL, SilentDiff ne surveille qu'une seule source en base et redistribue le diff aux 100 abonnés. Actuellement : ${analytics.totalActiveSubscriptions} abonnement(s) actif(s) sur ${analytics.uniqueSharedSources} source(s) mutualisée(s).`
+                  : `When 100 users follow the same URL, SilentDiff monitors 1 single canonical source and fans out the diff to all 100 subscribers. Currently: ${analytics.totalActiveSubscriptions} active subscription(s) across ${analytics.uniqueSharedSources} shared source(s).`}
               </div>
-            </div>
-          )}
 
-          {tab === "monitors" && (
-            <div className="step-anim">
-              <h2 style={{ margin: "0 0 12px", fontSize: "1.125rem" }}>
-                {isFr ? "Moniteurs partagés actifs" : "Shared Active Monitors"}
-              </h2>
-              <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                {companies.flatMap((c) =>
-                  c.documents.map((d) => (
-                    <div key={d.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--border-hairline)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                      <div>
-                        <strong>{c.name}, {d.title}</strong>
-                        <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{d.officialUrl}</div>
-                      </div>
-                      <span className="badge badge-ok">active · daily</span>
-                    </div>
-                  )),
-                )}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+                <TrendChartCard
+                  title={isFr ? "Inscriptions utilisateurs (7j)" : "User Signups (7d)"}
+                  subtitle={isFr ? "Table users isolée" : "Isolated users table"}
+                  metricValue={formatNumber(analytics.totalUsers, props.locale)}
+                  labels={analytics.trendLabels}
+                  values={analytics.signupsSeries}
+                  strokeColor="var(--accent)"
+                  fillColor="rgba(29, 91, 255, 0.12)"
+                />
+                <TrendChartCard
+                  title={isFr ? "Sources uniques surveillées (7j)" : "Unique Monitored Sources (7d)"}
+                  subtitle={isFr ? "Dédupliquées par URL canonique" : "Deduplicated by canonical URL"}
+                  metricValue={formatNumber(analytics.uniqueSharedSources, props.locale)}
+                  labels={analytics.trendLabels}
+                  values={analytics.uniqueSourcesSeries}
+                  strokeColor="#059669"
+                  fillColor="rgba(5, 150, 105, 0.12)"
+                />
+                <TrendChartCard
+                  title={isFr ? "Crédits Context.dev consommés" : "Context.dev Credits Used"}
+                  subtitle={
+                    isFr
+                      ? `Plafond : ${formatNumber(settings.monthlyCreditCap, props.locale)} / mois`
+                      : `Cap: ${formatNumber(settings.monthlyCreditCap, props.locale)} / mo`
+                  }
+                  metricValue={formatNumber(analytics.creditsUsedThisMonth, props.locale)}
+                  labels={analytics.trendLabels}
+                  values={analytics.creditsSeries}
+                  strokeColor="#d97706"
+                  fillColor="rgba(217, 119, 6, 0.12)"
+                />
               </div>
             </div>
           )}
 
           {tab === "sources" && (
             <div className="step-anim">
-              <h2 style={{ margin: "0 0 12px", fontSize: "1.125rem" }}>
-                {isFr ? "Ajouter une source vérifiée au catalogue" : "Add a verified source to global registry"}
+              <h2 style={{ margin: "0 0 6px", fontSize: "1.125rem" }}>
+                {isFr ? "Sources mutualisées en base" : "Shared Global Sources"}
               </h2>
-              <div style={{ display: "grid", gap: 10, maxWidth: 520, marginBottom: 28 }}>
-                <input placeholder="Company name (e.g. Linear)" value={newName} onChange={(e) => setNewName(e.target.value)} className="domain-input" />
-                <input placeholder="Domain (e.g. linear.app)" value={newDomain} onChange={(e) => setNewDomain(e.target.value)} className="domain-input" />
-                <input placeholder="Document title (e.g. Pricing)" value={newDocTitle} onChange={(e) => setNewDocTitle(e.target.value)} className="domain-input" />
-                <input placeholder="https://linear.app/pricing" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} className="domain-input" />
-                <button type="button" disabled={busy || !newName || !newUrl} onClick={addSource} className="btn-pill btn-accent" style={{ width: "fit-content" }}>
-                  {isFr ? "+ Ajouter au registre (SSRF vérifié)" : "+ Add to registry (SSRF verified)"}
+              <p style={{ margin: "0 0 18px", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+                {isFr
+                  ? "Chaque URL unique n'est monitorée qu'une seule fois. Le compteur indique combien d'utilisateurs reçoivent les alertes de cette source."
+                  : "Each unique URL is monitored once globally. The subscriber count shows how many users receive alerts from it."}
+              </p>
+
+              <div
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-default)",
+                  borderRadius: 12,
+                  padding: 16,
+                  marginBottom: 22,
+                }}
+              >
+                <div style={{ fontWeight: 600, fontSize: "0.9375rem", marginBottom: 10 }}>
+                  {isFr ? "Ajouter une source globale (vérifiée SSRF)" : "Add a global source (SSRF verified)"}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10 }}>
+                  <input placeholder={isFr ? "Entreprise (ex. Linear)" : "Company (e.g. Linear)"} value={newName} onChange={(e) => setNewName(e.target.value)} className="domain-input" />
+                  <input placeholder={isFr ? "Domaine (ex. linear.app)" : "Domain (e.g. linear.app)"} value={newDomain} onChange={(e) => setNewDomain(e.target.value)} className="domain-input" />
+                  <input placeholder={isFr ? "Document (ex. Tarifs)" : "Document (e.g. Pricing)"} value={newDocTitle} onChange={(e) => setNewDocTitle(e.target.value)} className="domain-input" />
+                  <input placeholder="https://linear.app/pricing" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} className="domain-input" />
+                  <select
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value as "pricing" | "tos" | "privacy" | "api")}
+                    className="domain-input"
+                  >
+                    <option value="pricing">{isFr ? "Tarifs" : "Pricing"}</option>
+                    <option value="tos">{isFr ? "Conditions (CGU)" : "Terms of Service"}</option>
+                    <option value="privacy">{isFr ? "Confidentialité" : "Privacy Policy"}</option>
+                    <option value="api">API</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy || !newName.trim() || !newUrl.trim() || !newDocTitle.trim()}
+                  onClick={addSource}
+                  className="btn-pill btn-accent"
+                  style={{ marginTop: 12 }}
+                >
+                  {isFr ? "+ Ajouter cette source" : "+ Add shared source"}
                 </button>
               </div>
 
               <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                {companies.map((c) => (
-                  <div key={c.slug} style={{ padding: "12px 0", borderBottom: "1px solid var(--border-hairline)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <img src={c.logoUrl} alt={c.name} width={22} height={22} style={{ objectFit: "contain" }} className={c.invertInDark ? "logo-invert-dark" : undefined} />
-                      <strong>{c.name}</strong>
-                      <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>{c.domain}</span>
+                {sources.map((s) => (
+                  <div
+                    key={s.id}
+                    style={{
+                      padding: "13px 0",
+                      borderBottom: "1px solid var(--border-hairline)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 12,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div>
+                      <strong>
+                        {s.companyName} · {s.documentTitle}
+                      </strong>{" "}
+                      <span className="badge badge-blue">{s.category}</span>{" "}
+                      <span className={`badge ${s.status === "active" ? "badge-ok" : "badge-warn"}`}>
+                        {s.status}
+                      </span>
+                      <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                        {s.sourceUrl}
+                      </div>
                     </div>
-                    <span className="badge badge-ok">{c.documents.length} URLs</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span className="mono" style={{ fontSize: "0.8125rem", fontWeight: 600 }}>
+                        {formatNumber(s.subscriberCount, props.locale)}{" "}
+                        {isFr ? "abonné(s)" : "subscriber(s)"}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => toggleSource(s.id)}
+                        className="btn-pill btn-outline"
+                        style={{ padding: "5px 12px", fontSize: "0.75rem" }}
+                      >
+                        {s.status === "active"
+                          ? isFr
+                            ? "Mettre en pause"
+                            : "Pause"
+                          : isFr
+                            ? "Réactiver"
+                            : "Resume"}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -288,15 +573,36 @@ export function AdminConsoleClient(props: {
 
           {tab === "providers" && (
             <div className="step-anim">
-              <h2 style={{ margin: "0 0 12px", fontSize: "1.125rem" }}>
-                {isFr ? "Vérification en direct : Context.dev & AWS Bedrock" : "Live Provider Diagnostics: Context.dev & AWS Bedrock"}
+              <h2 style={{ margin: "0 0 8px", fontSize: "1.125rem" }}>
+                {isFr ? "Santé des fournisseurs (Context.dev & IA)" : "Provider Health (Context.dev & AI)"}
               </h2>
+              <p style={{ margin: "0 0 18px", color: "var(--text-secondary)", fontSize: "0.875rem" }}>
+                {isFr
+                  ? "Ces intégrations sont gérées exclusivement côté administrateur et jamais exposées dans le tableau de bord utilisateur."
+                  : "These integrations are operator-only and never exposed in the standard user workspace."}
+              </p>
+
+              <div className="kpi-strip" style={{ marginBottom: 20 }}>
+                <div className="kpi-cell">
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>Context.dev API</div>
+                  <span className={`badge ${props.hasContextKey ? "badge-ok" : "badge-warn"}`}>
+                    {props.hasContextKey ? (isFr ? "Clé configurée" : "Key configured") : "Non configuré"}
+                  </span>
+                </div>
+                <div className="kpi-cell">
+                  <div style={{ fontSize: "0.8125rem", color: "var(--text-secondary)" }}>AWS Bedrock</div>
+                  <span className={`badge ${props.hasBedrockKey ? "badge-ok" : "badge-warn"}`}>
+                    {props.hasBedrockKey ? `${props.aiModel}` : "Non configuré"}
+                  </span>
+                </div>
+              </div>
+
               <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
                 <button type="button" disabled={busy} onClick={() => runProbe("probe_context")} className="btn-pill btn-accent">
                   {isFr ? "Tester Context.dev (0 crédit)" : "Test Context.dev live (0 credits)"}
                 </button>
                 <button type="button" disabled={busy} onClick={() => runProbe("probe_bedrock")} className="btn-pill btn-ink">
-                  {isFr ? "Tester AWS Bedrock live" : "Test AWS Bedrock live"}
+                  {isFr ? "Tester AWS Bedrock en direct" : "Test AWS Bedrock live"}
                 </button>
               </div>
               {probeOutput && (
@@ -304,6 +610,144 @@ export function AdminConsoleClient(props: {
                   {probeOutput}
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === "settings" && (
+            <div className="step-anim">
+              <h2 style={{ fontSize: "1.125rem", margin: "0 0 14px" }}>
+                {isFr ? "Paramètres globaux de l'instance" : "Global Instance Settings"}
+              </h2>
+              <div style={{ display: "grid", gap: 16, maxWidth: 500 }}>
+                <div>
+                  <label htmlFor="credit-cap" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Plafond mensuel de crédits Context.dev" : "Context.dev Monthly Credit Cap"}
+                  </label>
+                  <input id="credit-cap" type="number" value={capInput} onChange={(e) => setCapInput(e.target.value)} className="domain-input" />
+                </div>
+                <div>
+                  <label htmlFor="mon-cap" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Plafond de moniteurs actifs simultanés" : "Max Simultaneous Active Monitors"}
+                  </label>
+                  <input id="mon-cap" type="number" value={monCapInput} onChange={(e) => setMonCapInput(e.target.value)} className="domain-input" />
+                </div>
+                <div>
+                  <label htmlFor="win-days" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Durée d'un suivi utilisateur (jours, 7-90)" : "Default User Monitoring Window (days, 7-90)"}
+                  </label>
+                  <input id="win-days" type="number" min={7} max={90} value={windowInput} onChange={(e) => setWindowInput(e.target.value)} className="domain-input" />
+                </div>
+
+                <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.9375rem", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={settings.allowPublicSignups}
+                    onChange={(e) => saveSettings({ allowPublicSignups: e.target.checked })}
+                  />
+                  <span>
+                    {isFr
+                      ? "Autoriser les nouvelles inscriptions utilisateurs"
+                      : "Allow new public user registrations"}
+                  </span>
+                </label>
+
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", paddingTop: 6 }}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      saveSettings({
+                        monthlyCreditCap: Number(capInput),
+                        maxActiveMonitors: Number(monCapInput),
+                        defaultWindowDays: Number(windowInput),
+                      })
+                    }
+                    className="btn-pill btn-accent"
+                  >
+                    {isFr ? "Enregistrer les paramètres" : "Save settings"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => saveSettings({ killSwitchActive: !settings.killSwitchActive })}
+                    className="btn-pill btn-outline"
+                  >
+                    {settings.killSwitchActive
+                      ? isFr
+                        ? "Désactiver le Kill Switch"
+                        : "Disable Kill Switch"
+                      : isFr
+                        ? "Activer le Kill Switch d'urgence"
+                        : "Activate Emergency Kill Switch"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "profile" && (
+            <div className="step-anim" style={{ maxWidth: 480 }}>
+              <h2 style={{ fontSize: "1.125rem", margin: "0 0 8px" }}>
+                {isFr ? "Profil Administrateur" : "Administrator Profile"}
+              </h2>
+              <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem", margin: "0 0 18px" }}>
+                {isFr
+                  ? "Compte stocké dans la table dédiée `admins`, indépendante de la table `users`."
+                  : "Stored in the dedicated `admins` table, strictly separated from `users`."}
+              </p>
+
+              <div style={{ display: "grid", gap: 14 }}>
+                <div>
+                  <label htmlFor="adm-email-ro" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    Email
+                  </label>
+                  <input id="adm-email-ro" type="email" value={profile.email} disabled className="domain-input" />
+                </div>
+                <div>
+                  <label htmlFor="adm-name" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 4 }}>
+                    {isFr ? "Nom d'affichage" : "Display name"}
+                  </label>
+                  <input
+                    id="adm-name"
+                    type="text"
+                    value={displayNameInput}
+                    onChange={(e) => setDisplayNameInput(e.target.value)}
+                    className="domain-input"
+                  />
+                </div>
+
+                <div style={{ borderTop: "1px solid var(--border-hairline)", paddingTop: 14 }}>
+                  <div style={{ fontWeight: 600, fontSize: "0.9375rem", marginBottom: 10 }}>
+                    {isFr ? "Changer le mot de passe administrateur" : "Change administrator password"}
+                  </div>
+                  <div style={{ display: "grid", gap: 10 }}>
+                    <input
+                      type="password"
+                      placeholder={isFr ? "Mot de passe actuel" : "Current password"}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="domain-input"
+                    />
+                    <input
+                      type="password"
+                      placeholder={isFr ? "Nouveau mot de passe (min. 10 caractères)" : "New password (min. 10 chars)"}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="domain-input"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={saveAdminProfile}
+                  className="btn-pill btn-accent"
+                  style={{ width: "fit-content" }}
+                >
+                  {isFr ? "Mettre à jour mon profil" : "Update profile"}
+                </button>
+              </div>
             </div>
           )}
         </main>

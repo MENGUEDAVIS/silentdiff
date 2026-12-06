@@ -1,7 +1,12 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
-import { getAdminSettings, listAllCompanies } from "@/application/runtime-state";
+import {
+  getAdminAnalytics,
+  getAdminProfile,
+  getAdminSettings,
+  listSharedSources,
+} from "@/application/runtime-state";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
 import { loadConfig } from "@/config";
 import { isLocale } from "@/i18n/messages";
@@ -30,12 +35,20 @@ export default async function InstanceAdminPage({ params }: AdminPageProps) {
     redirect(`/${safeLocale}/admin/login`);
   }
 
+  const profile = getAdminProfile(session.userId) ?? {
+    id: session.userId,
+    email: session.email,
+    displayName: "Instance Operator",
+    createdAt: "2026-12-01",
+  };
+
   return (
     <AdminConsoleClient
       locale={safeLocale}
-      email={session.email}
+      initialProfile={profile}
       initialSettings={getAdminSettings()}
-      initialCompanies={listAllCompanies()}
+      initialSharedSources={listSharedSources()}
+      initialAnalytics={getAdminAnalytics()}
       aiProvider={config.aiProvider}
       aiModel={config.aiModel ?? "default"}
       hasContextKey={Boolean(config.contextDevApiKey)}

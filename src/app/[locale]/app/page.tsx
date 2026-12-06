@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import {
   getAdminSettings,
+  getUserProfile,
   listAllCompanies,
   listUserSubscriptions,
 } from "@/application/runtime-state";
@@ -34,12 +35,26 @@ export default async function AuthenticatedWorkspacePage({ params }: AppPageProp
     redirect(`/${safeLocale}/login`);
   }
 
+  // Strict separation: an instance_admin session cannot enter the standard user workspace
+  if (session.role === "instance_admin") {
+    redirect(`/${safeLocale}/admin`);
+  }
+
+  const profile = getUserProfile(session.userId) ?? {
+    id: session.userId,
+    email: session.email,
+    displayName: session.email.split("@")[0] ?? "User",
+    alertLanguage: safeLocale,
+    emailAlertsEnabled: true,
+    createdAt: "2026-12-06",
+  };
+
   return (
     <WorkspaceClient
       locale={safeLocale}
-      email={session.email}
+      initialProfile={profile}
       initialSubscriptions={listUserSubscriptions(session.userId)}
-      companies={listAllCompanies()}
+      suggestedCompanies={listAllCompanies()}
       initialKillSwitch={getAdminSettings().killSwitchActive}
     />
   );

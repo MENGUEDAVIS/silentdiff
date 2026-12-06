@@ -22,10 +22,11 @@ async function requireUser() {
 }
 
 const CreateSubSchema = z.object({
-  companyName: z.string().min(1).max(120),
-  domain: z.string().min(3).max(200),
-  documentTitle: z.string().min(1).max(160),
-  sourceUrl: z.string().url(),
+  companyName: z.string().trim().min(1).max(120),
+  domain: z.string().trim().max(200).optional().default(""),
+  documentTitle: z.string().trim().min(1).max(160),
+  category: z.enum(["tos", "privacy", "pricing", "api", "licenses"]).optional().default("pricing"),
+  sourceUrl: z.string().trim().url(),
 });
 
 const PatchSubSchema = z.object({
@@ -41,6 +42,12 @@ export async function GET() {
       { status: 401 },
     );
   }
+  if (session.role !== "user") {
+    return NextResponse.json(
+      { error: "FORBIDDEN", message: "Admin sessions cannot access standard user workspace." },
+      { status: 403 },
+    );
+  }
   return NextResponse.json({
     userId: session.userId,
     subscriptions: listUserSubscriptions(session.userId),
@@ -53,6 +60,9 @@ export async function POST(request: Request) {
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
+  if (session.role !== "user") {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
   const body: unknown = await request.json().catch(() => null);
   const parsed = CreateSubSchema.safeParse(body);
   if (!parsed.success) {
@@ -62,7 +72,11 @@ export async function POST(request: Request) {
   try {
     const created = addUserSubscription({
       userId: session.userId,
-      ...parsed.data,
+      companyName: parsed.data.companyName,
+      domain: parsed.data.domain,
+      documentTitle: parsed.data.documentTitle,
+      category: parsed.data.category,
+      sourceUrl: parsed.data.sourceUrl,
     });
     return NextResponse.json({ subscription: created }, { status: 201 });
   } catch (err) {
@@ -77,6 +91,9 @@ export async function PATCH(request: Request) {
   const session = await requireUser();
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  }
+  if (session.role !== "user") {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
   const body: unknown = await request.json().catch(() => null);
   const parsed = PatchSubSchema.safeParse(body);

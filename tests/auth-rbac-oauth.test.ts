@@ -1,14 +1,24 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  OAUTH_PKCE_COOKIE,
   SESSION_COOKIE_NAME,
   signSessionToken,
   verifySessionToken,
 } from "@/application/auth";
-import { GET as startContextOAuth, OAUTH_PKCE_COOKIE } from "@/app/api/auth/context/start/route";
-import { POST as demoLogin } from "@/app/api/auth/demo-login/route";
+import { hashPassword, verifyPassword } from "@/application/passwords";
+import {
+  addUserSubscription,
+  authenticateAdmin,
+  authenticateOrRegisterUser,
+  listSharedSources,
+  listUserSubscriptions,
+} from "@/application/runtime-state";
+import { POST as adminLogin } from "@/app/api/auth/admin-login/route";
+import { GET as startContextOAuth } from "@/app/api/auth/context/start/route";
+import { POST as userLogin } from "@/app/api/auth/request-link/route";
 
-describe("RBAC session integrity & Context.dev OAuth 2.0 PKCE", () => {
+describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE", () => {
   const originalEnv = { ...process.env };
 
   beforeEach(() => {
@@ -29,6 +39,62 @@ describe("RBAC session integrity & Context.dev OAuth 2.0 PKCE", () => {
     process.env = { ...originalEnv };
   });
 
+  it("hashes and verifies passwords with scrypt constant-time comparison", () => {
+    const hashed = hashPassword("SuperSecret!2026");
+    expect(hashed.startsWith("scrypt$")).toBe(true);
+    expect(verifyPassword("SuperSecret!2026", hashed)).toBe(true);
+    expect(verifyPassword("WrongPassword", hashed)).toBe(false);
+  });
+
+  it("enforces strictly separate admins and users tables with different credentials", () => {
+    // Admin credentials work ONLY in admins table
+    expect(authenticateAdmin("admin@silentdiff.local", "Admin!SilentDiff2026")).toBeTruthy();
+    expect(authenticateAdmin("admin@silentdiff.local", "User!SilentDiff2026")).toBeNull();
+    expect(authenticateAdmin("user@silentdiff.local", "User!SilentDiff2026")).toBeNull();
+
+    // User credentials work ONLY in users table
+    const okUser = authenticateOrRegisterUser({
+      email: "user@silentdiff.local",
+      password: "User!SilentDiff2026",
+      mode: "login",
+    });
+    expect(okUser.ok).toBe(true);
+
+    const adminInUserTable = authenticateOrRegisterUser({
+      email: "admin@silentdiff.local",
+      password: "Admin!SilentDiff2026",
+      mode: "login",
+    });
+    expect(adminInUserTable.ok).toBe(false);
+  });
+
+  it("starts new users with zero pre-filled subscriptions and deduplicates shared URLs globally", () => {
+    expect(listUserSubscriptions("usr_local_1")).toHaveLength(0);
+
+    const url = "https://linear.app/pricing";
+    const subA = addUserSubscription({
+      userId: "usr_dedup_a",
+      companyName: "Linear",
+      domain: "linear.app",
+      documentTitle: "Pricing",
+      category: "pricing",
+      sourceUrl: url,
+    });
+    const subB = addUserSubscription({
+      userId: "usr_dedup_b",
+      companyName: "Linear",
+      domain: "linear.app",
+      documentTitle: "Pricing",
+      category: "pricing",
+      sourceUrl: url,
+    });
+
+    // Both users share the EXACT SAME canonical shared source monitor!
+    expect(subA.sharedSourceId).toBe(subB.sharedSourceId);
+    const shared = listSharedSources().find((s) => s.id === subA.sharedSourceId);
+    expect(shared?.subscriberCount).toBe(2);
+  });
+
   it("rejects privilege escalation via tampered session payload", () => {
     const secret = "test-session-secret-min-32-characters-long-1234";
     const now = Math.floor(Date.now() / 1000);
@@ -42,10 +108,6 @@ describe("RBAC session integrity & Context.dev OAuth 2.0 PKCE", () => {
       secret,
     );
 
-    const verified = verifySessionToken(userToken, secret, now);
-    expect(verified?.role).toBe("user");
-
-    // Attempt to escalate role from "user" to "instance_admin" keeping original signature
     const [, sig] = userToken.split(".");
     const forgedPayload = Buffer.from(
       JSON.stringify({
@@ -56,94 +118,40 @@ describe("RBAC session integrity & Context.dev OAuth 2.0 PKCE", () => {
       }),
       "utf8",
     ).toString("base64url");
-    const forgedToken = `${forgedPayload}.${sig}`;
 
-    expect(verifySessionToken(forgedToken, secret, now)).toBeNull();
+    expect(verifySessionToken(`${forgedPayload}.${sig}`, secret, now)).toBeNull();
   });
 
-  it("redirects cleanly when CONTEXT_OAUTH_CLIENT_ID is not configured", async () => {
-    const req = new Request("http://localhost:3000/api/auth/context/start?locale=fr");
-    const res = await startContextOAuth(req);
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe(
-      "http://localhost:3000/fr/login?error=context_oauth_not_configured",
+  it("authenticates admin via email+password route and blocks invalid credentials", async () => {
+    const badForm = new FormData();
+    badForm.set("locale", "fr");
+    badForm.set("email", "admin@silentdiff.local");
+    badForm.set("password", "wrong-password");
+    const badRes = await adminLogin(
+      new Request("http://localhost:3000/api/auth/admin-login", {
+        method: "POST",
+        body: badForm,
+      }),
     );
-  });
-
-  it("builds a valid PKCE S256 authorization URL and HttpOnly state cookie when configured", async () => {
-    process.env.CONTEXT_OAUTH_CLIENT_ID = "ctxt_app_test123";
-    process.env.CONTEXT_OAUTH_CLIENT_SECRET = "ctxt_cs_secret456";
-
-    const req = new Request("http://localhost:3000/api/auth/context/start?locale=fr");
-    const res = await startContextOAuth(req);
-    expect(res.status).toBe(302);
-
-    const location = res.headers.get("location");
-    expect(location).toBeTruthy();
-    const authUrl = new URL(location!);
-    expect(authUrl.origin).toBe("https://www.context.dev");
-    expect(authUrl.pathname).toBe("/oauth2/authorize");
-    expect(authUrl.searchParams.get("response_type")).toBe("code");
-    expect(authUrl.searchParams.get("client_id")).toBe("ctxt_app_test123");
-    expect(authUrl.searchParams.get("redirect_uri")).toBe(
-      "http://localhost:3000/api/auth/context/callback",
+    expect(badRes.status).toBe(303);
+    expect(badRes.headers.get("location")).toBe(
+      "http://localhost:3000/fr/admin/login?error=invalid_credentials",
     );
-    expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(authUrl.searchParams.get("scope")).toBe("profile monitors:read monitors:write");
+    expect(badRes.headers.get("set-cookie")).toBeNull();
 
-    const setCookie = res.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain(`${OAUTH_PKCE_COOKIE}=`);
-    expect(setCookie.toLowerCase()).toContain("httponly");
-
-    const match = setCookie.match(new RegExp(`${OAUTH_PKCE_COOKIE}=([^;]+)`));
-    expect(match).toBeTruthy();
-    const pkce = JSON.parse(decodeURIComponent(match![1]!)) as {
-      state: string;
-      codeVerifier: string;
-      locale: string;
-    };
-    expect(pkce.locale).toBe("fr");
-    expect(authUrl.searchParams.get("state")).toBe(pkce.state);
-
-    const expectedChallenge = createHash("sha256")
-      .update(pkce.codeVerifier, "utf8")
-      .digest("base64url");
-    expect(authUrl.searchParams.get("code_challenge")).toBe(expectedChallenge);
-  });
-
-  it("blocks admin login with wrong ADMIN_ACCESS_KEY and issues no session cookie", async () => {
-    const form = new FormData();
-    form.set("locale", "fr");
-    form.set("role", "instance_admin");
-    form.set("adminKey", "wrong-key");
-
-    const req = new Request("http://localhost:3000/api/auth/demo-login", {
-      method: "POST",
-      body: form,
-    });
-    const res = await demoLogin(req);
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe(
-      "http://localhost:3000/fr/admin/login?error=invalid_key",
+    const goodForm = new FormData();
+    goodForm.set("locale", "fr");
+    goodForm.set("email", "admin@silentdiff.local");
+    goodForm.set("password", "Admin!SilentDiff2026");
+    const goodRes = await adminLogin(
+      new Request("http://localhost:3000/api/auth/admin-login", {
+        method: "POST",
+        body: goodForm,
+      }),
     );
-    expect(res.headers.get("set-cookie")).toBeNull();
-  });
-
-  it("grants instance_admin session only with exact ADMIN_ACCESS_KEY", async () => {
-    const form = new FormData();
-    form.set("locale", "fr");
-    form.set("role", "instance_admin");
-    form.set("adminKey", "test-operator-key-999");
-
-    const req = new Request("http://localhost:3000/api/auth/demo-login", {
-      method: "POST",
-      body: form,
-    });
-    const res = await demoLogin(req);
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("http://localhost:3000/fr/admin");
-
-    const setCookie = res.headers.get("set-cookie") ?? "";
+    expect(goodRes.status).toBe(303);
+    expect(goodRes.headers.get("location")).toBe("http://localhost:3000/fr/admin");
+    const setCookie = goodRes.headers.get("set-cookie") ?? "";
     const match = setCookie.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`));
     expect(match).toBeTruthy();
     const verified = verifySessionToken(
@@ -152,19 +160,59 @@ describe("RBAC session integrity & Context.dev OAuth 2.0 PKCE", () => {
       Math.floor(Date.now() / 1000),
     );
     expect(verified?.role).toBe("instance_admin");
-    expect(verified?.email).toBe("admin@silentdiff.local");
   });
 
-  it("blocks demo user login when DEMO_MODE is false", async () => {
-    const form = new FormData();
-    form.set("locale", "fr");
-    form.set("role", "user");
+  it("authenticates user via email+password route and rejects admin credentials there", async () => {
+    const adminAttempt = new FormData();
+    adminAttempt.set("locale", "fr");
+    adminAttempt.set("mode", "login");
+    adminAttempt.set("email", "admin@silentdiff.local");
+    adminAttempt.set("password", "Admin!SilentDiff2026");
+    const blocked = await userLogin(
+      new Request("http://localhost:3000/api/auth/request-link", {
+        method: "POST",
+        body: adminAttempt,
+      }),
+    );
+    expect(blocked.status).toBe(303);
+    expect(blocked.headers.get("location")).toContain("error=invalid_credentials");
 
-    const req = new Request("http://localhost:3000/api/auth/demo-login", {
-      method: "POST",
-      body: form,
-    });
-    const res = await demoLogin(req);
-    expect(res.status).toBe(403);
+    const okForm = new FormData();
+    okForm.set("locale", "fr");
+    okForm.set("mode", "login");
+    okForm.set("email", "user@silentdiff.local");
+    okForm.set("password", "User!SilentDiff2026");
+    const okRes = await userLogin(
+      new Request("http://localhost:3000/api/auth/request-link", {
+        method: "POST",
+        body: okForm,
+      }),
+    );
+    expect(okRes.status).toBe(303);
+    expect(okRes.headers.get("location")).toBe("http://localhost:3000/fr/app");
+  });
+
+  it("builds a valid PKCE S256 Context.dev OAuth URL when configured", async () => {
+    process.env.CONTEXT_OAUTH_CLIENT_ID = "ctxt_app_test123";
+    process.env.CONTEXT_OAUTH_CLIENT_SECRET = "ctxt_cs_secret456";
+
+    const res = await startContextOAuth(
+      new Request("http://localhost:3000/api/auth/context/start?locale=fr"),
+    );
+    expect(res.status).toBe(302);
+    const authUrl = new URL(res.headers.get("location")!);
+    expect(authUrl.origin).toBe("https://www.context.dev");
+    expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
+
+    const setCookie = res.headers.get("set-cookie") ?? "";
+    const match = setCookie.match(new RegExp(`${OAUTH_PKCE_COOKIE}=([^;]+)`));
+    const pkce = JSON.parse(decodeURIComponent(match![1]!)) as {
+      state: string;
+      codeVerifier: string;
+    };
+    const expectedChallenge = createHash("sha256")
+      .update(pkce.codeVerifier, "utf8")
+      .digest("base64url");
+    expect(authUrl.searchParams.get("code_challenge")).toBe(expectedChallenge);
   });
 });

@@ -1,73 +1,342 @@
 import { loadConfig } from "@/config";
-import { PUBLIC_CATALOGUE_COMPANIES, type PublicCatalogueCompany } from "@/data/catalogue";
+import { hashPassword, verifyPassword } from "@/application/passwords";
+import {
+  PUBLIC_CATALOGUE_COMPANIES,
+  type PublicCatalogueCompany,
+} from "@/data/catalogue";
+import type { DocumentCategory } from "@/domain/discovery";
 import { validateAndNormalizePublicUrl } from "@/domain/url";
 
 export interface RuntimeAdminSettings {
   monthlyCreditCap: number;
   maxActiveMonitors: number;
+  defaultWindowDays: number;
+  allowPublicSignups: boolean;
   killSwitchActive: boolean;
+}
+
+export interface AdminAccountRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
+export interface UserAccountRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  passwordHash: string;
+  alertLanguage: "en" | "fr";
+  emailAlertsEnabled: boolean;
+  createdAt: string;
+}
+
+export interface SharedMonitoredSource {
+  id: string;
+  companyName: string;
+  domain: string;
+  documentTitle: string;
+  category: DocumentCategory;
+  sourceUrl: string;
+  subscriberCount: number;
+  status: "active" | "paused";
+  checkFrequency: "daily" | "weekly";
+  lastCheckedAt: string;
 }
 
 export interface LiveSubscription {
   id: string;
   ownerUserId: string;
+  sharedSourceId: string;
   companyName: string;
   domain: string;
   documentTitle: string;
+  category: DocumentCategory;
   sourceUrl: string;
   status: "active" | "expiring" | "paused" | "cancelled";
   expiresAt: string;
   lastCheckedAt: string;
 }
 
+export interface AdminAnalyticsSnapshot {
+  totalUsers: number;
+  totalAdmins: number;
+  uniqueSharedSources: number;
+  totalActiveSubscriptions: number;
+  deduplicationSavingsPct: number;
+  creditsUsedThisMonth: number;
+  trendLabels: string[];
+  signupsSeries: number[];
+  subscriptionsSeries: number[];
+  uniqueSourcesSeries: number[];
+  creditsSeries: number[];
+}
+
 interface GlobalRuntimeStore {
   settings: RuntimeAdminSettings;
+  admins: AdminAccountRecord[];
+  users: UserAccountRecord[];
+  sharedSources: SharedMonitoredSource[];
   subscriptions: LiveSubscription[];
   companies: PublicCatalogueCompany[];
 }
 
 declare global {
-  var __silentdiffStore: GlobalRuntimeStore | undefined;
+  var __silentdiffStoreV2: GlobalRuntimeStore | undefined;
+}
+
+function seedSharedSources(): SharedMonitoredSource[] {
+  return PUBLIC_CATALOGUE_COMPANIES.flatMap((company) =>
+    company.documents.map((doc) => ({
+      id: `src_${doc.id}`,
+      companyName: company.name,
+      domain: company.domain,
+      documentTitle: doc.title,
+      category: doc.category,
+      sourceUrl: doc.officialUrl,
+      subscriberCount: 0,
+      status: "active" as const,
+      checkFrequency: "daily" as const,
+      lastCheckedAt: "2026-12-06 06:00 UTC",
+    })),
+  );
 }
 
 function getStore(): GlobalRuntimeStore {
-  if (!globalThis.__silentdiffStore) {
+  if (!globalThis.__silentdiffStoreV2) {
     const cfg = loadConfig();
-    globalThis.__silentdiffStore = {
+    globalThis.__silentdiffStoreV2 = {
       settings: {
         monthlyCreditCap: cfg.contextDevMonthlyCreditCap,
         maxActiveMonitors: cfg.contextDevMaxActiveMonitors,
+        defaultWindowDays: 30,
+        allowPublicSignups: true,
         killSwitchActive: cfg.flags.enableGlobalKillSwitch,
       },
-      companies: [...PUBLIC_CATALOGUE_COMPANIES],
-      subscriptions: [
+      // Separate admins table (strictly isolated from users)
+      admins: [
         {
-          id: "sub_1",
-          ownerUserId: "usr_owner",
-          companyName: "Stripe",
-          domain: "stripe.com",
-          documentTitle: "Stripe Pricing & Fees",
-          sourceUrl: "https://stripe.com/pricing",
-          status: "active",
-          expiresAt: "2027-01-05",
-          lastCheckedAt: "2026-12-06 06:00 UTC",
-        },
-        {
-          id: "sub_2",
-          ownerUserId: "usr_owner",
-          companyName: "GitHub",
-          domain: "github.com",
-          documentTitle: "GitHub Terms of Service",
-          sourceUrl: "https://docs.github.com/site-policy/github-terms/github-terms-of-service",
-          status: "expiring",
-          expiresAt: "2026-12-09",
-          lastCheckedAt: "2026-12-06 05:30 UTC",
+          id: "adm_primary",
+          email: "admin@silentdiff.local",
+          displayName: "Opérateur Principal",
+          passwordHash: hashPassword("Admin!SilentDiff2026"),
+          createdAt: "2026-12-01",
         },
       ],
+      // Separate users table with its own distinct password and ZERO pre-filled subscriptions
+      users: [
+        {
+          id: "usr_local_1",
+          email: "user@silentdiff.local",
+          displayName: "Utilisateur Test",
+          passwordHash: hashPassword("User!SilentDiff2026"),
+          alertLanguage: "fr",
+          emailAlertsEnabled: true,
+          createdAt: "2026-12-05",
+        },
+      ],
+      companies: [...PUBLIC_CATALOGUE_COMPANIES],
+      sharedSources: seedSharedSources(),
+      // Never pre-fill user subscriptions! Every user starts clean.
+      subscriptions: [],
     };
   }
-  return globalThis.__silentdiffStore;
+  return globalThis.__silentdiffStoreV2;
 }
+
+// ---------------------------------------------------------------------------
+// Admin Authentication & Profile (admins table ONLY)
+// ---------------------------------------------------------------------------
+
+export function authenticateAdmin(
+  email: string,
+  password: string,
+): Omit<AdminAccountRecord, "passwordHash"> | null {
+  const normalized = email.trim().toLowerCase();
+  const admin = getStore().admins.find((a) => a.email === normalized);
+  if (!admin) return null;
+  if (!verifyPassword(password, admin.passwordHash)) return null;
+  return {
+    id: admin.id,
+    email: admin.email,
+    displayName: admin.displayName,
+    createdAt: admin.createdAt,
+  };
+}
+
+export function getAdminProfile(
+  adminId: string,
+): Omit<AdminAccountRecord, "passwordHash"> | null {
+  const admin = getStore().admins.find((a) => a.id === adminId);
+  if (!admin) return null;
+  return {
+    id: admin.id,
+    email: admin.email,
+    displayName: admin.displayName,
+    createdAt: admin.createdAt,
+  };
+}
+
+export function updateAdminProfile(params: {
+  adminId: string;
+  displayName?: string;
+  currentPassword?: string;
+  newPassword?: string;
+}): { ok: true; profile: Omit<AdminAccountRecord, "passwordHash"> } | { ok: false; error: string } {
+  const admin = getStore().admins.find((a) => a.id === params.adminId);
+  if (!admin) return { ok: false, error: "ADMIN_NOT_FOUND" };
+
+  if (params.newPassword) {
+    if (!params.currentPassword || !verifyPassword(params.currentPassword, admin.passwordHash)) {
+      return { ok: false, error: "INVALID_CURRENT_PASSWORD" };
+    }
+    if (params.newPassword.length < 10) {
+      return { ok: false, error: "PASSWORD_TOO_SHORT" };
+    }
+    admin.passwordHash = hashPassword(params.newPassword);
+  }
+  if (typeof params.displayName === "string" && params.displayName.trim().length > 0) {
+    admin.displayName = params.displayName.trim();
+  }
+  return {
+    ok: true,
+    profile: {
+      id: admin.id,
+      email: admin.email,
+      displayName: admin.displayName,
+      createdAt: admin.createdAt,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// User Authentication & Profile (users table ONLY)
+// ---------------------------------------------------------------------------
+
+export function authenticateOrRegisterUser(params: {
+  email: string;
+  password: string;
+  mode: "login" | "register";
+  displayName?: string;
+  locale?: "en" | "fr";
+}):
+  | { ok: true; user: Omit<UserAccountRecord, "passwordHash"> }
+  | { ok: false; error: string } {
+  const store = getStore();
+  const normalized = params.email.trim().toLowerCase();
+  const existing = store.users.find((u) => u.email === normalized);
+
+  if (params.mode === "register") {
+    if (!store.settings.allowPublicSignups) {
+      return { ok: false, error: "SIGNUPS_DISABLED" };
+    }
+    if (existing) {
+      return { ok: false, error: "EMAIL_ALREADY_REGISTERED" };
+    }
+    if (params.password.length < 8) {
+      return { ok: false, error: "PASSWORD_TOO_SHORT" };
+    }
+    const created: UserAccountRecord = {
+      id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      email: normalized,
+      displayName: params.displayName?.trim() || normalized.split("@")[0] || "User",
+      passwordHash: hashPassword(params.password),
+      alertLanguage: params.locale === "en" ? "en" : "fr",
+      emailAlertsEnabled: true,
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    store.users.push(created);
+    return {
+      ok: true,
+      user: {
+        id: created.id,
+        email: created.email,
+        displayName: created.displayName,
+        alertLanguage: created.alertLanguage,
+        emailAlertsEnabled: created.emailAlertsEnabled,
+        createdAt: created.createdAt,
+      },
+    };
+  }
+
+  if (!existing || !verifyPassword(params.password, existing.passwordHash)) {
+    return { ok: false, error: "INVALID_CREDENTIALS" };
+  }
+  return {
+    ok: true,
+    user: {
+      id: existing.id,
+      email: existing.email,
+      displayName: existing.displayName,
+      alertLanguage: existing.alertLanguage,
+      emailAlertsEnabled: existing.emailAlertsEnabled,
+      createdAt: existing.createdAt,
+    },
+  };
+}
+
+export function getUserProfile(
+  userId: string,
+): Omit<UserAccountRecord, "passwordHash"> | null {
+  const user = getStore().users.find((u) => u.id === userId);
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    alertLanguage: user.alertLanguage,
+    emailAlertsEnabled: user.emailAlertsEnabled,
+    createdAt: user.createdAt,
+  };
+}
+
+export function updateUserProfile(params: {
+  userId: string;
+  displayName?: string;
+  alertLanguage?: "en" | "fr";
+  emailAlertsEnabled?: boolean;
+  currentPassword?: string;
+  newPassword?: string;
+}): { ok: true; profile: Omit<UserAccountRecord, "passwordHash"> } | { ok: false; error: string } {
+  const user = getStore().users.find((u) => u.id === params.userId);
+  if (!user) return { ok: false, error: "USER_NOT_FOUND" };
+
+  if (params.newPassword) {
+    if (!params.currentPassword || !verifyPassword(params.currentPassword, user.passwordHash)) {
+      return { ok: false, error: "INVALID_CURRENT_PASSWORD" };
+    }
+    if (params.newPassword.length < 8) {
+      return { ok: false, error: "PASSWORD_TOO_SHORT" };
+    }
+    user.passwordHash = hashPassword(params.newPassword);
+  }
+  if (typeof params.displayName === "string" && params.displayName.trim().length > 0) {
+    user.displayName = params.displayName.trim();
+  }
+  if (params.alertLanguage === "en" || params.alertLanguage === "fr") {
+    user.alertLanguage = params.alertLanguage;
+  }
+  if (typeof params.emailAlertsEnabled === "boolean") {
+    user.emailAlertsEnabled = params.emailAlertsEnabled;
+  }
+  return {
+    ok: true,
+    profile: {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      alertLanguage: user.alertLanguage,
+      emailAlertsEnabled: user.emailAlertsEnabled,
+      createdAt: user.createdAt,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Admin Settings, Shared Sources & Analytics
+// ---------------------------------------------------------------------------
 
 export function getAdminSettings(): RuntimeAdminSettings {
   return { ...getStore().settings };
@@ -83,6 +352,12 @@ export function updateAdminSettings(
   if (typeof patch.maxActiveMonitors === "number" && patch.maxActiveMonitors >= 1) {
     store.settings.maxActiveMonitors = Math.floor(patch.maxActiveMonitors);
   }
+  if (typeof patch.defaultWindowDays === "number" && patch.defaultWindowDays >= 7 && patch.defaultWindowDays <= 90) {
+    store.settings.defaultWindowDays = Math.floor(patch.defaultWindowDays);
+  }
+  if (typeof patch.allowPublicSignups === "boolean") {
+    store.settings.allowPublicSignups = patch.allowPublicSignups;
+  }
   if (typeof patch.killSwitchActive === "boolean") {
     store.settings.killSwitchActive = patch.killSwitchActive;
   }
@@ -93,39 +368,83 @@ export function listAllCompanies(): readonly PublicCatalogueCompany[] {
   return getStore().companies;
 }
 
+export function listSharedSources(): readonly SharedMonitoredSource[] {
+  return getStore().sharedSources;
+}
+
+export function toggleSharedSourceStatus(sourceId: string): SharedMonitoredSource | null {
+  const target = getStore().sharedSources.find((s) => s.id === sourceId);
+  if (!target) return null;
+  target.status = target.status === "active" ? "paused" : "active";
+  return { ...target };
+}
+
 export function addCatalogueSource(params: {
   name: string;
   domain: string;
   documentTitle: string;
   sourceUrl: string;
-  category: "tos" | "privacy" | "pricing" | "api";
-}): PublicCatalogueCompany {
+  category: DocumentCategory;
+}): SharedMonitoredSource {
   const validated = validateAndNormalizePublicUrl(params.sourceUrl);
   const store = getStore();
-  const slug = params.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  const entry: PublicCatalogueCompany = {
-    slug,
-    name: params.name.trim(),
+  const existing = store.sharedSources.find((s) => s.sourceUrl === validated.canonicalUrl);
+  if (existing) {
+    return existing;
+  }
+  const source: SharedMonitoredSource = {
+    id: `src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    companyName: params.name.trim(),
     domain: params.domain.trim().toLowerCase(),
-    logoUrl: "/logo.png",
-    invertInDark: false,
-    documents: [
-      {
-        id: `${slug}-${params.category}-${Date.now()}`,
-        title: params.documentTitle.trim(),
-        category: params.category,
-        officialUrl: validated.canonicalUrl,
-        description: `${params.name} verified official source.`,
-        locale: "en",
-        region: "Global",
-        alreadyMonitored: true,
-        verifiedBy: "curated_catalogue",
-      },
-    ],
+    documentTitle: params.documentTitle.trim(),
+    category: params.category,
+    sourceUrl: validated.canonicalUrl,
+    subscriberCount: 0,
+    status: "active",
+    checkFrequency: "daily",
+    lastCheckedAt: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
   };
-  store.companies = [entry, ...store.companies];
-  return entry;
+  store.sharedSources = [source, ...store.sharedSources];
+  return source;
 }
+
+export function getAdminAnalytics(): AdminAnalyticsSnapshot {
+  const store = getStore();
+  const activeSubs = store.subscriptions.filter((s) => s.status !== "cancelled");
+  const activeSharedSources = store.sharedSources.filter((s) => s.status === "active");
+  const totalSubs = activeSubs.length;
+  const uniqueFollowedSources = new Set(activeSubs.map((s) => s.sharedSourceId)).size;
+  const savingsPct =
+    totalSubs > 1 && uniqueFollowedSources > 0
+      ? Math.round(((totalSubs - uniqueFollowedSources) / totalSubs) * 100)
+      : 0;
+
+  return {
+    totalUsers: store.users.length,
+    totalAdmins: store.admins.length,
+    uniqueSharedSources: activeSharedSources.length,
+    totalActiveSubscriptions: totalSubs,
+    deduplicationSavingsPct: savingsPct,
+    creditsUsedThisMonth: 60,
+    trendLabels: ["J-6", "J-5", "J-4", "J-3", "J-2", "Hier", "Auj."],
+    signupsSeries: [0, 0, 1, 1, 1, 1, store.users.length],
+    subscriptionsSeries: [0, 0, 0, 0, 0, 0, totalSubs],
+    uniqueSourcesSeries: [
+      Math.max(1, activeSharedSources.length - 3),
+      Math.max(1, activeSharedSources.length - 2),
+      Math.max(1, activeSharedSources.length - 2),
+      Math.max(1, activeSharedSources.length - 1),
+      Math.max(1, activeSharedSources.length - 1),
+      activeSharedSources.length,
+      activeSharedSources.length,
+    ],
+    creditsSeries: [0, 10, 20, 30, 50, 60, 60],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// User Subscriptions (with global shared-source deduplication!)
+// ---------------------------------------------------------------------------
 
 export function listUserSubscriptions(userId: string): LiveSubscription[] {
   return getStore().subscriptions.filter(
@@ -138,26 +457,66 @@ export function addUserSubscription(params: {
   companyName: string;
   domain: string;
   documentTitle: string;
+  category?: DocumentCategory;
   sourceUrl: string;
 }): LiveSubscription {
   const store = getStore();
   if (store.settings.killSwitchActive) {
-    throw new Error("Global kill switch is active. New subscriptions are temporarily paused by administrator.");
+    throw new Error(
+      "Global kill switch is active. New subscriptions are temporarily paused by administrator.",
+    );
   }
   const validated = validateAndNormalizePublicUrl(params.sourceUrl);
-  const expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+
+  // Prevent duplicate subscription for the same user on the same URL
+  const duplicate = store.subscriptions.find(
+    (s) =>
+      s.ownerUserId === params.userId &&
+      s.sourceUrl === validated.canonicalUrl &&
+      s.status !== "cancelled",
+  );
+  if (duplicate) {
+    return duplicate;
+  }
+
+  // Global source deduplication: reuse existing shared monitor if URL is already tracked
+  let shared = store.sharedSources.find((s) => s.sourceUrl === validated.canonicalUrl);
+  if (!shared) {
+    const parsedHost = new URL(validated.canonicalUrl).hostname.replace(/^www\./, "");
+    shared = {
+      id: `src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      companyName: params.companyName.trim(),
+      domain: (params.domain.trim() || parsedHost).toLowerCase(),
+      documentTitle: params.documentTitle.trim(),
+      category: params.category ?? "pricing",
+      sourceUrl: validated.canonicalUrl,
+      subscriberCount: 0,
+      status: "active",
+      checkFrequency: "daily",
+      lastCheckedAt: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+    };
+    store.sharedSources = [shared, ...store.sharedSources];
+  }
+  shared.subscriberCount += 1;
+
+  const expires = new Date(
+    Date.now() + store.settings.defaultWindowDays * 24 * 60 * 60 * 1000,
+  )
     .toISOString()
     .slice(0, 10);
+
   const sub: LiveSubscription = {
     id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     ownerUserId: params.userId,
-    companyName: params.companyName,
-    domain: params.domain,
-    documentTitle: params.documentTitle,
+    sharedSourceId: shared.id,
+    companyName: params.companyName.trim(),
+    domain: shared.domain,
+    documentTitle: params.documentTitle.trim(),
+    category: shared.category,
     sourceUrl: validated.canonicalUrl,
     status: "active",
     expiresAt: expires,
-    lastCheckedAt: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+    lastCheckedAt: shared.lastCheckedAt,
   };
   store.subscriptions = [sub, ...store.subscriptions];
   return sub;
@@ -175,11 +534,19 @@ export function mutateUserSubscription(params: {
   if (!target) return null;
   if (params.action === "renew") {
     target.status = "active";
-    target.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+    target.expiresAt = new Date(
+      Date.now() + store.settings.defaultWindowDays * 24 * 60 * 60 * 1000,
+    )
       .toISOString()
       .slice(0, 10);
   } else if (params.action === "cancel") {
-    target.status = "cancelled";
+    if (target.status !== "cancelled") {
+      target.status = "cancelled";
+      const shared = store.sharedSources.find((s) => s.id === target.sharedSourceId);
+      if (shared && shared.subscriberCount > 0) {
+        shared.subscriberCount -= 1;
+      }
+    }
   } else if (params.action === "toggle_pause") {
     target.status = target.status === "paused" ? "active" : "paused";
   }
