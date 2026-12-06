@@ -1,19 +1,61 @@
-# SilentDiff
+<p align="center">
+  <img src="./public/logo.png" alt="SilentDiff Logo" width="260" />
+</p>
 
-> **The web changes. Stay ahead.**  
-> Open-source web monitoring and compliance-oriented transparency platform for Terms of Service, Privacy Policies, Pricing pages, and API documentation.
+<h1 align="center">SilentDiff</h1>
 
-[Lire en français (README.fr.md)](./README.fr.md)
+<p align="center">
+  <strong>The web changes. Stay ahead.</strong><br/>
+  Open-source web document monitoring and compliance-oriented transparency platform for Terms of Service, Privacy Policies, Pricing pages, and API documentation.
+</p>
 
-## Why SilentDiff exists
+<p align="center">
+  <a href="./README.fr.md">Lire en français</a> ·
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#bring-your-own-keys-byok">BYOK &amp; Self-Hosting</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="./SECURITY.md">Security</a> ·
+  <a href="./CONTRIBUTING.md">Contributing</a>
+</p>
 
-Online services frequently update their legal terms, privacy commitments, pricing tiers, and API limits without a notice users see. SilentDiff preserves immutable document snapshots, computes deterministic text diffs first, and optionally adds evidence-cited AI explanations that link directly to the exact before and after passages.
+---
 
-SilentDiff is **not** legal advice and does not certify legal compliance. Observed timestamps are not legal effective dates.
+## Overview
 
-## Quickstart (Demo mode, zero paid keys required)
+Online services routinely revise their terms of service, privacy commitments, pricing tiers, and API limits without sending notices that users see. **SilentDiff** tracks official public documents, preserves immutable SHA-256 verified snapshots, computes deterministic text diffs first, and optionally adds evidence-cited AI explanations that link directly to the exact before and after passages.
 
-Prerequisites: Node.js 20+ (tested on Node 24 LTS), `pnpm` 11+, Docker (optional for PostgreSQL/Mailpit).
+SilentDiff is designed around one principle: **make the complexity invisible, not absent.**
+
+- **Company-first discovery:** Enter a company domain (for example `stripe.com` or `openai.com`), select up to two topics, and confirm verified official documents. SilentDiff never fabricates or guesses URLs.
+- **Deterministic diff first:** Every change is detected and hashed deterministically before any AI layer runs. If AI is disabled or fails, exact diffs remain intact.
+- **Evidence-cited AI explanations (optional):** Every claim produced by an LLM must quote an exact substring verified against the stored snapshots; hallucinated or prompt-injected output is rejected automatically.
+- **Full hosted & self-hosted parity:** Self-hosted operators run the exact same open-source codebase, including workspace monitoring, budget caps, kill switches, and administration controls.
+- **Bilingual & accessible:** Native English (`/en`) and French (`/fr`) server-rendered routes, intentional light and dark themes, keyboard navigation, and WCAG 2.2 AA target.
+
+> **Disclaimer:** SilentDiff reports publicly observed textual changes with UTC observation timestamps. It does **not** provide legal advice, does **not** certify legal compliance, and observed timestamps are not legal effective dates.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="./docs/screenshots/app-home-en.png" alt="SilentDiff Radar Stage Landing Page (Light Mode, English)" width="100%" />
+</p>
+
+| Public Companies Catalogue (FR) | Authenticated Workspace (EN) |
+|---|---|
+| ![SilentDiff Companies Catalogue](./docs/screenshots/app-companies-fr.png) | ![SilentDiff Authenticated Workspace](./docs/screenshots/app-workspace-en.png) |
+
+---
+
+## Quickstart
+
+### Prerequisites
+- **Node.js** 20+ (verified on Node.js 24 LTS)
+- **pnpm** 11+
+- **Docker & Docker Compose** (for PostgreSQL 16 and local Mailpit inbox)
+
+### 1. Run locally in Demo Mode (zero paid credentials required)
 
 ```bash
 git clone https://github.com/MENGUEDAVIS/silentdiff.git
@@ -24,9 +66,9 @@ pnpm test
 pnpm dev
 ```
 
-Open `http://localhost:3000/en` (or `http://localhost:3000/fr`). With `SILENTDIFF_DEMO_MODE=true`, you can explore the public Radar Stage landing page, browse the verified catalogue, and sign in to the local authenticated workspace using deterministic SHA-256 verified fixtures.
+Open `http://localhost:3000/en` or `http://localhost:3000/fr`. With `SILENTDIFF_DEMO_MODE=true`, you can test the public Radar Stage discovery flow, browse the public companies catalogue, and sign in to the local authenticated workspace backed by SHA-256 verified simulation fixtures.
 
-### Running with PostgreSQL and Mailpit
+### 2. Run with PostgreSQL 16 and Mailpit
 
 ```bash
 docker compose up -d
@@ -34,44 +76,106 @@ pnpm db:migrate
 pnpm dev
 ```
 
-## Bring Your Own Keys (BYOK) & Production Configuration
+Mailpit's local web inbox is available at `http://localhost:8025` for inspecting outgoing bilingual emails without sending real messages.
 
-Hosted and self-hosted deployments share the exact same open-source codebase:
+---
 
-| Capability | Provider Options | Environment Variables |
+## Bring Your Own Keys (BYOK)
+
+Deploy SilentDiff on your own infrastructure at your own cost using your preferred providers:
+
+| Layer | Supported Providers | Environment Variables |
 |---|---|---|
-| Web monitoring | Context.dev Monitors API, Offline Fixture Mode | `CONTEXT_DEV_API_KEY`, `SILENTDIFF_DEMO_MODE` |
-| AI explanation (optional) | AWS Bedrock (`amazon.nova-lite-v1:0`, Claude Haiku), Anthropic Claude, OpenAI, Google Gemini, xAI Grok, Disabled | `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION` |
-| Email delivery | Resend, SMTP, Local Mailpit | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `SMTP_URL`, `EMAIL_FROM` |
+| **Web Monitoring** | Context.dev Monitors API, Offline Fixture Mode | `CONTEXT_DEV_API_KEY`, `SILENTDIFF_DEMO_MODE`, `CONTEXT_DEV_MONTHLY_CREDIT_CAP`, `CONTEXT_DEV_MAX_ACTIVE_MONITORS` |
+| **AI Explanation (Optional)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, or `disabled` | `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION` |
+| **Email Alerts** | **Resend**, **SMTP**, or **Local** (Mailpit) | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `SMTP_URL`, `EMAIL_FROM` |
 
-## Architecture Overview
+### Example `.env` for AWS Bedrock or Self-Hosted BYOK
+
+```bash
+# Monitoring engine
+SILENTDIFF_DEMO_MODE=false
+CONTEXT_DEV_API_KEY=ctx_live_...
+CONTEXT_DEV_MONTHLY_CREDIT_CAP=10000
+CONTEXT_DEV_MAX_ACTIVE_MONITORS=85
+
+# AI explanation (choose one: bedrock | anthropic | openai | gemini | grok | disabled)
+AI_PROVIDER=bedrock
+AI_MODEL=amazon.nova-lite-v1:0
+AWS_REGION=us-east-1
+
+# Email alerts (resend | smtp | local)
+EMAIL_PROVIDER=resend
+RESEND_API_KEY=re_...
+EMAIL_FROM=alerts@yourdomain.com
+```
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  User["Visitor / Subscriber"] --> Next["Next.js App Router (EN/FR SSR + Auth /app)"]
-  Next --> Domain["Pure Domain Engine (SSRF, Diff, Lifecycle, HMAC)"]
-  Next --> PG["PostgreSQL (Migrations, Inbox, Outbox, Budget Ledger)"]
+  Visitor["Visitor / Subscriber"] --> Next["Next.js 15 App Router (EN/FR SSR + Auth /app)"]
+  Next --> Domain["Pure Domain Core (SSRF, Diff, Lifecycle, HMAC)"]
+  Next --> PG["PostgreSQL 16 (Migrations, Inbox, Budget Ledger)"]
   Next --> Context["Context.dev Monitors API"]
-  Context -- "Signed Webhook (HMAC-SHA256)" --> Next
+  Context -- "HMAC-SHA256 Signed Webhook" --> Next
   PG --> Worker["Idempotent Change Worker"]
-  Worker --> AI["Optional BYOK / Bedrock Explainer (Span-Verified)"]
+  Worker --> AI["Optional BYOK / AWS Bedrock Explainer (Span-Verified)"]
   Worker --> Mail["Resend / SMTP Bilingual Alerts"]
 ```
 
-## Quality Gates & Verification
+### Repository Layout
 
-```bash
-pnpm lint       # Strict ESLint (forbids `any`, `as never`, and raw `process.env` outside `src/config/`)
-pnpm typecheck  # TypeScript strict + noUncheckedIndexedAccess
-pnpm test       # Vitest behavioral, SSRF, HMAC webhook, budget, prompt-injection & cross-tenant tests
-pnpm build      # Production Next.js build
+```text
+src/
+  domain/        Pure deterministic logic (URL/SSRF, LCS diff, subscription FSM, webhook HMAC, discovery)
+  application/   Ports, session auth, atomic budget ledger, shared monitor coordinator, authorization store
+  adapters/      Context.dev monitor adapter, offline fixture adapter, BYOK/Bedrock AI explainer, Resend/local email
+  config/        Single validated configuration module (sole reader of process.env)
+  db/            Versioned PostgreSQL SQL migrations and transactional migration runner
+  fixtures/      Immutable SHA-256 verified fixture registry
+  i18n/          Centralized EN/FR message catalogs
+  components/    Reusable React UI components (RadarLogo, RadarDiscovery, EditorialShowcase, ThemeToggle)
+  app/           Next.js App Router localized public routes, SEO (robots, sitemap), protected /app workspace, API routes
+tests/           Behavioral unit, security (OWASP A01/A10/LLM01), concurrency, and contract test suites
+docs/            Architecture Decision Records (ADRs), threat model, design system, Context.dev audit, build journal
 ```
 
-## Security, Contributing & License
+---
 
-- Responsible vulnerability disclosure: [SECURITY.md](./SECURITY.md)
-- Contributing guidelines: [CONTRIBUTING.md](./CONTRIBUTING.md)
-- Code of conduct: [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
-- Changelog: [CHANGELOG.md](./CHANGELOG.md)
-- Engineering rules: [AGENTS.md](./AGENTS.md)
-- Proposed license: **Apache-2.0** (pending final owner confirmation before public release).
+## Security & Engineering Standards
+
+SilentDiff enforces strict quality and security invariants from day one (see [SECURITY.md](./SECURITY.md) and [AGENTS.md](./AGENTS.md)):
+
+- **OWASP A01 (Broken Access Control):** Server-side HMAC session validation and strict `ownerUserId` authorization on all `/[locale]/app/*` and `/api/app/*` routes.
+- **OWASP A10 (SSRF):** Strict HTTPS validation rejecting userinfo, unsafe ports, localhost, RFC1918/loopback/link-local/CGNAT/cloud metadata IPs (`169.254.169.254`), and hex-normalized IPv4-mapped IPv6 (`::ffff:7f00:1`).
+- **Webhook Integrity:** Raw-body HMAC-SHA256 verification (`X-Context-Signature: t=<unix>,v1=<hex>`) with `crypto.timingSafeEqual`, 300-second replay tolerance, and unique `X-Context-Id` deduplication.
+- **LLM01 (Prompt Injection):** Monitored content is treated strictly as untrusted data; every AI citation is verified against immutable snapshots with automatic fallback to deterministic diffs.
+- **Single Config Module:** ESLint forbids raw `process.env` access outside `src/config/`, forbidding `any` and `as never` across the codebase.
+
+### Verification Commands
+
+```bash
+pnpm lint                       # ESLint strict + process.env boundary guard
+pnpm typecheck                  # TypeScript strict + noUncheckedIndexedAccess
+pnpm test                       # Vitest behavioral, security, and concurrency suites
+pnpm audit --audit-level=high   # Supply-chain dependency audit
+pnpm build                      # Production Next.js build
+```
+
+---
+
+## Design & Attribution
+
+SilentDiff's Radar Stage visual direction was researched using **Inspo by Context.dev** and Context.dev's public design language, then implemented from scratch around SilentDiff's Blue Radar brand mark. Company logos in the public catalogue are retrieved via the Context.dev Brand API. See [docs/build-journal.md](./docs/build-journal.md) for the complete engineering journal.
+
+---
+
+## Contributing & Community
+
+- Read [CONTRIBUTING.md](./CONTRIBUTING.md) for setup, coding invariants, and pull request requirements.
+- Read [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) for community standards.
+- Report security vulnerabilities privately via [SECURITY.md](./SECURITY.md).
+- Track release history in [CHANGELOG.md](./CHANGELOG.md).

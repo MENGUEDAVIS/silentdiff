@@ -8,7 +8,12 @@ coverage/
 .DS_Store
 data/snapshots/
 *.log
+next-env.d.ts
+tsconfig.tsbuildinfo
 SilentDiff_Antigravity_Build_Brief.md
 SilentDiff_Discovery_Prototype.html
 SilentDiff Blue Radar Logo.png
 docs/design/context-ref/
+design/prototypes/
+design/v2/
+design/v3/
