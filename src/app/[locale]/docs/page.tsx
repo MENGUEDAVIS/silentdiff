@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { loadPublicConfig } from "@/config";
@@ -64,7 +65,8 @@ export default async function DocsPage({ params }: PageProps) {
             <RadarLogo />
             <span>SilentDiff</span>
           </Link>
-          <nav className="nav-links" aria-label="Primary">
+          <ResponsiveNavigation locale={locale}>
+            <nav className="nav-links" aria-label="Primary">
             <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
             <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
             <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
@@ -81,6 +83,7 @@ export default async function DocsPage({ params }: PageProps) {
               {msg.nav.startFree}
             </Link>
           </div>
+          </ResponsiveNavigation>
         </div>
       </header>
 
