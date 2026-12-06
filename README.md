@@ -179,3 +179,4 @@ SilentDiff's Radar Stage visual direction was researched using **Inspo by Contex
 - Read [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) for community standards.
 - Report security vulnerabilities privately via [SECURITY.md](./SECURITY.md).
 - Track release history in [CHANGELOG.md](./CHANGELOG.md).
+- Licensed under the [Apache License 2.0](./LICENSE).

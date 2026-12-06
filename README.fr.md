@@ -130,3 +130,4 @@ pnpm build                      # Build production Next.js
 - Politique de divulgation de sécurité : [SECURITY.md](./SECURITY.md)
 - Journal des versions : [CHANGELOG.md](./CHANGELOG.md)
 - Journal technique de conception : [docs/build-journal.md](./docs/build-journal.md)
+- Distribué sous licence [Apache 2.0](./LICENSE).
