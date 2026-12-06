@@ -109,3 +109,19 @@ Complete Phase 1: Inspo design analysis (`docs/DESIGN.md`, `docs/design/referenc
 - `pnpm build`: PASS (9/9 routes)
 - Live HTTP/Auth smoke test (`pnpm start`): `/en` 200 (0 Dashboard links), `/fr` 200, `/robots.txt` 200, `/sitemap.xml` 200, `/llms.txt` 200, `/en/app` unauth 307 -> `/en/login`, `/api/app/subscriptions` unauth 401 `UNAUTHORIZED`.
 - **Actual Context.dev credits consumed in Entry 005:** 0 (cumulative total: 50 credits).
+
+---
+
+## Entry 006 — Phase 4: Context.dev Adapter, Atomic Budget Ledger, Shared Monitor Coordinator & Signed Webhook Route (2026-12-06)
+
+### Implemented Components
+- `src/application/ports.ts`: Narrow `MonitorProvider` port and typed `ProviderError`.
+- `src/adapters/monitor-context-dev.ts`: Isolated Context.dev Monitors REST adapter with Zod response validation, request timeouts, and explicit `402 USAGE_EXCEEDED` handling.
+- `src/adapters/monitor-fixture.ts`: Deterministic offline demo/test provider (0 external calls, 0 credits).
+- `src/application/budget.ts`: `AtomicBudgetLedger` with fail-closed kill switch, unknown-budget protection, active monitor cap, monthly credit cap, and 50%/80%/95% threshold alerts.
+- `src/application/monitor-coordinator.ts`: `SharedMonitorCoordinator` deduplicating concurrent requests for the same canonical URL into a single upstream monitor and single credit reservation.
+- `src/worker/webhook-processor.ts` & `src/app/api/webhooks/context/[watchId]/route.ts`: Raw-body HMAC-SHA256 webhook verification before JSON parsing, route-keyed monitor lookup, idempotent inbox persistence, and `IdempotentChangeWorker`.
+
+### Verification
+- `tests/phase4-provider-webhook-budget.test.ts` proves concurrent monitor sharing, kill switch fail-closed, credit/monitor caps, Context.dev 402 handling, webhook forgery/replay rejection, and idempotent change notification deduplication.
+- **Actual Context.dev credits consumed in Entry 006:** 0 (cumulative total: 50 credits).
