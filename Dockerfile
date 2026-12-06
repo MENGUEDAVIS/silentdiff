@@ -29,7 +29,7 @@ RUN addgroup -S -g 1001 silentdiff && adduser -S -u 1001 -G silentdiff silentdif
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --prod --frozen-lockfile --network-concurrency=4 --fetch-timeout=120000
 
-COPY --from=builder --chown=silentdiff:silentdiff /app/next.config.ts ./next.config.ts
+COPY --from=builder --chown=silentdiff:silentdiff /app/next.config.mjs ./next.config.mjs
 COPY --from=builder --chown=silentdiff:silentdiff /app/tsconfig.json ./tsconfig.json
 COPY --from=builder --chown=silentdiff:silentdiff /app/.next ./.next
 COPY --from=builder --chown=silentdiff:silentdiff /app/public ./public
