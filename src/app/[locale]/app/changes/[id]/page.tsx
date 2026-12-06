@@ -37,12 +37,12 @@ export default async function ChangeDetailPage({ params }: ChangePageProps) {
   const diff = computeDeterministicDiff(v1.content, v2.content);
 
   return (
-    <main className="container" style={{ maxWidth: 940, padding: "40px 24px 72px" }}>
+    <main className="container change-detail-page" style={{ maxWidth: 940 }}>
       <Link href={`/${safeLocale}/app`} style={{ fontSize: "0.875rem", fontWeight: 600 }}>
         {isFr ? "← Retour au tableau de bord" : "← Back to workspace"}
       </Link>
 
-      <div style={{ margin: "18px 0 8px", display: "flex", gap: 10, alignItems: "center" }}>
+      <div style={{ margin: "18px 0 8px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <span className="badge badge-warn">
           {isFr ? "Changement tarifaire (Simulation)" : "Pricing change (Simulation)"}
         </span>
@@ -68,9 +68,9 @@ export default async function ChangeDetailPage({ params }: ChangePageProps) {
         {diff.lines.map((line, idx) => (
           <div
             key={idx}
+            className="diff-line"
             style={{
               display: "grid",
-              gridTemplateColumns: "40px 40px 24px 1fr",
               padding: "8px 10px",
               borderBottom: "1px solid var(--border-hairline)",
               fontSize: "0.875rem",
@@ -102,7 +102,7 @@ export default async function ChangeDetailPage({ params }: ChangePageProps) {
         <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.875rem", color: "var(--text-secondary)" }}>
           {isFr ? "Preuves techniques et métadonnées SHA-256" : "Technical evidence & SHA-256 metadata"}
         </summary>
-        <div className="mono" style={{ marginTop: 10, fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
+        <div className="mono evidence-metadata" style={{ marginTop: 10, fontSize: "0.8125rem", color: "var(--text-secondary)" }}>
           <div>old_sha256: {diff.oldSha256}</div>
           <div>new_sha256: {diff.newSha256}</div>
           <div>added_lines: {diff.addedCount}, removed_lines: {diff.removedCount}</div>

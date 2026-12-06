@@ -22,24 +22,9 @@ export default async function ForgotPasswordPage({
   const wasSent = sent === "1";
 
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
-      }}
+    <main className="auth-shell"
     >
-      <section
-        style={{
-          position: "relative",
-          overflow: "hidden",
-          background: "var(--bg-surface)",
-          borderRight: "1px solid var(--border-hairline)",
-          padding: "56px 40px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-        }}
+      <section className="auth-intro"
       >
         <div className="radar-backdrop" aria-hidden="true">
           <div className="radar-ring r1" />
@@ -80,13 +65,7 @@ export default async function ForgotPasswordPage({
         </div>
       </section>
 
-      <section
-        style={{
-          padding: "56px 32px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
+      <section className="auth-form"
       >
         <div style={{ width: "100%", maxWidth: 400 }}>
           <h1 style={{ margin: "0 0 8px", fontSize: "1.75rem", letterSpacing: "-0.025em" }}>

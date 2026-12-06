@@ -42,7 +42,7 @@ export function ResponsiveNavigation({
         className="responsive-navigation-panel"
         data-open={open}
         onClick={(event) => {
-          if (event.target instanceof Element && event.target.closest("a")) {
+          if (event.target instanceof Element && event.target.closest("a, .app-nav button")) {
             setOpen(false);
           }
         }}

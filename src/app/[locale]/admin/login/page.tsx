@@ -17,7 +17,7 @@ export default async function AdminLoginPage({ params, searchParams }: AdminLogi
   const isFr = safeLocale === "fr";
 
   return (
-    <main className="container" style={{ maxWidth: 440, padding: "80px 24px" }}>
+    <main className="container admin-login-page" style={{ maxWidth: 440 }}>
       <div className="brand" style={{ marginBottom: 24 }}>
         <RadarLogo />
         <span>SilentDiff Control Center</span>
