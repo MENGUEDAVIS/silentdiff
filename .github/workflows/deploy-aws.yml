@@ -1,4 +1,4 @@
-name: Deploy SilentDiff to AWS App Runner
+name: Deploy SilentDiff to AWS Lightsail Containers
 
 on:
   push:
@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 concurrency:
@@ -17,6 +16,8 @@ concurrency:
 env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: silentdiff
+  LIGHTSAIL_SERVICE: silentdiff-prod
+  AWS_SECRET_ID: silentdiff/prod
 
 jobs:
   verify:
@@ -37,7 +38,7 @@ jobs:
       - run: pnpm test
 
   build-and-deploy:
-    name: Build Docker Image & Push to Amazon ECR
+    name: Build Docker Image, Push to ECR & Deploy to Lightsail
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -68,3 +69,61 @@ jobs:
             ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Deploy new image to AWS Lightsail Container Service
+        env:
+          IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+        run: |
+          DEPLOY_FILE=$(mktemp)
+          chmod 600 "$DEPLOY_FILE"
+          trap 'rm -f "$DEPLOY_FILE"' EXIT
+          aws secretsmanager get-secret-value --secret-id "$AWS_SECRET_ID" --region "$AWS_REGION" --query SecretString --output text | node -e '
+            const fs = require("fs");
+            const secrets = JSON.parse(fs.readFileSync(0, "utf8"));
+            const env = {
+              NODE_ENV: "production",
+              APP_BASE_URL: "https://silentdiff.ndjanajerry.com",
+              AWS_REGION: "us-east-1",
+              AI_PROVIDER: secrets.AI_PROVIDER || "bedrock",
+              AI_MODEL: secrets.AI_MODEL || "amazon.nova-lite-v1:0",
+              SILENTDIFF_DEMO_MODE: "false",
+              ENABLE_AI_EXPLAINER: "true",
+              EMAIL_PROVIDER: secrets.EMAIL_PROVIDER || "local",
+              EMAIL_FROM: secrets.EMAIL_FROM || "alerts@silentdiff.example",
+              SESSION_SECRET: secrets.SESSION_SECRET,
+              ADMIN_ACCESS_KEY: secrets.ADMIN_ACCESS_KEY || "local-admin-key-change-me",
+              CONTEXT_DEV_API_KEY: secrets.CONTEXT_DEV_API_KEY || "",
+              CONTEXT_OAUTH_CLIENT_ID: secrets.CONTEXT_OAUTH_CLIENT_ID || "",
+              CONTEXT_OAUTH_CLIENT_SECRET: secrets.CONTEXT_OAUTH_CLIENT_SECRET || "",
+              AWS_BEARER_TOKEN_BEDROCK: secrets.AWS_BEARER_TOKEN_BEDROCK || "",
+              CRON_SECRET: secrets.CRON_SECRET || "",
+              CONTEXT_DEV_WEBHOOK_SECRET: secrets.CONTEXT_DEV_WEBHOOK_SECRET || "",
+            };
+            for (const k of Object.keys(env)) {
+              if (!env[k]) delete env[k];
+            }
+            const payload = {
+              serviceName: process.env.LIGHTSAIL_SERVICE,
+              containers: {
+                web: {
+                  image: process.env.IMAGE_URI,
+                  ports: { "3000": "HTTP" },
+                  environment: env,
+                },
+              },
+              publicEndpoint: {
+                containerName: "web",
+                containerPort: 3000,
+                healthCheck: {
+                  healthyThreshold: 2,
+                  unhealthyThreshold: 3,
+                  timeoutSeconds: 5,
+                  intervalSeconds: 15,
+                  path: "/api/health",
+                  successCodes: "200",
+                },
+              },
+            };
+            fs.writeFileSync(process.argv[1], JSON.stringify(payload), { mode: 0o600 });
+          ' "$DEPLOY_FILE"
+          aws lightsail create-container-service-deployment --cli-input-json "file://${DEPLOY_FILE}" --region "$AWS_REGION" --query 'containerService.{state:state,url:url}' --output json
