@@ -44,3 +44,24 @@ Complete Phase 1: Inspo design analysis (`docs/DESIGN.md`, `docs/design/referenc
 - Rendered and captured 7 real browser screenshots via `agent-browser` at `1440x900` (desktop) and `390x844` (mobile) in light/dark and EN/FR.
 - **Bug caught by visual inspection:** `.diff-split { display: grid; }` overrode the HTML `[hidden]` attribute, rendering unified and side-by-side views simultaneously. Fixed with `[hidden] { display: none !important; }` and re-verified rendered screenshots.
 - **Actual Context.dev credits consumed:** 0 (total cumulative: 0).
+
+---
+
+## Entry 003 — Phase 1 Revision: Company-First UX, Context.dev Live Study & 3 Homepage Directions (2026-12-06)
+
+### Owner Design Review Feedback
+- Phase 0 engineering groundwork accepted; Phase 1 v1 prototypes rejected as too austere and overly technical for a public-facing product.
+- Key pivot: shift from document-URL-first to **company-first discovery** (domain -> up to 2 categories -> bounded discovery progress -> verified document candidates -> email verification), keep technical proof (SHA-256, UTC timestamps, extractor version) in a collapsible evidence drawer, and redesign mobile navigation and subscription cards.
+
+### Live Reference Study (0 Billable Context.dev Credits)
+- Rendered and inspected `https://www.context.dev/`, `https://www.context.dev/monitors-api`, `https://www.context.dev/free-tools`, and `https://inspo.context.dev/` via `agent-browser` and CSS token extraction.
+- Identified Context.dev's `Rethink Sans` typography, two-tone black/blue hero headlines, pill CTAs, peripheral blue dot-matrix accents, and floating blue interactive stage frame, plus Inspo's calm obsidian dark-mode palette.
+
+### Revised Deliverables & Browser Verification (`design/v2/`)
+- Built 3 genuinely distinct homepage directions (`direction-a-radar-stage.html`, `direction-b-split-signal.html`, `direction-c-editorial-index.html`) plus full interactive `company.html`, `change.html` (human summary first + secondary exact diff + collapsible evidence drawer), and `dashboard.html` (plain-language cards + empty/error states), integrated with the SilentDiff Blue Radar Logo.
+- Executed real browser interaction tests via `agent-browser`:
+  - Discovery flow: clicking Discover -> loading -> verified candidates (`3` candidates rendered) -> Continue -> Email verification (`emailVisible: true`).
+  - Change viewer: Summary tab -> Exact Diff tab -> Evidence drawer expansion verified.
+  - Mobile (`390x844`, French): `horizontalOverflow: false` on both landing and dashboard; mobile nav drawer opens cleanly (`mobileDrawerOpened: true`).
+- Updated `docs/PLAN.md` and `docs/security/threat-model.md` with bounded company discovery architecture and credit-amplification / domain-spoofing mitigations.
+- **Actual Context.dev credits consumed:** 0 (cumulative total: 0).

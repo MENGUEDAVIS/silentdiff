@@ -1,75 +1,41 @@
-# SilentDiff — Design System & Visual Direction
+# SilentDiff — Revised Design System (v2)
 
-**Status:** Phase 1 Proposal (2026-12-06)  
-**Target accessibility:** WCAG 2.2 AA, responsive from 320px to 1440px+  
-**Languages:** English (`en`) and French (`fr`) from day one
+**Status:** Phase 1 Revision — Ready for owner review (2026-12-06)  
+**Guiding Principle:** *Make the complexity invisible, not absent.*  
+**Target accessibility:** WCAG 2.2 AA · Responsive 320px–1440px+ · English & French
 
-## 1. Visual Principles
+## 1. Product Experience Shift (Company-First)
 
-1. **White-dominant editorial precision (light mode):** Crisp white (`#FFFFFF`) and subtle paper off-white (`#F8FAFC`) surfaces structured by 1px hairline borders (`#E2E8F0`) rather than heavy drop shadows or stacked gradient cards.
-2. **Restrained blue accent:** Royal blue (`#2563EB`) in light mode and legible sky-blue (`#60A5FA`) in dark mode, reserved exclusively for primary actions, active navigation, focus rings, and technical links.
-3. **Intentional dark mode (not inverted light mode):** Deep slate-navy canvas (`#0B1120`) with elevated panel surface (`#111827`), muted slate borders (`#1F2937`), and soft off-white text (`#F1F5F9`).
-4. **Ledger and diff-first hierarchy:** Public document lists use clean horizontal-rule ledger rows (inspired by `nextbigthing.ag` and `aurasite.com.au`) rather than repetitive 3-column card grids.
-5. **Evidence over decoration:** No glowing orbs, no mesh gradients, no invented social proof, no fake user counts, no unverified legal verdicts. Demo fixtures are explicitly labeled.
+Following the Phase 1 review, SilentDiff moves from a raw URL/engineering utility to an approachable, company-first transparency product:
+1. **Company-first discovery:** Users enter a company domain (e.g., `stripe.com`) and choose up to two interest categories (`Terms of Service`, `Privacy & Data`, `Pricing & Plans`, `API & Documentation`, `Licenses & Policies`, `Other public changes`). Direct document URL submission remains available as a secondary option.
+2. **Progressive disclosure:** Bounded discovery progress -> verified official document candidates (with region/language & shared-monitor badges) -> user confirmation (max 3) -> email verification.
+3. **Human-first change viewer:** Default view answers *What changed*, *Why it might matter*, *What is unknown*, and *Where to verify*. GitHub-style exact diff (Unified + Side-by-side) is a secondary tab; SHA-256 digests, snapshot IDs, and extractor versions live in a collapsible Technical Evidence drawer.
+4. **Approachable dashboard:** Card-first layout (mobile and desktop) using plain-language status and actionable failure guidance instead of raw HTTP status codes.
 
-## 2. Semantic Color Tokens
+## 2. Visual Identity & Brand System
 
-### Light Mode (`[data-theme="light"]`)
-| Token | Value | Usage | Contrast vs Canvas |
-|---|---|---|---|
-| `--bg-canvas` | `#FFFFFF` | Primary page canvas | — |
-| `--bg-subtle` | `#F8FAFC` | Secondary panels, table headers, diff context | — |
-| `--bg-muted` | `#F1F5F9` | Subtle hover rows, code chips | — |
-| `--text-primary` | `#0F172A` | Primary headings and body copy | 17.8:1 |
-| `--text-secondary` | `#475569` | Metadata, timestamps, subtitles | 7.6:1 |
-| `--text-muted` | `#64748B` | Captions, line numbers | 4.8:1 |
-| `--border-default` | `#E2E8F0` | 1px structural hairline borders | — |
-| `--border-strong` | `#CBD5E1` | Input borders, interactive dividers | — |
-| `--accent` | `#2563EB` | Primary CTA, active links, focus rings | 5.2:1 (white text) |
-| `--accent-hover` | `#1D4ED8` | Primary CTA hover | 6.7:1 |
-| `--accent-soft` | `#EFF6FF` | Active pill tint, selected row tint | — |
-| `--diff-add-bg` | `#ECFDF5` | Inserted text background | — |
-| `--diff-add-text` | `#065F46` | Inserted text & `+` marker | 7.4:1 |
-| `--diff-del-bg` | `#FEF2F2` | Deleted text background | — |
-| `--diff-del-text` | `#991B1B` | Deleted text & `-` marker | 7.7:1 |
-| `--status-warn-bg` | `#FFFBEB` | Expiring / review needed tint | — |
-| `--status-warn-text` | `#92400E` | Expiring / warning label | 7.1:1 |
+- **Logo:** SilentDiff Blue Radar mark (`design/assets/logo.png` + crisp inline SVG for theme-aware headers) — concentric broken blue arcs with a 45° sweep needle and signal dot.
+- **Typography:** `Rethink Sans` (OFL, inspired by Context.dev's approachable geometric warmth) paired with `JetBrains Mono` strictly for URLs, line numbers, and the collapsible technical evidence drawer.
+- **Light Mode (dominant white):**
+  - Canvas `#FFFFFF`, soft surface `#F8FAFC`, elevated cards `#FFFFFF` with subtle shadow (`0 10px 28px rgba(11,17,26,0.07)`).
+  - Deep ink `#0B111A`, secondary `#475569`, hairline border `#DCE3ED`.
+  - Signature Radar Blue `#1D5BFF` (hover `#1546CC`, soft tint `#EFF5FF`, border `#BFD6FF`).
+  - Pill buttons (`9999px`) in deep ink (`#0B111A`) and radar blue (`#1D5BFF`).
+- **Dark Mode (intentional obsidian-slate, inspired by Inspo):**
+  - Canvas `#0D1016`, surface `#141923`, elevated card `#171D28`, border `#283246`.
+  - Primary text `#F3F6FB`, secondary `#A1AEBF`, radar blue `#3B7BFF` / link `#73A4FF`.
+- **Signature Visual Motif:** Peripheral subtle blue dot-matrix pattern framing the hero and the rounded `28px` blue discovery stage (`Direction A: Radar Stage`) — harmonizing with the Blue Radar Logo without generic SaaS gradients or glowing orbs.
 
-### Dark Mode (`[data-theme="dark"]`)
-| Token | Value | Usage | Contrast vs Canvas |
-|---|---|---|---|
-| `--bg-canvas` | `#0B1120` | Deep navy-slate page canvas | — |
-| `--bg-subtle` | `#111827` | Elevated panels, table headers, diff container | — |
-| `--bg-muted` | `#1E293B` | Hover rows, badges, secondary buttons | — |
-| `--text-primary` | `#F1F5F9` | Primary headings and body copy | 16.5:1 |
-| `--text-secondary` | `#94A3B8` | Metadata, subtitles | 6.8:1 |
-| `--text-muted` | `#94A3B8` | Line numbers, captions (kept >= 4.5:1) | 6.8:1 |
-| `--border-default` | `#1E293B` | 1px structural hairline borders | — |
-| `--border-strong` | `#334155` | Inputs, focusable borders | — |
-| `--accent` | `#3B82F6` | Primary button fill | 4.6:1 (white text) |
-| `--accent-text` | `#60A5FA` | Links, active text on dark canvas | 7.4:1 |
-| `--accent-soft` | `#172554` | Active pill tint | — |
-| `--diff-add-bg` | `#052E16` | Inserted text background | — |
-| `--diff-add-text` | `#86EFAC` | Inserted text & `+` marker | 11.2:1 |
-| `--diff-del-bg` | `#450A0A` | Deleted text background | — |
-| `--diff-del-text` | `#FCA5A5` | Deleted text & `-` marker | 9.3:1 |
-| `--status-warn-bg` | `#451A03` | Expiring / warning tint | — |
-| `--status-warn-text` | `#FCD34D` | Expiring / warning label | 10.4:1 |
+## 3. Navigation, Mobile & Accessibility
 
-## 3. Typography
+- **Mobile Navigation (`<= 860px`):** Single-row sticky header with SilentDiff Blue Radar Logo + dedicated menu button (`aria-expanded`, `aria-controls`) opening a clean slide-down drawer containing nav links, EN/FR toggle, and Light/Dark toggle. Verified `0px` horizontal overflow at `390px` in French.
+- **Diff Accessibility:** Color-blind-safe `+`/`-` markers, left accent bars (`3px`), `Removed`/`Added` explicit labels, and `aria-label` on changed lines.
+- **Motion:** Subtle `140–150ms` transitions; `@media (prefers-reduced-motion: reduce)` disables all transitions and spinner motion.
 
-- **Primary Sans:** `Inter`, falling back to `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`. (Self-hosted via `next/font` in production; system fallback renders cleanly offline.)
-- **Monospace:** `JetBrains Mono`, falling back to `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace` for URLs, SHA-256 digests, UTC timestamps, line numbers, and diff markers.
-- **Scale & Hierarchy:**
-  - H1 (Hero): `clamp(2rem, 4vw, 3rem)`, weight `600`, tracking `-0.03em`, line-height `1.12`.
-  - H2 (Section): `1.375rem`, weight `600`, tracking `-0.02em`, line-height `1.25`.
-  - Body: `0.9375rem`–`1rem` (15–16px), line-height `1.6`.
-  - Technical metadata / table cells: `0.8125rem` (13px), `font-variant-numeric: tabular-nums`.
+## 4. Three Homepage Directions for Review
 
-## 4. Layout, Spacing & Component Rules
-
-- **Max width:** `1160px` centered container with `24px` desktop / `16px` mobile horizontal gutters.
-- **Radii:** Modest and consistent (`6px` inputs/buttons, `8px` panels/diff frames, `9999px` only for compact status pills).
-- **Accessible Diffs:** Every inserted/deleted line or span pairs color with an explicit symbol (`+` / `-`), screen-reader label (`Added:` / `Removed:`), and left accent bar (`3px solid`). Users can toggle **Unified** vs **Side-by-side** and **Show/Hide unchanged context**.
-- **Motion:** Subtle `150ms ease` transitions for hover/focus/tab switches only. `@media (prefers-reduced-motion: reduce)` sets all animation and transition durations to `0.01ms`.
-- **i18n (EN/FR):** All UI strings come from typed message catalogs. Navigation, buttons, and badges accommodate 20–30% longer French labels without wrapping awkwardly or overflowing at `320px`.
+| Direction | File | Composition & Interaction |
+|---|---|---|
+| **A — Radar Stage** *(Recommended)* | `design/v2/direction-a-radar-stage.html` | Centered Context.dev-inspired hero, two-tone headline, peripheral radar dots, floating blue-framed interactive 4-step Discovery Studio, immediate Before/After demo, popular companies, open-source commitments. |
+| **B — Split Signal** | `design/v2/direction-b-split-signal.html` | Asymmetric 2-column hero: editorial headline + trust bullets + quick companies left; elevated Discovery card with `1. Company -> 2. Documents -> 3. Email` stepper right. |
+| **C — Editorial Index** | `design/v2/direction-c-editorial-index.html` | Inspo-inspired minimal centered pill search bar + floating category grid, putting a live plain-language Change Story directly below the hero. |

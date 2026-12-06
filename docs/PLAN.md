@@ -63,3 +63,19 @@ See [ADR-0001](adr/0001-architecture-and-stack.md) for full rationale and altern
 | **6** | Evidence-grounded AI explainer (with span verification + prompt-injection suite + fallback) and Resend/SMTP bilingual email delivery with durable dedup | Prompt-injection, hallucination rejection, and unsubscribe-mid-queue tests pass |
 | **7** | Security hardening, independent adversarial interrogation, `README.md` + `README.fr.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, AWS IaC plan | Fresh-clone demo mode works end-to-end without paid keys |
 | **8** | Small owner-approved live Context.dev smoke test (<= 25 credits) and release preparation | Real measured telemetry recorded; explicit approval before any deployment |
+
+---
+
+## 5. Addendum — Company-First Document Discovery Architecture (2026-12-06)
+
+Following the Phase 1 product review, SilentDiff's primary user journey shifts from raw URL entry to **company-first discovery** (with direct document URL submission retained as a secondary advanced option).
+
+### Bounded Discovery Pipeline
+1. **Input normalization & validation:** Accept a company name or domain (`stripe.com`), normalize to apex domain, and validate against public DNS/SSRF rules.
+2. **Cache-first lookup:** Check PostgreSQL `discovery_cache` (TTL: 7 days) and the curated public catalogue before making any external Context.dev call.
+3. **Bounded Context.dev discovery (on cache miss, within hard per-request credit cap <= 4 credits):**
+   - `web-map` (1–2 credits) on the verified official domain (plus known legal/docs subdomains such as `docs.<domain>`, `legal.<domain>` when discovered).
+   - Bounded `web-search` fallback (`site:<domain>` only, max 1 credit) if `web-map` yields no matching candidates for the selected categories (max 2 categories selected).
+   - Never invent URLs and never treat search snippets alone as proof of document identity.
+4. **Candidate verification:** Verify top candidate URLs (max 6 candidates per discovery request) for HTTP 200 status, canonical redirect target (must remain on official company domain/approved legal subdomain), language/region metadata, and document title.
+5. **User confirmation & quota gating:** Present verified candidates with title, category, official URL, plain-language description, locale/region, and whether an active shared monitor already exists. No upstream monitor is created until the user selects up to 3 documents, passes quota checks, and completes email verification.

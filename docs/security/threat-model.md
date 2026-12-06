@@ -39,3 +39,16 @@
 
 - No authentication bypass, CAPTCHA solving, or login-walled document scraping is supported or permitted.
 - Legal compliance or enforceability claims are out of scope; SilentDiff reports observed textual changes only.
+
+---
+
+## 5. Addendum — Company Discovery Threat Model (2026-12-06)
+
+Adding company-first discovery introduces a new unauthenticated entry point (`POST /api/discover`) that must be strictly bounded:
+
+| # | Threat | Attack Vector | Mitigation & Required Proof | Residual Risk |
+|---|---|---|---|---|
+| 10 | **Discovery Credit Amplification** | Attacker floods `/api/discover` with random domains to drain Context.dev credits (`web-map` / `web-search` / `web-scrape`). | Cache-first lookup (7-day TTL per normalized domain + category pair); strict per-IP rate limit (e.g., 5 uncached discoveries/hour); hard per-discovery credit ceiling (<= 4 credits); global daily discovery budget cap with fail-closed behavior; curated companies served from local DB at 0 credit cost. | Distributed botnet across many IPs can still exhaust daily discovery cap; fail-closed cap protects monthly budget. |
+| 11 | **Domain Spoofing / Lookalike Redirects** | Submitted domain redirects to a third-party phishing/malicious host or an unrelated legal page. | Enforce same-registrable-domain (eTLD+1) or explicitly allowlisted legal/docs subdomain check after resolving redirects; surface final canonical URL clearly to user before confirmation. | Legitimate companies occasionally host policies on third-party portals (e.g., Notion/GitBook); mark off-domain redirects as "Unverified external host" rather than auto-trusting. |
+| 12 | **Category Expansion Quota Bypass** | User selects 2 categories that return 8 candidate documents and attempts to subscribe to all of them at once. | Discovery returns candidates only; selection UI and server-side transactional reservation strictly enforce per-user active limits (3 custom URLs / 10 total subscriptions) independent of how many categories were explored. | None when enforced inside PostgreSQL transaction. |
+| 13 | **Uncertain Classification / Regional Mismatch** | US Terms of Service returned to an EU user or marketing page misclassified as Privacy Policy. | Display detected language/region badge and "Needs verification" label when confidence is low; preserve distinct regional URLs as separate sources rather than collapsing them. | Heuristic locale detection can misread poorly structured pages; user sees exact URL before confirming. |
