@@ -1062,20 +1062,31 @@ input {
 }
 
 @media (max-width: 1100px) {
+  /* Keep the expanded menu in normal flow, above the page content.
+     Avoid translucent overlays and stacking-context dependencies. */
+  .site-header:has(.responsive-navigation) {
+    position: static;
+    background: var(--bg-canvas);
+    backdrop-filter: none;
+  }
+
   .site-header .header-inner:has(.responsive-navigation) {
-    position: relative;
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 12px;
     min-height: 64px;
-    padding-block: 8px;
+    padding-block: 10px;
   }
 
   .responsive-navigation {
-    display: block;
-    margin-left: auto;
+    display: contents;
   }
 
   .mobile-menu-toggle {
     display: grid;
+    grid-column: 2;
+    grid-row: 1;
     place-items: center;
     width: 44px;
     height: 44px;
@@ -1093,16 +1104,13 @@ input {
 
   .responsive-navigation-panel {
     display: none;
-    position: absolute;
-    top: 100%;
-    inset-inline: 0;
-    z-index: 50;
-    padding: 12px 24px 20px;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
     background: var(--bg-canvas);
-    border-bottom: 1px solid var(--border-default);
-    box-shadow: 0 12px 20px rgba(11, 17, 26, 0.08);
-    max-height: 75dvh;
-    overflow-y: auto;
+    padding: 12px 0 8px;
+    margin-top: 10px;
+    border-top: 1px solid var(--border-default);
   }
 
   .responsive-navigation-panel[data-open="true"] {
@@ -1125,11 +1133,15 @@ input {
   }
 
   .responsive-navigation-panel .header-actions {
-    flex: 0 0 auto;
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     padding-top: 12px;
     border-top: 1px solid var(--border-default);
+  }
+
+  .responsive-navigation-panel .header-actions > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 
   .responsive-navigation-panel .btn-pill {
@@ -1137,11 +1149,6 @@ input {
     max-width: 100%;
     white-space: normal;
     text-align: center;
-  }
-}
-
-@media (max-width: 640px) {
-  .responsive-navigation-panel {
-    padding-inline: 16px;
+    overflow-wrap: anywhere;
   }
 }
