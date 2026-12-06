@@ -125,3 +125,25 @@ Complete Phase 1: Inspo design analysis (`docs/DESIGN.md`, `docs/design/referenc
 ### Verification
 - `tests/phase4-provider-webhook-budget.test.ts` proves concurrent monitor sharing, kill switch fail-closed, credit/monitor caps, Context.dev 402 handling, webhook forgery/replay rejection, and idempotent change notification deduplication.
 - **Actual Context.dev credits consumed in Entry 006:** 0 (cumulative total: 50 credits).
+
+---
+
+## Entry 007 — Phases 5, 6 & 7: Full Next.js App, BYOK/Bedrock AI, Resend Email, OWASP/CVE Audit & Open-Source Docs (2026-12-06)
+
+### Implemented
+- **Full Next.js App Router UI (no static `.html`):** `/[locale]` (Radar Stage + real brand logos + interactive `EditorialShowcase` + BYOK band, 0 Dashboard links for unauthenticated visitors), `/[locale]/companies`, `/[locale]/docs` (full BYOK & AWS Bedrock Haiku/Nova Lite guide), `/[locale]/login` (passwordless + demo-only local login), `/[locale]/app` (dedicated workspace sidebar + Connect Context.dev/BYOK settings), `/[locale]/app/changes/[id]` (deterministic diff from SHA-256 fixtures + technical evidence drawer).
+- **BYOK & AWS Bedrock AI Explainer (`src/adapters/ai-explainer.ts`):** Unified adapter supporting AWS Bedrock (`amazon.nova-lite-v1:0` / Claude Haiku), Anthropic, OpenAI, Google Gemini, and xAI Grok with mandatory `verifyCitedSpans` against immutable snapshots and deterministic fallback on hallucination, prompt injection, or provider errors.
+- **Bilingual Email Delivery (`src/adapters/email.ts`):** Accessible EN/FR HTML + plaintext renderer with XSS escaping, `ResendEmailProvider` (`Idempotency-Key` + `List-Unsubscribe`), `LocalEmailProvider`, and `IdempotentEmailDispatcher` honoring mid-queue unsubscribes.
+- **Supply-Chain & OWASP Hardening:** Ran `pnpm audit`, upgraded `zod` to `4.6.7`, `vitest` to `5.1.2`, and pinned `postcss >= 8.5.18` override -> **`No known vulnerabilities found` (0 critical, 0 high)**.
+- **Open-Source Community Docs:** `README.md`, `README.fr.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`.
+
+### Executed Verification Evidence
+- `pnpm audit --audit-level=high`: **No known vulnerabilities found**
+- `pnpm lint`: **PASS** (0 errors)
+- `pnpm typecheck`: **PASS** (0 errors)
+- `pnpm test`: **PASS** (5 suites, **29/29 tests passed**)
+- `pnpm build`: **PASS** (15/15 static & dynamic routes)
+- **Live browser E2E (`agent-browser` on `http://localhost:3000`):**
+  - `/en`: `og:title`, `og:description`, `twitter:card`, `canonical`, `hasDashboardNav: false`, `overflow: false`, interactive Discovery clicked (`verifiedCandidatesRendered: 2`).
+  - Auth + Cross-Tenant OWASP A01 live check: logged into `/en/app` -> `/api/app/subscriptions/sub_demo_1` returned **`200`**, `/api/app/subscriptions/sub_other_tenant` returned **`403`**.
+- **Actual Context.dev credits consumed in Entry 007:** 0 (cumulative total: 50 credits).
