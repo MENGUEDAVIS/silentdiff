@@ -19,7 +19,7 @@
     "pg": "^8.14.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.24.0",
@@ -32,7 +32,7 @@
     "tsx": "^4.19.3",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.29.0",
-    "vitest": "^3.1.1"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=20.0.0"

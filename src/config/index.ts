@@ -47,8 +47,16 @@ const RawEnvSchema = z.object({
   CONTEXT_DEV_MONTHLY_CREDIT_CAP: z.coerce.number().int().min(0).default(10000),
   CONTEXT_DEV_MAX_ACTIVE_MONITORS: z.coerce.number().int().min(1).default(85),
   AI_PROVIDER: z
-    .enum(["disabled", "anthropic", "openai", "gemini"])
+    .enum(["disabled", "anthropic", "openai", "gemini", "grok", "bedrock"])
     .default("disabled"),
+  AI_MODEL: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  XAI_API_KEY: z.string().optional(),
+  AWS_REGION: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  SMTP_URL: z.string().optional(),
   EMAIL_PROVIDER: z.enum(["local", "resend", "smtp"]).default("local"),
   EMAIL_FROM: z.string().email().default("alerts@silentdiff.example"),
 });
@@ -62,7 +70,21 @@ export interface AppConfig {
   readonly contextDevApiKey: string | undefined;
   readonly contextDevMonthlyCreditCap: number;
   readonly contextDevMaxActiveMonitors: number;
-  readonly aiProvider: "disabled" | "anthropic" | "openai" | "gemini";
+  readonly aiProvider:
+    | "disabled"
+    | "anthropic"
+    | "openai"
+    | "gemini"
+    | "grok"
+    | "bedrock";
+  readonly aiModel: string | undefined;
+  readonly anthropicApiKey: string | undefined;
+  readonly openaiApiKey: string | undefined;
+  readonly geminiApiKey: string | undefined;
+  readonly xaiApiKey: string | undefined;
+  readonly awsRegion: string | undefined;
+  readonly resendApiKey: string | undefined;
+  readonly smtpUrl: string | undefined;
   readonly emailProvider: "local" | "resend" | "smtp";
   readonly emailFrom: string;
   readonly flags: {
@@ -145,6 +167,14 @@ export function loadConfig(
     contextDevMonthlyCreditCap: parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,
     contextDevMaxActiveMonitors: parsed.data.CONTEXT_DEV_MAX_ACTIVE_MONITORS,
     aiProvider: parsed.data.AI_PROVIDER,
+    aiModel: parsed.data.AI_MODEL || undefined,
+    anthropicApiKey: parsed.data.ANTHROPIC_API_KEY || undefined,
+    openaiApiKey: parsed.data.OPENAI_API_KEY || undefined,
+    geminiApiKey: parsed.data.GEMINI_API_KEY || undefined,
+    xaiApiKey: parsed.data.XAI_API_KEY || undefined,
+    awsRegion: parsed.data.AWS_REGION || undefined,
+    resendApiKey: parsed.data.RESEND_API_KEY || undefined,
+    smtpUrl: parsed.data.SMTP_URL || undefined,
     emailProvider: parsed.data.EMAIL_PROVIDER,
     emailFrom: parsed.data.EMAIL_FROM,
     flags: Object.freeze({
