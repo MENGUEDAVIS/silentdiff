@@ -43,6 +43,7 @@ const RawEnvSchema = z.object({
     .string()
     .min(16)
     .default("dev-only-session-secret-change-in-production"),
+  ADMIN_ACCESS_KEY: z.string().min(8).default("local-admin-key-change-me"),
   CONTEXT_DEV_API_KEY: z.string().optional(),
   CONTEXT_DEV_MONTHLY_CREDIT_CAP: z.coerce.number().int().min(0).default(10000),
   CONTEXT_DEV_MAX_ACTIVE_MONITORS: z.coerce.number().int().min(1).default(85),
@@ -67,6 +68,7 @@ export interface AppConfig {
   readonly appBaseUrl: string;
   readonly databaseUrl: string;
   readonly sessionSecret: string;
+  readonly adminAccessKey: string;
   readonly demoMode: boolean;
   readonly contextDevApiKey: string | undefined;
   readonly contextDevMonthlyCreditCap: number;
@@ -164,6 +166,7 @@ export function loadConfig(
     appBaseUrl: parsed.data.APP_BASE_URL.replace(/\/+$/, ""),
     databaseUrl: parsed.data.DATABASE_URL,
     sessionSecret: parsed.data.SESSION_SECRET,
+    adminAccessKey: parsed.data.ADMIN_ACCESS_KEY,
     demoMode,
     contextDevApiKey: parsed.data.CONTEXT_DEV_API_KEY || undefined,
     contextDevMonthlyCreditCap: parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,

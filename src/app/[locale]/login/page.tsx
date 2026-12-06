@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { RadarLogo } from "@/components/RadarLogo";
-import { loadConfig } from "@/config";
 import { isLocale } from "@/i18n/messages";
 
 export const metadata = {
@@ -15,7 +14,6 @@ export default async function LoginPage({ params }: LoginPageProps) {
   const { locale } = await params;
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
-  const config = loadConfig();
 
   return (
     <main
@@ -25,7 +23,6 @@ export default async function LoginPage({ params }: LoginPageProps) {
         gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
       }}
     >
-      {/* Left Animated Radar Visual Panel */}
       <section
         style={{
           position: "relative",
@@ -73,7 +70,6 @@ export default async function LoginPage({ params }: LoginPageProps) {
         </div>
       </section>
 
-      {/* Right Authentication Form */}
       <section
         style={{
           padding: "56px 32px",
@@ -88,11 +84,10 @@ export default async function LoginPage({ params }: LoginPageProps) {
           </h1>
           <p style={{ color: "var(--text-secondary)", margin: "0 0 24px", fontSize: "0.9375rem" }}>
             {isFr
-              ? "Utilisez votre compte Context.dev ou recevez un lien de confirmation directement par email."
-              : "Use your Context.dev account or receive a single-use sign-in link by email."}
+              ? "Connectez-vous avec votre compte Context.dev ou saisissez votre email pour accéder à votre espace."
+              : "Sign in with Context.dev or enter your email address to access your workspace."}
           </p>
 
-          {/* Sign in with Context.dev (OAuth ready, no Firebase required) */}
           <a
             href={`/${safeLocale}/docs#context-oauth`}
             className="btn-pill btn-outline"
@@ -112,6 +107,7 @@ export default async function LoginPage({ params }: LoginPageProps) {
           </div>
 
           <form method="post" action="/api/auth/request-link">
+            <input type="hidden" name="locale" value={safeLocale} />
             <label htmlFor="login-email" style={{ display: "block", fontWeight: 600, marginBottom: 6, fontSize: "0.875rem" }}>
               {isFr ? "Adresse email" : "Email address"}
             </label>
@@ -125,31 +121,9 @@ export default async function LoginPage({ params }: LoginPageProps) {
               style={{ marginBottom: 12 }}
             />
             <button type="submit" className="btn-pill btn-accent" style={{ width: "100%", padding: "12px 18px" }}>
-              {isFr ? "Recevoir mon lien de connexion →" : "Send sign-in link →"}
+              {isFr ? "Continuer par email →" : "Continue with email →"}
             </button>
           </form>
-
-          {config.demoMode && (
-            <div style={{ marginTop: 24, paddingTop: 20, borderTop: "1px solid var(--border-hairline)", display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase" }}>
-                {isFr ? "Accès rapide local (Mode démo)" : "Local quick access (Demo mode)"}
-              </div>
-              <form method="post" action="/api/auth/demo-login">
-                <input type="hidden" name="locale" value={safeLocale} />
-                <input type="hidden" name="role" value="user" />
-                <button type="submit" className="btn-pill btn-ink" style={{ width: "100%", padding: "11px 16px" }}>
-                  {isFr ? "Ouvrir l'espace utilisateur (/app) →" : "Open user workspace (/app) →"}
-                </button>
-              </form>
-              <form method="post" action="/api/auth/demo-login">
-                <input type="hidden" name="locale" value={safeLocale} />
-                <input type="hidden" name="role" value="instance_admin" />
-                <button type="submit" className="btn-pill btn-outline" style={{ width: "100%", padding: "11px 16px" }}>
-                  {isFr ? "Ouvrir le Control Center Admin (/admin) →" : "Open Admin Control Center (/admin) →"}
-                </button>
-              </form>
-            </div>
-          )}
         </div>
       </section>
     </main>

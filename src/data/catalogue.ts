@@ -15,7 +15,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
       slug: "stripe",
       name: "Stripe",
       domain: "stripe.com",
-      logoUrl: "https://media.brand.dev/f84ec17d-0743-4adf-9692-5c8c7cf4c65f.svg",
+      logoUrl: "/logos/stripe.svg",
       invertInDark: true,
       documents: [
         {
@@ -57,7 +57,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
       slug: "openai",
       name: "OpenAI",
       domain: "openai.com",
-      logoUrl: "https://media.brand.dev/a7b47394-c02c-46a9-91f9-1c4837404086.svg",
+      logoUrl: "/logos/openai.svg",
       invertInDark: true,
       documents: [
         {
@@ -88,7 +88,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
       slug: "github",
       name: "GitHub",
       domain: "github.com",
-      logoUrl: "https://media.brand.dev/3b0c65ee-7044-4a6b-9d77-bf8c1e59e2fa.png",
+      logoUrl: "/logos/github.png",
       invertInDark: true,
       documents: [
         {
@@ -132,7 +132,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
       slug: "anthropic",
       name: "Anthropic",
       domain: "anthropic.com",
-      logoUrl: "https://media.brand.dev/dfc8aba1-bc98-4794-9071-5a33e460b0e5.svg",
+      logoUrl: "/logos/anthropic.svg",
       invertInDark: true,
       documents: [
         {
@@ -163,7 +163,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
       slug: "notion",
       name: "Notion",
       domain: "notion.so",
-      logoUrl: "https://media.brand.dev/0a7f8891-c898-4781-9032-d0b2f53e15a5.svg",
+      logoUrl: "/logos/notion.svg",
       invertInDark: true,
       documents: [
         {
