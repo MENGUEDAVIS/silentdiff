@@ -16,7 +16,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
       name: "Stripe",
       domain: "stripe.com",
       logoUrl: "/logos/stripe.svg",
-      invertInDark: true,
+      invertInDark: false,
       documents: [
         {
           id: "stripe-tos",
@@ -88,7 +88,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
       slug: "github",
       name: "GitHub",
       domain: "github.com",
-      logoUrl: "/logos/github.png",
+      logoUrl: "/logos/github.svg",
       invertInDark: true,
       documents: [
         {

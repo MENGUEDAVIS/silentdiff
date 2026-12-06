@@ -532,16 +532,26 @@ export function AdminConsoleClient(props: {
                       flexWrap: "wrap",
                     }}
                   >
-                    <div>
-                      <strong>
-                        {s.companyName} · {s.documentTitle}
-                      </strong>{" "}
-                      <span className="badge badge-blue">{s.category}</span>{" "}
-                      <span className={`badge ${s.status === "active" ? "badge-ok" : "badge-warn"}`}>
-                        {s.status}
-                      </span>
-                      <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                        {s.sourceUrl}
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <img
+                        src={s.logoUrl}
+                        alt={s.companyName}
+                        width={24}
+                        height={24}
+                        className={s.invertInDark ? "logo-invert-dark" : undefined}
+                        style={{ objectFit: "contain", flexShrink: 0 }}
+                      />
+                      <div>
+                        <strong>
+                          {s.companyName} · {s.documentTitle}
+                        </strong>{" "}
+                        <span className="badge badge-blue">{s.category}</span>{" "}
+                        <span className={`badge ${s.status === "active" ? "badge-ok" : "badge-warn"}`}>
+                          {s.status}
+                        </span>
+                        <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                          {s.sourceUrl}
+                        </div>
                       </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
+import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import {
@@ -106,7 +107,15 @@ export async function POST(request: Request) {
   const addParsed = AddSourceSchema.safeParse(body);
   if (addParsed.success) {
     try {
-      const source = addCatalogueSource(addParsed.data);
+      const icon = await resolveCompanyIcon(
+        addParsed.data.domain || addParsed.data.sourceUrl,
+        auth.config.contextDevApiKey,
+      );
+      const source = addCatalogueSource({
+        ...addParsed.data,
+        logoUrl: icon.logoUrl,
+        invertInDark: icon.invertInDark,
+      });
       return NextResponse.json(
         {
           source,

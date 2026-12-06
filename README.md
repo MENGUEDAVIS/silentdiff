@@ -86,7 +86,6 @@ Websites are no longer static documents. Pricing tables, policies, and technical
 
 SilentDiff uses [Context.dev](https://www.context.dev/) as its web intelligence infrastructure (official document discovery, rendered web extraction, scheduled shared monitoring, and OAuth 2.0 PKCE sign-in). SilentDiff remains responsible for preserving observed document versions, evaluating capture quality (`src/domain/capture-quality.ts`), computing deterministic diffs, explaining impact, and notifying users.
 
-- **Technical article**: [Monitoring Dynamically Rendered Websites](docs/articles/monitoring-dynamic-websites.md) (controlled 6-stage experiment comparing Wayback archives, raw HTML, headless browser renders, and Context.dev Scrape).
 - **Disclosure**: Context.dev provides our API credits through its ambassador program.
 
 ---

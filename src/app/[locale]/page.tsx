@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { EditorialShowcase } from "@/components/EditorialShowcase";
 import { HeroTicker } from "@/components/HeroTicker";
 import { RadarDiscovery } from "@/components/RadarDiscovery";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { loadPublicConfig } from "@/config";
+import { loadConfig, loadPublicConfig } from "@/config";
 import { isLocale, MESSAGES } from "@/i18n/messages";
 
 interface PageProps {
@@ -57,6 +59,12 @@ export default async function LocalizedHomePage({ params }: PageProps) {
   const msg = MESSAGES[locale];
   const otherLocale = locale === "en" ? "fr" : "en";
 
+  const cookieStore = await cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const session = rawToken
+    ? verifySessionToken(rawToken, loadConfig().sessionSecret, Math.floor(Date.now() / 1000))
+    : null;
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
@@ -100,12 +108,27 @@ export default async function LocalizedHomePage({ params }: PageProps) {
               {otherLocale.toUpperCase()}
             </Link>
             <ThemeToggle locale={locale} />
-            <Link href={`/${locale}/login`} className="btn-pill btn-outline">
-              {msg.nav.login}
-            </Link>
-            <Link href={`/${locale}/login`} className="btn-pill btn-ink">
-              {msg.nav.startFree}
-            </Link>
+            {session ? (
+              <Link
+                href={session.role === "instance_admin" ? `/${locale}/admin` : `/${locale}/app`}
+                className="btn-pill btn-accent"
+              >
+                {session.role === "instance_admin"
+                  ? "Control Center →"
+                  : locale === "fr"
+                    ? "Tableau de bord →"
+                    : "Dashboard →"}
+              </Link>
+            ) : (
+              <>
+                <Link href={`/${locale}/login`} className="btn-pill btn-outline">
+                  {msg.nav.login}
+                </Link>
+                <Link href={`/${locale}/login`} className="btn-pill btn-ink">
+                  {msg.nav.startFree}
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -307,6 +330,26 @@ export default async function LocalizedHomePage({ params }: PageProps) {
                     ? "SilentDiff conserve les versions observées, vérifie les modifications, explique leurs conséquences potentielles et informe les utilisateurs."
                     : "SilentDiff remains responsible for preserving observed document versions, validating changes, explaining their potential impact, and notifying users."}
                 </p>
+
+                <div
+                  style={{
+                    marginTop: 14,
+                    paddingTop: 14,
+                    borderTop: "1px solid var(--border-hairline)",
+                    fontSize: "0.8125rem",
+                    color: "var(--text-secondary)",
+                    lineHeight: 1.55,
+                  }}
+                >
+                  <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 4 }}>
+                    {locale === "fr"
+                      ? "Où intervient l'IA dans SilentDiff ?"
+                      : "Where does AI come in?"}
+                  </strong>
+                  {locale === "fr"
+                    ? "Uniquement après la détection déterministe des changements. Une fois le diff exact calculé ligne par ligne, l'IA (AWS Bedrock ou votre propre clé API) traduit ces écarts juridiques ou tarifaires en langage naturel clair, en citant uniquement les passages réellement modifiés."
+                    : "Strictly after deterministic change detection. Once the exact line-by-line diff is verified, AI (AWS Bedrock or your own API key) explains those legal or pricing updates in plain natural language, citing only the exact lines that changed."}
+                </div>
               </div>
             </div>
           </div>

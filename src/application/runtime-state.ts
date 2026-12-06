@@ -37,6 +37,8 @@ export interface SharedMonitoredSource {
   id: string;
   companyName: string;
   domain: string;
+  logoUrl: string;
+  invertInDark: boolean;
   documentTitle: string;
   category: DocumentCategory;
   sourceUrl: string;
@@ -52,6 +54,8 @@ export interface LiveSubscription {
   sharedSourceId: string;
   companyName: string;
   domain: string;
+  logoUrl: string;
+  invertInDark: boolean;
   documentTitle: string;
   category: DocumentCategory;
   sourceUrl: string;
@@ -93,6 +97,8 @@ function seedSharedSources(): SharedMonitoredSource[] {
       id: `src_${doc.id}`,
       companyName: company.name,
       domain: company.domain,
+      logoUrl: company.logoUrl,
+      invertInDark: company.invertInDark,
       documentTitle: doc.title,
       category: doc.category,
       sourceUrl: doc.officialUrl,
@@ -385,6 +391,8 @@ export function addCatalogueSource(params: {
   documentTitle: string;
   sourceUrl: string;
   category: DocumentCategory;
+  logoUrl?: string;
+  invertInDark?: boolean;
 }): SharedMonitoredSource {
   const validated = validateAndNormalizePublicUrl(params.sourceUrl);
   const store = getStore();
@@ -396,6 +404,8 @@ export function addCatalogueSource(params: {
     id: `src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     companyName: params.name.trim(),
     domain: params.domain.trim().toLowerCase(),
+    logoUrl: params.logoUrl ?? "/logo.png",
+    invertInDark: params.invertInDark ?? false,
     documentTitle: params.documentTitle.trim(),
     category: params.category,
     sourceUrl: validated.canonicalUrl,
@@ -459,6 +469,8 @@ export function addUserSubscription(params: {
   documentTitle: string;
   category?: DocumentCategory;
   sourceUrl: string;
+  logoUrl?: string;
+  invertInDark?: boolean;
 }): LiveSubscription {
   const store = getStore();
   if (store.settings.killSwitchActive) {
@@ -487,6 +499,8 @@ export function addUserSubscription(params: {
       id: `src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       companyName: params.companyName.trim(),
       domain: (params.domain.trim() || parsedHost).toLowerCase(),
+      logoUrl: params.logoUrl ?? "/logo.png",
+      invertInDark: params.invertInDark ?? false,
       documentTitle: params.documentTitle.trim(),
       category: params.category ?? "pricing",
       sourceUrl: validated.canonicalUrl,
@@ -511,6 +525,8 @@ export function addUserSubscription(params: {
     sharedSourceId: shared.id,
     companyName: params.companyName.trim(),
     domain: shared.domain,
+    logoUrl: shared.logoUrl,
+    invertInDark: shared.invertInDark,
     documentTitle: params.documentTitle.trim(),
     category: shared.category,
     sourceUrl: validated.canonicalUrl,

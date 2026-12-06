@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import {
   addUserSubscription,
@@ -70,6 +71,11 @@ export async function POST(request: Request) {
   }
 
   try {
+    const config = loadConfig();
+    const icon = await resolveCompanyIcon(
+      parsed.data.domain || parsed.data.sourceUrl,
+      config.contextDevApiKey,
+    );
     const created = addUserSubscription({
       userId: session.userId,
       companyName: parsed.data.companyName,
@@ -77,6 +83,8 @@ export async function POST(request: Request) {
       documentTitle: parsed.data.documentTitle,
       category: parsed.data.category,
       sourceUrl: parsed.data.sourceUrl,
+      logoUrl: icon.logoUrl,
+      invertInDark: icon.invertInDark,
     });
     return NextResponse.json({ subscription: created }, { status: 201 });
   } catch (err) {
