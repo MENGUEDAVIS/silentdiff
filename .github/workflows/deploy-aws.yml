@@ -90,6 +90,7 @@ jobs:
               ENABLE_AI_EXPLAINER: "true",
               EMAIL_PROVIDER: secrets.EMAIL_PROVIDER || "local",
               EMAIL_FROM: secrets.EMAIL_FROM || "alerts@silentdiff.example",
+              RESEND_API_KEY: secrets.RESEND_API_KEY || "",
               SESSION_SECRET: secrets.SESSION_SECRET,
               ADMIN_ACCESS_KEY: secrets.ADMIN_ACCESS_KEY || "local-admin-key-change-me",
               CONTEXT_DEV_API_KEY: secrets.CONTEXT_DEV_API_KEY || "",

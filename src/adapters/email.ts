@@ -347,7 +347,9 @@ export class ResendEmailProvider implements EmailProvider {
         "Idempotency-Key": message.notificationKey,
       },
       body: JSON.stringify({
-        from: this.options.from,
+        from: this.options.from.includes("<")
+          ? this.options.from
+          : `SilentDiff <${this.options.from}>`,
         to: [message.to],
         subject: message.subject,
         html: message.html,
