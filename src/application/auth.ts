@@ -5,6 +5,7 @@ export const SESSION_COOKIE_NAME = "silentdiff_session";
 export interface AuthenticatedSession {
   readonly userId: string;
   readonly email: string;
+  readonly role?: "user" | "instance_admin";
   readonly exp: number;
 }
 
