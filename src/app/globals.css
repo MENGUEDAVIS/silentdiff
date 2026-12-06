@@ -1202,6 +1202,9 @@ input {
 .app-sidebar .mobile-menu-toggle { display: none; }
 
 @media (max-width: 900px) {
+  .app-shell {
+    grid-template-rows: auto 1fr;
+  }
   .app-sidebar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
