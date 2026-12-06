@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff — Subscription Management</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link" data-en="Skip to main content" data-fr="Aller au contenu principal">Skip to main content</a>
+
+  <div class="demo-bar" role="status">
+    <div class="container demo-bar-inner">
+      <span data-en="Prototype & Demo Session — Scoped management view (verified subscriber)." data-fr="Prototype et session démo — Vue de gestion authentifiée (abonné vérifié).">Prototype &amp; Demo Session — Scoped management view (verified subscriber).</span>
+      <span class="mono">session: scoped-token</span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand">
+        <span class="brand-mark mono" aria-hidden="true">SD</span>
+        <span>SilentDiff</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="./index.html" data-en="Explore" data-fr="Explorer">Explore</a>
+        <a href="./diff.html" data-en="Diff Viewer" data-fr="Comparateur">Diff Viewer</a>
+        <a href="./dashboard.html" aria-current="page" data-en="Subscriptions" data-fr="Abonnements">Subscriptions</a>
+      </nav>
+      <div class="header-controls">
+        <button id="lang-toggle" class="btn-ghost mono" type="button">FR</button>
+        <button id="theme-toggle" class="btn-ghost" type="button">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h1 style="margin: 0; font-size: 1.5rem; letter-spacing: -0.02em;" data-en="Your monitored documents" data-fr="Vos documents surveillés">Your monitored documents</h1>
+            <p class="section-sub" data-en="Subscriptions expire automatically after 30 days. Renew manually if you want to continue receiving alerts." data-fr="Les abonnements expirent automatiquement après 30 jours. Renouvelez manuellement pour continuer à recevoir les alertes.">Subscriptions expire automatically after 30 days. Renew manually if you want to continue receiving alerts.</p>
+          </div>
+          <a href="./index.html" class="btn-primary" style="text-decoration: none;" data-en="Add document URL" data-fr="Ajouter une URL">Add document URL</a>
+        </div>
+
+        <div class="quota-strip" aria-label="Quota summary">
+          <div class="quota-cell">
+            <div class="quota-label" data-en="Custom URLs active" data-fr="URL personnalisées actives">Custom URLs active</div>
+            <div class="quota-value mono">2 / 3</div>
+          </div>
+          <div class="quota-cell">
+            <div class="quota-label" data-en="Total subscriptions" data-fr="Total des abonnements">Total subscriptions</div>
+            <div class="quota-value mono">4 / 10</div>
+          </div>
+          <div class="quota-cell">
+            <div class="quota-label" data-en="Notification mode" data-fr="Mode de notification">Notification mode</div>
+            <div class="quota-value" style="font-size: 1rem;" data-en="Immediate material changes" data-fr="Changements substantiels immédiats">Immediate material changes</div>
+          </div>
+          <div class="quota-cell">
+            <div class="quota-label" data-en="Email language" data-fr="Langue des emails">Email language</div>
+            <div class="quota-value mono" style="font-size: 1rem;">EN / FR</div>
+          </div>
+        </div>
+
+        <div class="ledger" role="table" aria-label="Subscriptions list">
+          <div class="sub-row ledger-head" role="row">
+            <span role="columnheader" data-en="Document" data-fr="Document">Document</span>
+            <span role="columnheader" data-en="Status" data-fr="Statut">Status</span>
+            <span role="columnheader" data-en="Last check (UTC)" data-fr="Dernier contrôle">Last check (UTC)</span>
+            <span role="columnheader" data-en="Expires" data-fr="Expiration">Expires</span>
+            <span role="columnheader" data-en="Actions" data-fr="Actions">Actions</span>
+          </div>
+
+          <div class="sub-row" role="row">
+            <div>
+              <a href="./diff.html" class="doc-title">Acme Cloud — Pricing &amp; Quotas</a>
+              <span class="doc-url mono">https://acme.example/pricing · shared catalogue</span>
+            </div>
+            <div><span class="pill pill-ok" data-en="Active" data-fr="Actif">Active</span></div>
+            <div class="mono" style="font-size: 0.8125rem; color: var(--text-secondary);">2026-12-06 06:00Z</div>
+            <div class="mono" style="font-size: 0.8125rem;">2027-01-02</div>
+            <div class="sub-actions">
+              <a href="./diff.html" class="btn-ghost" data-en="History" data-fr="Historique">History</a>
+              <button class="btn-ghost" type="button" data-en="Unsubscribe" data-fr="Se désabonner">Unsubscribe</button>
+            </div>
+          </div>
+
+          <div class="sub-row" role="row">
+            <div>
+              <span class="doc-title">VendorPay — Merchant Terms of Service</span>
+              <span class="doc-url mono">https://vendorpay.example/legal/tos · private custom URL</span>
+            </div>
+            <div><span class="pill pill-warn" data-en="Expiring (3d)" data-fr="Expire (3j)">Expiring (3d)</span></div>
+            <div class="mono" style="font-size: 0.8125rem; color: var(--text-secondary);">2026-12-06 05:30Z</div>
+            <div class="mono" style="font-size: 0.8125rem;">2026-12-09</div>
+            <div class="sub-actions">
+              <button class="btn-primary" style="padding: 6px 10px; font-size: 0.8125rem;" type="button" data-en="Renew +30d" data-fr="Renouveler +30j">Renew +30d</button>
+              <button class="btn-ghost" type="button" data-en="Cancel" data-fr="Annuler">Cancel</button>
+            </div>
+          </div>
+
+          <div class="sub-row" role="row">
+            <div>
+              <span class="doc-title">ExampleCloud — Data Processing Addendum</span>
+              <span class="doc-url mono">https://examplecloud.example/dpa · private custom URL</span>
+            </div>
+            <div><span class="pill pill-err" data-en="Check error (403)" data-fr="Erreur contrôle (403)">Check error (403)</span></div>
+            <div class="mono" style="font-size: 0.8125rem; color: var(--text-secondary);">2026-12-05 22:10Z</div>
+            <div class="mono" style="font-size: 0.8125rem;">2026-12-28</div>
+            <div class="sub-actions">
+              <button class="btn-ghost" type="button" data-en="Details" data-fr="Détails">Details</button>
+              <button class="btn-ghost" type="button" data-en="Cancel" data-fr="Annuler">Cancel</button>
+            </div>
+          </div>
+
+          <div class="sub-row" role="row">
+            <div>
+              <span class="doc-title">Northstar API — Rate Limits</span>
+              <span class="doc-url mono">https://docs.northstar.example/limits · shared catalogue</span>
+            </div>
+            <div><span class="pill pill-neutral" data-en="Expired" data-fr="Expiré">Expired</span></div>
+            <div class="mono" style="font-size: 0.8125rem; color: var(--text-secondary);">2026-11-30 08:00Z</div>
+            <div class="mono" style="font-size: 0.8125rem;">2026-12-01</div>
+            <div class="sub-actions">
+              <button class="btn-ghost" type="button" data-en="Reactivate" data-fr="Réactiver">Reactivate</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span data-en="SilentDiff — Custom URLs remain private by default." data-fr="SilentDiff — Les URL personnalisées restent privées par défaut.">SilentDiff — Custom URLs remain private by default.</span>
+      <span class="mono">no-tracking · explicit-expiry</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const params = new URLSearchParams(window.location.search);
+      let lang = params.get("lang") === "fr" ? "fr" : "en";
+      let theme = params.get("theme") === "dark" ? "dark" : "light";
+
+      const langBtn = document.getElementById("lang-toggle");
+      const themeBtn = document.getElementById("theme-toggle");
+
+      function apply() {
+        root.setAttribute("data-theme", theme);
+        root.setAttribute("lang", lang);
+        langBtn.textContent = lang === "en" ? "FR" : "EN";
+        document.querySelectorAll("[data-en]").forEach((el) => {
+          el.textContent = el.getAttribute("data-" + lang);
+        });
+        themeBtn.textContent = theme === "light"
+          ? (lang === "en" ? "Dark" : "Sombre")
+          : (lang === "en" ? "Light" : "Clair");
+      }
+
+      langBtn.addEventListener("click", () => { lang = lang === "en" ? "fr" : "en"; apply(); });
+      themeBtn.addEventListener("click", () => { theme = theme === "light" ? "dark" : "light"; apply(); });
+      apply();
+    })();
+  </script>
+</body>
+</html>

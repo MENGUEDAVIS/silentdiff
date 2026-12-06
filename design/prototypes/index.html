@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff — The web changes. You deserve to know.</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link" data-en="Skip to main content" data-fr="Aller au contenu principal">Skip to main content</a>
+
+  <div class="demo-bar" role="status">
+    <div class="container demo-bar-inner">
+      <span data-en="Prototype & Demo Fixtures — Sample data only. Not legal advice." data-fr="Prototype et données de démonstration — Exemples uniquement. Ne constitue pas un avis juridique.">Prototype &amp; Demo Fixtures — Sample data only. Not legal advice.</span>
+      <span class="mono">v0.1-prototype</span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./index.html" class="brand">
+        <span class="brand-mark mono" aria-hidden="true">SD</span>
+        <span>SilentDiff</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="./index.html" aria-current="page" data-en="Explore" data-fr="Explorer">Explore</a>
+        <a href="./diff.html" data-en="Diff Viewer" data-fr="Comparateur">Diff Viewer</a>
+        <a href="./dashboard.html" data-en="Subscriptions" data-fr="Abonnements">Subscriptions</a>
+        <a href="#self-host" data-en="Self-Host" data-fr="Auto-héberger">Self-Host</a>
+      </nav>
+
+      <div class="header-controls">
+        <button id="lang-toggle" class="btn-ghost mono" type="button" aria-label="Switch language">FR</button>
+        <button id="theme-toggle" class="btn-ghost" type="button" aria-label="Toggle color theme" data-en="Dark" data-fr="Sombre">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow mono">
+          <span data-en="Open-Source Web Document Transparency" data-fr="Transparence open source des documents web">Open-Source Web Document Transparency</span>
+        </div>
+        <h1 data-en="The web changes. You deserve to know." data-fr="Le web évolue. Vous méritez de le savoir.">The web changes. You deserve to know.</h1>
+        <p class="hero-lead" data-en="Track public changes to Terms of Service, Privacy Policies, Pricing pages, and API documentation. Immutable snapshots, deterministic text diffs, and evidence-cited explanations." data-fr="Suivez les modifications publiques des conditions d'utilisation, politiques de confidentialité, pages tarifaires et documentations API. Captures immuables, diffs déterministes et explications fondées sur les passages exacts.">
+          Track public changes to Terms of Service, Privacy Policies, Pricing pages, and API documentation. Immutable snapshots, deterministic text diffs, and evidence-cited explanations.
+        </p>
+
+        <form class="url-form" onsubmit="event.preventDefault(); document.getElementById('submit-feedback').hidden = false;">
+          <div class="url-form-row">
+            <label for="doc-url" class="skip-link">Public document URL</label>
+            <input id="doc-url" class="input mono" type="url" required placeholder="https://example.com/legal/terms-of-service" />
+            <label for="doc-cat" class="skip-link">Document category</label>
+            <select id="doc-cat" class="select">
+              <option value="tos" data-en="Terms of Service" data-fr="Conditions d'utilisation">Terms of Service</option>
+              <option value="privacy" data-en="Privacy Policy" data-fr="Politique de confidentialité">Privacy Policy</option>
+              <option value="pricing" data-en="Pricing" data-fr="Tarification">Pricing</option>
+              <option value="api" data-en="API Documentation" data-fr="Documentation API">API Documentation</option>
+            </select>
+            <button type="submit" class="btn-primary" data-en="Monitor document" data-fr="Surveiller ce document">Monitor document</button>
+          </div>
+          <div class="form-meta">
+            <span data-en="Public HTTPS URLs only" data-fr="URL HTTPS publiques uniquement">Public HTTPS URLs only</span>
+            <span data-en="Daily check · 30-day term · Manual renewal" data-fr="Vérification quotidienne · 30 jours · Renouvellement manuel">Daily check · 30-day term · Manual renewal</span>
+            <span data-en="Email verification required" data-fr="Vérification d'email requise">Email verification required</span>
+          </div>
+          <p id="submit-feedback" hidden style="margin: 10px 0 0; font-size: 0.8125rem; color: var(--accent-text);" data-en="Prototype preview: next step validates public DNS/SSRF rules and sends a single-use verification link." data-fr="Aperçu prototype : l'étape suivante valide les règles DNS/SSRF publiques et envoie un lien de vérification à usage unique.">
+            Prototype preview: next step validates public DNS/SSRF rules and sends a single-use verification link.
+          </p>
+        </form>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="recent-heading">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <h2 id="recent-heading" data-en="Recent observed changes (Demo fixtures)" data-fr="Modifications récemment observées (Exemples démo)">Recent observed changes (Demo fixtures)</h2>
+            <p class="section-sub" data-en="Every change links to immutable before/after snapshots with SHA-256 digests and UTC timestamps." data-fr="Chaque modification renvoie vers des captures avant/après immuables avec empreintes SHA-256 et horodatages UTC.">Every change links to immutable before/after snapshots with SHA-256 digests and UTC timestamps.</p>
+          </div>
+          <span class="pill pill-accent mono" data-en="Public Catalogue · Demo" data-fr="Catalogue public · Démo">Public Catalogue · Demo</span>
+        </div>
+
+        <div class="ledger" role="table" aria-label="Observed document changes">
+          <div class="ledger-row ledger-head" role="row">
+            <span role="columnheader">#</span>
+            <span role="columnheader" data-en="Document & Source" data-fr="Document et source">Document &amp; Source</span>
+            <span role="columnheader" data-en="Category" data-fr="Catégorie">Category</span>
+            <span role="columnheader" data-en="Observed (UTC)" data-fr="Observé (UTC)">Observed (UTC)</span>
+            <span role="columnheader" data-en="Diff Summary" data-fr="Résumé diff">Diff Summary</span>
+            <span role="columnheader" data-en="Inspect" data-fr="Inspecter">Inspect</span>
+          </div>
+
+          <div class="ledger-row" role="row">
+            <span class="mono" style="color: var(--text-muted);">01</span>
+            <div>
+              <a href="./diff.html" class="doc-title" data-en="Acme Cloud — Pricing & Quotas" data-fr="Acme Cloud — Tarifs et quotas">Acme Cloud — Pricing &amp; Quotas</a>
+              <span class="doc-url mono">https://acme.example/pricing · sha256:9f4a21c8</span>
+            </div>
+            <div><span class="pill pill-neutral" data-en="Pricing" data-fr="Tarification">Pricing</span></div>
+            <div class="mono" style="font-size: 0.8125rem; color: var(--text-secondary);">2026-12-05 08:14Z</div>
+            <div><span class="pill pill-warn mono">+3 / -2 lines</span></div>
+            <div><a href="./diff.html" class="mono" style="font-size: 0.8125rem;" data-en="View diff →" data-fr="Voir diff →">View diff →</a></div>
+          </div>
+
+          <div class="ledger-row" role="row">
+            <span class="mono" style="color: var(--text-muted);">02</span>
+            <div>
+              <a href="./diff.html" class="doc-title" data-en="Northstar API — Rate Limits & Auth" data-fr="Northstar API — Limites et authentification">Northstar API — Rate Limits &amp; Auth</a>
+              <span class="doc-url mono">https://docs.northstar.example/limits · sha256:3b18e7d2</span>
+            </div>
+            <div><span class="pill pill-neutral" data-en="API Docs" data-fr="Doc API">API Docs</span></div>
+            <div class="mono" style="font-size: 0.8125rem; color: var(--text-secondary);">2026-12-04 19:42Z</div>
+            <div><span class="pill pill-ok mono">+11 / -4 lines</span></div>
+            <div><a href="./diff.html" class="mono" style="font-size: 0.8125rem;" data-en="View diff →" data-fr="Voir diff →">View diff →</a></div>
+          </div>
+
+          <div class="ledger-row" role="row">
+            <span class="mono" style="color: var(--text-muted);">03</span>
+            <div>
+              <a href="./diff.html" class="doc-title" data-en="Horizon AI — Privacy Policy (EU)" data-fr="Horizon AI — Politique de confidentialité (UE)">Horizon AI — Privacy Policy (EU)</a>
+              <span class="doc-url mono">https://horizon.example/eu/privacy · sha256:7c81d40a</span>
+            </div>
+            <div><span class="pill pill-neutral" data-en="Privacy" data-fr="Confidentialité">Privacy</span></div>
+            <div class="mono" style="font-size: 0.8125rem; color: var(--text-secondary);">2026-12-02 06:00Z</div>
+            <div><span class="pill pill-warn mono">+18 / -9 lines</span></div>
+            <div><a href="./diff.html" class="mono" style="font-size: 0.8125rem;" data-en="View diff →" data-fr="Voir diff →">View diff →</a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="self-host" aria-labelledby="how-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="how-heading" data-en="Built for verifiable evidence, not guesswork" data-fr="Conçu pour des preuves vérifiables, pas des suppositions">Built for verifiable evidence, not guesswork</h2>
+        </div>
+
+        <div class="principles-grid">
+          <div class="principle-cell">
+            <div class="principle-num mono">01</div>
+            <h3 data-en="Deterministic diff first" data-fr="Diff déterministe d'abord">Deterministic diff first</h3>
+            <p data-en="Every snapshot is hashed and compared before any AI layer runs. If AI is disabled or unavailable, exact before/after diffs remain intact." data-fr="Chaque capture est hachée et comparée avant toute couche IA. Si l'IA est désactivée ou indisponible, les diffs exacts avant/après restent intacts.">Every snapshot is hashed and compared before any AI layer runs. If AI is disabled or unavailable, exact before/after diffs remain intact.</p>
+          </div>
+          <div class="principle-cell">
+            <div class="principle-num mono">02</div>
+            <h3 data-en="Shared monitors, bounded costs" data-fr="Moniteurs partagés, coûts maîtrisés">Shared monitors, bounded costs</h3>
+            <p data-en="Identical public URLs share one upstream monitor. Subscriptions expire cleanly at 30 days with manual renewal and automatic reconciliation." data-fr="Les URL publiques identiques partagent un seul moniteur amont. Les abonnements expirent après 30 jours avec renouvellement manuel et réconciliation automatique.">Identical public URLs share one upstream monitor. Subscriptions expire cleanly at 30 days with manual renewal and automatic reconciliation.</p>
+          </div>
+          <div class="principle-cell">
+            <div class="principle-num mono">03</div>
+            <h3 data-en="Open-source self-host parity" data-fr="Parité open source auto-hébergée">Open-source self-host parity</h3>
+            <p data-en="Run the exact same codebase with Docker Compose, PostgreSQL, your own Context.dev API key, and SMTP or Resend. Offline demo mode included." data-fr="Exécutez exactement le même code avec Docker Compose, PostgreSQL, votre clé API Context.dev et SMTP ou Resend. Mode démo hors ligne inclus.">Run the exact same codebase with Docker Compose, PostgreSQL, your own Context.dev API key, and SMTP or Resend. Offline demo mode included.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span data-en="SilentDiff — Open-source web document change tracker. Observed timestamps are not legal effective dates." data-fr="SilentDiff — Suivi open source des documents web. Les dates d'observation ne constituent pas des dates d'entrée en vigueur légales.">SilentDiff — Open-source web document change tracker. Observed timestamps are not legal effective dates.</span>
+      <span class="mono">EN / FR · WCAG 2.2 AA target</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const params = new URLSearchParams(window.location.search);
+      let lang = params.get("lang") === "fr" ? "fr" : "en";
+      let theme = params.get("theme") === "dark" ? "dark" : "light";
+
+      const langBtn = document.getElementById("lang-toggle");
+      const themeBtn = document.getElementById("theme-toggle");
+
+      function apply() {
+        root.setAttribute("data-theme", theme);
+        root.setAttribute("lang", lang);
+        langBtn.textContent = lang === "en" ? "FR" : "EN";
+        document.querySelectorAll("[data-en]").forEach((el) => {
+          el.textContent = el.getAttribute("data-" + lang);
+        });
+        themeBtn.textContent = theme === "light"
+          ? (lang === "en" ? "Dark" : "Sombre")
+          : (lang === "en" ? "Light" : "Clair");
+      }
+
+      langBtn.addEventListener("click", () => { lang = lang === "en" ? "fr" : "en"; apply(); });
+      themeBtn.addEventListener("click", () => { theme = theme === "light" ? "dark" : "light"; apply(); });
+      apply();
+    })();
+  </script>
+</body>
+</html>
