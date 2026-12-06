@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+.env
+.env.*
+docs/build-journal.md
+docs/articles
+design
+Capture*.png
+*.log
+coverage
