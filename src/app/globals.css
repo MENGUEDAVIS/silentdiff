@@ -1049,3 +1049,99 @@ input {
     transition: none !important;
   }
 }
+
+
+/* Shared public navigation: one set of links for desktop and mobile. */
+.responsive-navigation,
+.responsive-navigation-panel {
+  display: contents;
+}
+
+.mobile-menu-toggle {
+  display: none;
+}
+
+@media (max-width: 1100px) {
+  .site-header .header-inner:has(.responsive-navigation) {
+    position: relative;
+    flex-wrap: nowrap;
+    min-height: 64px;
+    padding-block: 8px;
+  }
+
+  .responsive-navigation {
+    display: block;
+    margin-left: auto;
+  }
+
+  .mobile-menu-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border-default);
+    border-radius: 10px;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .mobile-menu-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .responsive-navigation-panel {
+    display: none;
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    z-index: 50;
+    padding: 12px 24px 20px;
+    background: var(--bg-canvas);
+    border-bottom: 1px solid var(--border-default);
+    box-shadow: 0 12px 20px rgba(11, 17, 26, 0.08);
+    max-height: 75dvh;
+    overflow-y: auto;
+  }
+
+  .responsive-navigation-panel[data-open="true"] {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .responsive-navigation-panel .nav-links {
+    order: 0;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .responsive-navigation-panel .nav-links a {
+    min-height: 44px;
+    padding: 8px 0;
+  }
+
+  .responsive-navigation-panel .header-actions {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-default);
+  }
+
+  .responsive-navigation-panel .btn-pill {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .responsive-navigation-panel {
+    padding-inline: 16px;
+  }
+}

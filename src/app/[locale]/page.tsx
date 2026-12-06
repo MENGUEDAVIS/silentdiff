@@ -6,6 +6,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { EditorialShowcase } from "@/components/EditorialShowcase";
 import { HeroTicker } from "@/components/HeroTicker";
 import { RadarDiscovery } from "@/components/RadarDiscovery";
+import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { loadConfig, loadPublicConfig } from "@/config";
@@ -90,7 +91,8 @@ export default async function LocalizedHomePage({ params }: PageProps) {
           </Link>
 
           {/* Public navigation: strictly NO Dashboard link for unauthenticated visitors */}
-          <nav className="nav-links" aria-label="Primary">
+          <ResponsiveNavigation locale={locale}>
+            <nav className="nav-links" aria-label="Primary">
             <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
             <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
             <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
@@ -130,6 +132,7 @@ export default async function LocalizedHomePage({ params }: PageProps) {
               </>
             )}
           </div>
+          </ResponsiveNavigation>
         </div>
       </header>
 
