@@ -45,6 +45,8 @@ const RawEnvSchema = z.object({
     .default("dev-only-session-secret-change-in-production"),
   ADMIN_ACCESS_KEY: z.string().min(8).default("local-admin-key-change-me"),
   CONTEXT_DEV_API_KEY: z.string().optional(),
+  CONTEXT_OAUTH_CLIENT_ID: z.string().optional(),
+  CONTEXT_OAUTH_CLIENT_SECRET: z.string().optional(),
   CONTEXT_DEV_MONTHLY_CREDIT_CAP: z.coerce.number().int().min(0).default(10000),
   CONTEXT_DEV_MAX_ACTIVE_MONITORS: z.coerce.number().int().min(1).default(85),
   AI_PROVIDER: z
@@ -71,6 +73,8 @@ export interface AppConfig {
   readonly adminAccessKey: string;
   readonly demoMode: boolean;
   readonly contextDevApiKey: string | undefined;
+  readonly contextOAuthClientId: string | undefined;
+  readonly contextOAuthClientSecret: string | undefined;
   readonly contextDevMonthlyCreditCap: number;
   readonly contextDevMaxActiveMonitors: number;
   readonly aiProvider:
@@ -169,6 +173,8 @@ export function loadConfig(
     adminAccessKey: parsed.data.ADMIN_ACCESS_KEY,
     demoMode,
     contextDevApiKey: parsed.data.CONTEXT_DEV_API_KEY || undefined,
+    contextOAuthClientId: parsed.data.CONTEXT_OAUTH_CLIENT_ID || undefined,
+    contextOAuthClientSecret: parsed.data.CONTEXT_OAUTH_CLIENT_SECRET || undefined,
     contextDevMonthlyCreditCap: parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,
     contextDevMaxActiveMonitors: parsed.data.CONTEXT_DEV_MAX_ACTIVE_MONITORS,
     aiProvider: parsed.data.AI_PROVIDER,

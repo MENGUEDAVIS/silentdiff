@@ -7,10 +7,12 @@ export const metadata = {
 
 interface AdminLoginProps {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ error?: string }>;
 }
 
-export default async function AdminLoginPage({ params }: AdminLoginProps) {
+export default async function AdminLoginPage({ params, searchParams }: AdminLoginProps) {
   const { locale } = await params;
+  const { error } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
 
@@ -28,6 +30,25 @@ export default async function AdminLoginPage({ params }: AdminLoginProps) {
           ? "Route privée réservée à l'opérateur de l'instance. Non exposée dans la navigation publique."
           : "Private operator route. Never exposed in public navigation."}
       </p>
+
+      {error === "invalid_key" ? (
+        <div
+          role="alert"
+          style={{
+            padding: "12px 14px",
+            marginBottom: 16,
+            borderRadius: 10,
+            background: "var(--err-bg)",
+            color: "var(--err-text)",
+            fontSize: "0.8125rem",
+            border: "1px solid currentColor",
+          }}
+        >
+          {isFr
+            ? "Clé d'opérateur invalide. Vérifiez ADMIN_ACCESS_KEY."
+            : "Invalid operator access key. Check ADMIN_ACCESS_KEY."}
+        </div>
+      ) : null}
 
       <form method="post" action="/api/auth/demo-login">
         <input type="hidden" name="locale" value={safeLocale} />

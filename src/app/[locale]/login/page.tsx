@@ -8,12 +8,47 @@ export const metadata = {
 
 interface LoginPageProps {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ error?: string }>;
 }
 
-export default async function LoginPage({ params }: LoginPageProps) {
+function getLoginErrorMessage(error: string | undefined, isFr: boolean): string | null {
+  if (!error) return null;
+  switch (error) {
+    case "context_oauth_not_configured":
+      return isFr
+        ? "Sign in with Context.dev n'est pas encore configuré sur cette instance. Enregistrez une OAuth App sur context.dev/dashboard/oauth-apps puis renseignez CONTEXT_OAUTH_CLIENT_ID et CONTEXT_OAUTH_CLIENT_SECRET dans .env."
+        : "Sign in with Context.dev is not configured on this instance yet. Register an OAuth App at context.dev/dashboard/oauth-apps and set CONTEXT_OAUTH_CLIENT_ID and CONTEXT_OAUTH_CLIENT_SECRET in .env.";
+    case "oauth_state_mismatch":
+      return isFr
+        ? "Vérification OAuth refusée (state invalide). Réessayez la connexion."
+        : "OAuth verification failed (state mismatch). Please try signing in again.";
+    case "oauth_denied":
+      return isFr
+        ? "Autorisation Context.dev annulée."
+        : "Context.dev authorization was cancelled.";
+    case "oauth_token_exchange_failed":
+    case "oauth_invalid_profile":
+    case "oauth_invalid":
+      return isFr
+        ? "Impossible de finaliser la connexion avec Context.dev. Vérifiez les identifiants OAuth."
+        : "Could not complete Context.dev sign-in. Verify your OAuth client credentials.";
+    case "invalid_email":
+      return isFr
+        ? "Veuillez saisir une adresse email valide."
+        : "Please enter a valid email address.";
+    default:
+      return isFr
+        ? "Une erreur d'authentification s'est produite."
+        : "An authentication error occurred.";
+  }
+}
+
+export default async function LoginPage({ params, searchParams }: LoginPageProps) {
   const { locale } = await params;
+  const { error } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
+  const errorMessage = getLoginErrorMessage(error, isFr);
 
   return (
     <main
@@ -88,17 +123,44 @@ export default async function LoginPage({ params }: LoginPageProps) {
               : "Sign in with Context.dev or enter your email address to access your workspace."}
           </p>
 
+          {errorMessage ? (
+            <div
+              role="alert"
+              style={{
+                padding: "12px 14px",
+                marginBottom: 16,
+                borderRadius: 10,
+                background: "var(--err-bg)",
+                color: "var(--err-text)",
+                fontSize: "0.8125rem",
+                lineHeight: 1.45,
+                border: "1px solid currentColor",
+              }}
+            >
+              {errorMessage}
+            </div>
+          ) : null}
+
           <a
-            href={`/${safeLocale}/docs#context-oauth`}
+            href={`/api/auth/context/start?locale=${safeLocale}`}
             className="btn-pill btn-outline"
-            style={{ width: "100%", padding: "12px 18px", marginBottom: 16, gap: 10 }}
+            style={{ width: "100%", padding: "12px 18px", marginBottom: 8, gap: 10 }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <rect x="3" y="3" width="18" height="18" rx="5" fill="#1D5BFF" />
-              <circle cx="9.5" cy="14.5" r="3" fill="#ffffff" />
-            </svg>
+            <img
+              src="/logos/context-dev.svg"
+              alt="Context.dev"
+              width={26}
+              height={18}
+              className="logo-invert-dark"
+              style={{ objectFit: "contain", display: "block" }}
+            />
             <span>{isFr ? "Continuer avec Context.dev" : "Sign in with Context.dev"}</span>
           </a>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.75rem", margin: "0 0 16px", textAlign: "center" }}>
+            {isFr
+              ? "OAuth 2.0 + PKCE : connecte votre espace Context.dev sans créer de clé API manuellement."
+              : "OAuth 2.0 + PKCE: connects your Context.dev workspace without manually creating an API key."}
+          </p>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "16px 0", color: "var(--text-muted)", fontSize: "0.75rem" }}>
             <span style={{ flex: 1, height: 1, background: "var(--border-hairline)" }} />
