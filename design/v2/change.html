@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff — Change Details (Human Summary + Exact Diff)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a href="#main" class="skip-link" data-en="Skip to main content" data-fr="Aller au contenu principal">Skip to main content</a>
+
+  <div class="top-strip">
+    <div class="container top-strip-inner">
+      <span data-en="Change Viewer · Human Summary First, Exact Diff & Evidence Preserved" data-fr="Comparateur · Résumé humain d'abord, diff exact et preuves conservés">Change Viewer · Human Summary First, Exact Diff &amp; Evidence Preserved</span>
+      <a href="./company.html" data-en="← Back to Acme Cloud" data-fr="← Retour à Acme Cloud">← Back to Acme Cloud</a>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./direction-a-radar-stage.html" class="brand">
+        <svg class="brand-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M18 3.5A14.5 14.5 0 1 1 5.8 10.2" stroke="#1D5BFF" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M18 8.5A9.5 9.5 0 1 1 10.2 23.4" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="3.4" stroke="#1D5BFF" stroke-width="2.6"/>
+          <line x1="20.4" y1="15.6" x2="27.2" y2="8.8" stroke="#1D5BFF" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="28.2" cy="7.8" r="2.6" fill="#1D5BFF"/>
+        </svg>
+        <span>SilentDiff</span>
+      </a>
+      <nav class="nav-desktop" aria-label="Primary">
+        <a href="./direction-a-radar-stage.html" data-en="Discover" data-fr="Découvrir">Discover</a>
+        <a href="./company.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./change.html" aria-current="page" data-en="Recent Changes" data-fr="Changements récents">Recent Changes</a>
+        <a href="./dashboard.html" data-en="My Alerts" data-fr="Mes alertes">My Alerts</a>
+      </nav>
+      <div class="header-actions">
+        <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+      </div>
+      <button class="mobile-menu-btn" type="button" data-mobile-menu-btn aria-expanded="false" aria-controls="mobile-drawer" aria-label="Open navigation menu">☰</button>
+    </div>
+    <div id="mobile-drawer" class="mobile-drawer" hidden>
+      <nav class="mobile-drawer-nav" aria-label="Mobile">
+        <a href="./direction-a-radar-stage.html" data-en="Discover" data-fr="Découvrir">Discover</a>
+        <a href="./company.html" data-en="Companies" data-fr="Entreprises">Companies</a>
+        <a href="./change.html" aria-current="page" data-en="Recent Changes" data-fr="Changements récents">Recent Changes</a>
+        <a href="./dashboard.html" data-en="My Alerts" data-fr="Mes alertes">My Alerts</a>
+      </nav>
+      <div class="mobile-drawer-controls">
+        <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+        <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="section" style="padding: 40px 0 64px;">
+      <div class="container" style="max-width: 980px;">
+        <div style="margin-bottom: 24px;">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+            <span class="badge badge-warn" data-en="Pricing & billing" data-fr="Tarification">Pricing &amp; billing</span>
+            <span style="font-size: 0.875rem; color: var(--text-secondary);" data-en="Observed December 5, 2026 · Demo fixture" data-fr="Observé le 5 décembre 2026 · Exemple démo">Observed December 5, 2026 · Demo fixture</span>
+          </div>
+          <h1 style="margin: 0 0 8px; font-size: clamp(1.625rem, 3vw, 2.25rem); letter-spacing: -0.025em;" data-en="Acme Cloud updated its Starter plan price and credit rollover" data-fr="Acme Cloud a modifié le tarif Starter et le report des crédits">
+            Acme Cloud updated its Starter plan price and credit rollover
+          </h1>
+          <p style="margin: 0; color: var(--text-secondary);">
+            <span data-en="Official source:" data-fr="Source officielle :">Official source:</span>
+            <a href="https://acme.example/pricing" class="mono" style="font-size: 0.875rem;">https://acme.example/pricing</a>
+          </p>
+        </div>
+
+        <!-- View Switcher: Human Summary First vs Exact Diff Secondary -->
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px;">
+          <div class="tab-bar" role="tablist" aria-label="Change views">
+            <button id="tab-summary" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-summary" data-en="Summary" data-fr="Résumé clair">Summary</button>
+            <button id="tab-diff" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-diff" data-en="Exact document diff" data-fr="Diff exact du document">Exact document diff</button>
+          </div>
+          <span class="badge badge-ok" data-en="✓ Citations verified against snapshots" data-fr="✓ Citations vérifiées sur les captures">✓ Citations verified against snapshots</span>
+        </div>
+
+        <!-- TAB 1: Human-Readable Summary (Default) -->
+        <div id="panel-summary" role="tabpanel" aria-labelledby="tab-summary">
+          <div class="card" style="margin-bottom: 18px;">
+            <h2 style="margin: 0 0 10px; font-size: 1.125rem;" data-en="What changed" data-fr="Ce qui a changé">What changed</h2>
+            <p style="color: var(--text-primary); margin-bottom: 16px;" data-en="Two sentences in Section 2.1 (Starter & Team Billing) were modified: the Starter plan price increased from $9 to $19 per seat/month, and unused monthly credits now expire at the end of each billing cycle instead of rolling over for 30 days." data-fr="Deux phrases de la section 2.1 ont été modifiées : le tarif Starter passe de 9 $ à 19 $ par siège/mois, et les crédits mensuels inutilisés expirent désormais à la fin du cycle au lieu d'être reportés 30 jours.">
+              Two sentences in Section 2.1 (Starter &amp; Team Billing) were modified: the Starter plan price increased from $9 to $19 per seat/month, and unused monthly credits now expire at the end of each billing cycle instead of rolling over for 30 days.
+            </p>
+
+            <div class="ba-grid">
+              <div class="ba-box ba-before">
+                <div class="ba-label" data-en="Removed" data-fr="Supprimé">Removed</div>
+                <p style="margin: 0 0 6px; color: inherit;">• Starter plan: $9 per seat / month, includes 10,000 API requests.</p>
+                <p style="margin: 0; color: inherit;">• Unused monthly request credits roll over for 30 days.</p>
+              </div>
+              <div class="ba-box ba-after">
+                <div class="ba-label" data-en="Added" data-fr="Ajouté">Added</div>
+                <p style="margin: 0 0 6px; color: inherit;">• Starter plan: $19 per seat / month, includes 10,000 API requests.</p>
+                <p style="margin: 0; color: inherit;">• Unused monthly request credits expire at the end of each billing cycle.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3 data-en="Why this might matter" data-fr="Pourquoi cela peut compter">Why this might matter</h3>
+              <p data-en="Teams on the Starter plan may see a higher monthly invoice at renewal and will lose unused request credits at the end of each month. The 10,000 monthly request allowance itself did not change." data-fr="Les équipes sur le forfait Starter peuvent voir leur facture mensuelle augmenter au renouvellement et perdre leurs crédits non utilisés chaque mois. Le quota de 10 000 requêtes reste inchangé.">
+                Teams on the Starter plan may see a higher monthly invoice at renewal and will lose unused request credits at the end of each month. The 10,000 monthly request allowance itself did not change.
+              </p>
+            </div>
+            <div class="card">
+              <h3 data-en="What is unknown" data-fr="Ce qui reste incertain">What is unknown</h3>
+              <p data-en="The observed page does not state when this change takes effect for existing customers or whether annual contracts are grandfathered. Observed time is not a legal effective date." data-fr="La page observée n'indique pas la date d'effet pour les clients existants ni si les contrats annuels sont maintenus. La date d'observation n'est pas une date d'entrée en vigueur.">
+                The observed page does not state when this change takes effect for existing customers or whether annual contracts are grandfathered. Observed time is not a legal effective date.
+              </p>
+            </div>
+          </div>
+
+          <div class="notice-box" style="margin-top: 18px;" data-en="Automated summary generated from preserved snapshots. Not legal or financial advice — verify directly on the publisher's page or inspect the exact diff tab." data-fr="Résumé automatisé généré à partir des captures conservées. Ne constitue pas un avis juridique ou financier — vérifiez directement sur la page officielle ou dans l'onglet diff exact.">
+            Automated summary generated from preserved snapshots. Not legal or financial advice — verify directly on the publisher's page or inspect the exact diff tab.
+          </div>
+        </div>
+
+        <!-- TAB 2: Exact GitHub-Style Document Diff -->
+        <div id="panel-diff" role="tabpanel" aria-labelledby="tab-diff" hidden>
+          <div class="diff-frame">
+            <div class="diff-toolbar">
+              <div class="tab-bar" role="group" aria-label="Diff layout">
+                <button id="mode-unified" class="tab-btn" type="button" aria-selected="true" data-en="Unified" data-fr="Unifié">Unified</button>
+                <button id="mode-split" class="tab-btn" type="button" aria-selected="false" data-en="Side-by-side" data-fr="Côte à côte">Side-by-side</button>
+              </div>
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--text-secondary); cursor: pointer;">
+                <input id="toggle-context" type="checkbox" checked />
+                <span data-en="Show unchanged context" data-fr="Afficher le contexte inchangé">Show unchanged context</span>
+              </label>
+            </div>
+
+            <div id="diff-unified">
+              <div class="diff-line is-ctx" data-ctx="true">
+                <span class="diff-ln mono">41</span><span class="diff-ln mono">41</span><span class="diff-marker mono"> </span>
+                <span class="diff-text">All paid plans are billed monthly in USD unless an annual order form applies.</span>
+              </div>
+              <div class="diff-line is-del" aria-label="Removed line 42">
+                <span class="diff-ln mono">42</span><span class="diff-ln mono"></span><span class="diff-marker mono">-</span>
+                <span class="diff-text">Starter plan: $9 per seat / month, includes 10,000 API requests.</span>
+              </div>
+              <div class="diff-line is-add" aria-label="Added line 42">
+                <span class="diff-ln mono"></span><span class="diff-ln mono">42</span><span class="diff-marker mono">+</span>
+                <span class="diff-text">Starter plan: $19 per seat / month, includes 10,000 API requests.</span>
+              </div>
+              <div class="diff-line is-del" aria-label="Removed line 43">
+                <span class="diff-ln mono">43</span><span class="diff-ln mono"></span><span class="diff-marker mono">-</span>
+                <span class="diff-text">Unused monthly request credits roll over for 30 days.</span>
+              </div>
+              <div class="diff-line is-add" aria-label="Added line 43">
+                <span class="diff-ln mono"></span><span class="diff-ln mono">43</span><span class="diff-marker mono">+</span>
+                <span class="diff-text">Unused monthly request credits expire at the end of each billing cycle.</span>
+              </div>
+              <div class="diff-line is-ctx" data-ctx="true">
+                <span class="diff-ln mono">44</span><span class="diff-ln mono">44</span><span class="diff-marker mono"> </span>
+                <span class="diff-text">Enterprise agreements follow their written pricing schedule.</span>
+              </div>
+            </div>
+
+            <div id="diff-split" class="diff-split" hidden>
+              <div class="diff-split-col">
+                <div style="padding: 8px 12px; background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); font-size: 0.75rem; color: var(--text-secondary);">Previous · Dec 4, 2026</div>
+                <div class="diff-line is-del" style="grid-template-columns: 36px 24px 1fr;"><span class="diff-ln mono">42</span><span class="diff-marker mono">-</span><span class="diff-text">Starter plan: $9 per seat / month, includes 10,000 API requests.</span></div>
+                <div class="diff-line is-del" style="grid-template-columns: 36px 24px 1fr;"><span class="diff-ln mono">43</span><span class="diff-marker mono">-</span><span class="diff-text">Unused monthly request credits roll over for 30 days.</span></div>
+              </div>
+              <div class="diff-split-col">
+                <div style="padding: 8px 12px; background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); font-size: 0.75rem; color: var(--text-secondary);">Current · Dec 5, 2026</div>
+                <div class="diff-line is-add" style="grid-template-columns: 36px 24px 1fr;"><span class="diff-ln mono">42</span><span class="diff-marker mono">+</span><span class="diff-text">Starter plan: $19 per seat / month, includes 10,000 API requests.</span></div>
+                <div class="diff-line is-add" style="grid-template-columns: 36px 24px 1fr;"><span class="diff-ln mono">43</span><span class="diff-marker mono">+</span><span class="diff-text">Unused monthly request credits expire at the end of each billing cycle.</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Technical Verification & Evidence Drawer (Complexity available, never intrusive) -->
+        <details class="evidence-drawer">
+          <summary data-en="Technical evidence & verification metadata (SHA-256, UTC timestamps, extractor)" data-fr="Preuves techniques et métadonnées de vérification (SHA-256, horodatages UTC, extracteur)">Technical evidence &amp; verification metadata (SHA-256, UTC timestamps, extractor)</summary>
+          <div class="evidence-grid mono">
+            <div><strong>Change ID:</strong> chg_demo_001</div>
+            <div><strong>Observed (UTC):</strong> 2026-12-05T08:14:00Z</div>
+            <div><strong>Previous SHA-256:</strong> 4e21a09b...c319</div>
+            <div><strong>Current SHA-256:</strong> 9f4a21c8...882e</div>
+            <div><strong>Extractor version:</strong> norm-v1.0</div>
+            <div><strong>Diff stats:</strong> +2 / -2 lines</div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+  <script>
+    (function () {
+      const tSum = document.getElementById("tab-summary");
+      const tDiff = document.getElementById("tab-diff");
+      const pSum = document.getElementById("panel-summary");
+      const pDiff = document.getElementById("panel-diff");
+      tSum.onclick = () => { tSum.setAttribute("aria-selected", "true"); tDiff.setAttribute("aria-selected", "false"); pSum.hidden = false; pDiff.hidden = true; };
+      tDiff.onclick = () => { tSum.setAttribute("aria-selected", "false"); tDiff.setAttribute("aria-selected", "true"); pSum.hidden = true; pDiff.hidden = false; };
+
+      const mUni = document.getElementById("mode-unified");
+      const mSpl = document.getElementById("mode-split");
+      const dUni = document.getElementById("diff-unified");
+      const dSpl = document.getElementById("diff-split");
+      mUni.onclick = () => { mUni.setAttribute("aria-selected", "true"); mSpl.setAttribute("aria-selected", "false"); dUni.hidden = false; dSpl.hidden = true; };
+      mSpl.onclick = () => { mUni.setAttribute("aria-selected", "false"); mSpl.setAttribute("aria-selected", "true"); dUni.hidden = true; dSpl.hidden = false; };
+
+      const ctx = document.getElementById("toggle-context");
+      ctx.onchange = () => {
+        document.querySelectorAll('[data-ctx="true"]').forEach((r) => { r.hidden = !ctx.checked; });
+      };
+    })();
+  </script>
+</body>
+</html>
