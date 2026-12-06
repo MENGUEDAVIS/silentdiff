@@ -82,3 +82,30 @@ Complete Phase 1: Inspo design analysis (`docs/DESIGN.md`, `docs/design/referenc
 - **Actual Context.dev credits consumed in Entry 004:** **50 credits** (5 x 10 credits; cumulative project total: **50 credits**).
 - Verified all 5 official company logos rendered (`naturalWidth > 0`) in real Chromium browser (`agent-browser`), with dark-mode contrast inversion verified.
 - Confirmed `get-brand` also returns verified official Terms/Privacy/Pricing links directly for Stripe, OpenAI, and GitHub, reducing future discovery credit cost.
+
+---
+
+## Entry 005 — Phase 2 & Phase 3: Core Scaffold, Strict Quality Gates, Deterministic Domain Engine & Auth-Protected SSR (2026-12-06)
+
+### Architecture & Design Updates
+- Added `docs/adr/0002-auth-and-private-operations.md` (passwordless magic-link auth + optional Google OAuth + strict public repo vs private `SilentDiff Control Center` boundary) and `docs/adr/0003-seo-and-i18n-routing.md` (path-based `/en` and `/fr` SSR/SSG, `robots.ts`, `sitemap.ts`, `llms.txt`, `noindex` on `/app`).
+- Added revised authenticated dashboard prototype (`design/v3/dashboard-v2.html`) with dedicated application sidebar shell and clearly fictional `Northstar Cloud` / `Horizon Labs` simulation fixtures.
+
+### Phase 2 & 3 Implementation
+- Scaffolded Next.js 15 + React 19 + strict TypeScript (`strict: true`, `noUncheckedIndexedAccess: true`), `pnpm` lockfile, ESLint rule forbidding raw `process.env` outside `src/config/`, Docker Compose (PostgreSQL 16 + Mailpit), `.env.example`, and GitHub Actions CI with SHA-pinned actions.
+- Implemented centralized validated configuration (`src/config/index.ts`) with strict `literalFlag` parser and build-safe `loadPublicConfig()`.
+- Authored PostgreSQL initial schema (`src/db/migrations/0001_initial_schema.sql`) and transactional migration runner (`src/db/migrate.ts`).
+- Implemented immutable SHA-256 fixture registry (`src/fixtures/registry.ts`) and pure deterministic domain modules (`url.ts`, `diff.ts`, `subscription.ts`, `webhook.ts`, `discovery.ts`) + HMAC session auth (`src/application/auth.ts`).
+- Implemented localized SSR public landing (`/en`, `/fr` without Dashboard link), `robots.ts`, `sitemap.ts`, `public/llms.txt`, auth-guarded `/[locale]/app`, and auth-guarded `/api/app/subscriptions`.
+
+### Real Defects Caught During Verification (Pstack Evidence)
+1. **SSRF IPv4-mapped IPv6 bypass:** Node's `URL` parser normalizes `https://[::ffff:127.0.0.1]/` to hex form `::ffff:7f00:1`. Our behavioral SSRF test caught this immediately; updated `isBlockedIpAddress` to decode hex-mapped IPv4 octets and re-verified all 12 SSRF vectors fail closed.
+2. **Build-time config boundary:** `next build` sets `NODE_ENV=production` while prerendering static SEO routes (`/robots.txt`, `/sitemap.xml`), triggering our production `SESSION_SECRET` guard. Separated `loadPublicConfig()` (build-safe URL metadata) from `loadConfig()` (runtime secrets).
+
+### Exact Verification Outcomes
+- `pnpm lint`: PASS (0 errors)
+- `pnpm typecheck`: PASS (0 errors)
+- `pnpm test`: PASS (3 test files, 17/17 tests passed)
+- `pnpm build`: PASS (9/9 routes)
+- Live HTTP/Auth smoke test (`pnpm start`): `/en` 200 (0 Dashboard links), `/fr` 200, `/robots.txt` 200, `/sitemap.xml` 200, `/llms.txt` 200, `/en/app` unauth 307 -> `/en/login`, `/api/app/subscriptions` unauth 401 `UNAUTHORIZED`.
+- **Actual Context.dev credits consumed in Entry 005:** 0 (cumulative total: 50 credits).

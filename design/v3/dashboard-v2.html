@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SilentDiff App. Workspace Overview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Rethink+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <style>
+    .app-shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
+    .app-sidebar { background: var(--bg-surface); border-right: 1px solid var(--border-hairline); padding: 20px 14px; display: flex; flex-direction: column; gap: 20px; }
+    .app-nav { display: flex; flex-direction: column; gap: 4px; }
+    .app-nav a { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 10px; color: var(--text-secondary); font-size: 0.9375rem; font-weight: 500; }
+    .app-nav a:hover { background: var(--bg-muted); color: var(--text-primary); text-decoration: none; }
+    .app-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+    .app-main { display: flex; flex-direction: column; min-width: 0; }
+    .app-topbar { height: 64px; border-bottom: 1px solid var(--border-hairline); padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--bg-canvas); position: sticky; top: 0; z-index: 20; }
+    .app-content { padding: 28px; max-width: 1040px; width: 100%; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border-default); border-bottom: 1px solid var(--border-default); margin-bottom: 28px; }
+    .kpi-cell { padding: 16px 18px; border-right: 1px solid var(--border-hairline); }
+    .kpi-cell:last-child { border-right: none; }
+    .kpi-label { font-size: 0.8125rem; color: var(--text-secondary); }
+    .kpi-val { font-size: 1.5rem; font-weight: 700; margin-top: 4px; }
+    .group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0 10px; border-bottom: 1px solid var(--border-default); margin-top: 24px; }
+    .sidebar-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border-hairline); font-size: 0.8125rem; color: var(--text-muted); }
+    @media (max-width: 900px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .app-sidebar { display: none; }
+      .app-sidebar.is-open { display: flex; position: fixed; inset: 64px 0 0 0; z-index: 40; background: var(--bg-canvas); }
+      .app-topbar { padding: 0 16px; }
+      .app-content { padding: 20px 16px; }
+      .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside id="app-sidebar" class="app-sidebar" aria-label="Workspace navigation">
+      <a href="./index.html" class="brand" style="padding: 0 8px;">
+        <svg class="brand-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <path d="M18 3.5A14.5 14.5 0 1 1 5.8 10.2" stroke="#1D5BFF" stroke-width="2.8" stroke-linecap="round"/>
+          <path d="M18 8.5A9.5 9.5 0 1 1 10.2 23.4" stroke="#3B82F6" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="3.4" stroke="#1D5BFF" stroke-width="2.6"/>
+          <line x1="20.4" y1="15.6" x2="27.2" y2="8.8" stroke="#1D5BFF" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="28.2" cy="7.8" r="2.6" fill="#1D5BFF"/>
+        </svg>
+        <span>SilentDiff</span>
+      </a>
+
+      <nav class="app-nav">
+        <a href="#overview" aria-current="page" data-en="Overview" data-fr="Vue d'ensemble">Overview</a>
+        <a href="#companies" data-en="Followed companies" data-fr="Entreprises suivies">Followed companies</a>
+        <a href="#documents" data-en="Monitored documents" data-fr="Documents surveillés">Monitored documents</a>
+        <a href="#changes" data-en="Recent changes" data-fr="Changements récents">Recent changes <span class="badge badge-blue">2</span></a>
+        <a href="#alerts" data-en="Alerts" data-fr="Alertes">Alerts <span class="badge badge-warn">1</span></a>
+        <a href="#settings" data-en="Settings" data-fr="Paramètres">Settings</a>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div style="font-weight: 600; color: var(--text-primary); margin-bottom: 4px;">user@example.com</div>
+        <div data-en="Free account: 2/3 custom URLs" data-fr="Compte gratuit : 2/3 URL personnalisées">Free account: 2/3 custom URLs</div>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="app-topbar">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <button type="button" class="mobile-menu-btn" id="app-nav-toggle" aria-expanded="false" aria-controls="app-sidebar" aria-label="Toggle workspace menu">☰</button>
+          <strong data-en="Workspace Overview" data-fr="Vue d'ensemble">Workspace Overview</strong>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button class="icon-btn mono" type="button" data-lang-toggle>FR</button>
+          <button class="icon-btn" type="button" data-theme-toggle>Dark</button>
+          <a href="./index.html#radar-discovery" class="btn-pill btn-accent" style="padding: 7px 14px; font-size: 0.8125rem;" data-en="+ Follow a company" data-fr="+ Suivre une entreprise">+ Follow a company</a>
+        </div>
+      </header>
+
+      <main class="app-content">
+        <div class="kpi-strip">
+          <div class="kpi-cell">
+            <div class="kpi-label" data-en="Active monitors" data-fr="Suivis actifs">Active monitors</div>
+            <div class="kpi-val">4</div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label" data-en="Unread changes" data-fr="Changements non lus">Unread changes</div>
+            <div class="kpi-val" style="color: var(--accent-text);">2</div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label" data-en="Expiring soon" data-fr="Expire bientôt">Expiring soon</div>
+            <div class="kpi-val" style="color: var(--warn-text);">1</div>
+          </div>
+          <div class="kpi-cell">
+            <div class="kpi-label" data-en="Needs attention" data-fr="À vérifier">Needs attention</div>
+            <div class="kpi-val" style="color: var(--err-text);">1</div>
+          </div>
+        </div>
+
+        <h2 style="font-size: 1.125rem; margin: 0 0 8px;" data-en="Attention required" data-fr="Action requise">Attention required</h2>
+        <div class="notice-inline is-err" style="margin-bottom: 24px;">
+          <strong data-en="Northstar Cloud (Simulated fixture), Data Processing Addendum:" data-fr="Northstar Cloud (Simulation), Avenant données :">Northstar Cloud (Simulated fixture), Data Processing Addendum:</strong>
+          <span data-en="This page temporarily blocked our automated check. Your previous version is safely kept. We will retry tomorrow, or you can open the official source directly." data-fr="Cette page a temporairement bloqué notre contrôle automatisé. Votre version précédente est conservée. Nouvelle tentative demain, ou ouvrez la source officielle directement.">This page temporarily blocked our automated check. Your previous version is safely kept. We will retry tomorrow, or you can open the official source directly.</span>
+        </div>
+
+        <h2 id="changes" style="font-size: 1.125rem; margin: 0;" data-en="Recent changes across followed companies (Simulated fixtures)" data-fr="Changements récents sur vos entreprises suivies (Simulations)">Recent changes across followed companies (Simulated fixtures)</h2>
+
+        <div class="group-head">
+          <strong>Northstar Cloud <span class="badge badge-neutral">Simulation</span></strong>
+          <span style="font-size: 0.8125rem; color: var(--text-muted);" data-en="2 monitored documents" data-fr="2 documents surveillés">2 monitored documents</span>
+        </div>
+        <article class="list-item-row">
+          <div class="list-item-top">
+            <div>
+              <strong>Pricing &amp; Quotas</strong>
+              <div style="font-size: 0.8125rem; color: var(--text-muted);" data-en="Observed Dec 5, 2026. Next check tomorrow 06:00. Ends Jan 2, 2027." data-fr="Observé le 5 déc. 2026. Prochain contrôle demain 06h00. Fin le 2 janv. 2027.">Observed Dec 5, 2026. Next check tomorrow 06:00. Ends Jan 2, 2027.</div>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <span class="badge badge-warn" data-en="Pricing update" data-fr="Changement tarifaire">Pricing update</span>
+              <a href="./change.html" class="btn-pill btn-outline-blue" style="padding: 6px 12px; font-size: 0.8125rem;" data-en="Review change →" data-fr="Voir le changement →">Review change →</a>
+            </div>
+          </div>
+          <p style="margin: 0; font-size: 0.9375rem; color: var(--text-secondary);" data-en="Starter seat pricing moved from $9 to $19 per month, and unused credits now expire each billing cycle." data-fr="Le forfait Starter passe de 9 $ à 19 $ par mois, et les crédits inutilisés expirent à chaque cycle.">Starter seat pricing moved from $9 to $19 per month, and unused credits now expire each billing cycle.</p>
+        </article>
+
+        <div class="group-head">
+          <strong>Horizon Labs <span class="badge badge-neutral">Simulation</span></strong>
+          <span class="badge badge-warn" data-en="Expires in 3 days" data-fr="Expire dans 3 jours">Expires in 3 days</span>
+        </div>
+        <article class="list-item-row">
+          <div class="list-item-top">
+            <div>
+              <strong>Privacy Policy (EU)</strong>
+              <div style="font-size: 0.8125rem; color: var(--text-muted);" data-en="Checked today. No changes since activation. Manual renewal available." data-fr="Vérifié aujourd'hui. Aucun changement depuis l'activation. Renouvellement manuel disponible.">Checked today. No changes since activation. Manual renewal available.</div>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="btn-pill btn-accent" style="padding: 6px 12px; font-size: 0.8125rem;" data-en="Renew +30 days" data-fr="Renouveler +30 jours">Renew +30 days</button>
+              <button type="button" class="btn-pill btn-outline" style="padding: 6px 12px; font-size: 0.8125rem;" data-en="Unsubscribe" data-fr="Se désabonner">Unsubscribe</button>
+            </div>
+          </div>
+        </article>
+      </main>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+  <script>
+    document.getElementById("app-nav-toggle").onclick = function () {
+      const sb = document.getElementById("app-sidebar");
+      const open = sb.classList.toggle("is-open");
+      this.setAttribute("aria-expanded", String(open));
+    };
+  </script>
+</body>
+</html>
