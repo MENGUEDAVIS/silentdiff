@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { LiveSubscription, UserAccountRecord } from "@/application/runtime-state";
+import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { PublicCatalogueCompany } from "@/data/catalogue";
@@ -172,6 +173,7 @@ export function WorkspaceClient(props: {
           <span>SilentDiff</span>
         </Link>
 
+        <ResponsiveNavigation locale={props.locale}>
         <nav className="app-nav">
           {navItems.map((item) => (
             <button
@@ -208,12 +210,13 @@ export function WorkspaceClient(props: {
             </button>
           </form>
         </div>
+        </ResponsiveNavigation>
       </aside>
 
       <div>
         <header className="app-topbar">
           <strong>{navItems.find((i) => i.key === tab)?.label}</strong>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div className="workspace-topbar-actions" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <ThemeToggle locale={props.locale} />
             <button
               type="button"
