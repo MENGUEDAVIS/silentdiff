@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { loadConfig } from "@/config";
 
 export async function POST(request: Request) {
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
     const provided = Buffer.from(rawAdminKey, "utf8");
     if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
       return NextResponse.redirect(
-        new URL(`/${locale}/admin/login?error=invalid_key`, request.url),
+        buildPublicRedirectUrl(`/${locale}/admin/login?error=invalid_key`),
         303,
       );
     }
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
   );
 
   const destination = isAdmin ? `/${locale}/admin` : `/${locale}/app`;
-  const response = NextResponse.redirect(new URL(destination, request.url), 303);
+  const response = NextResponse.redirect(buildPublicRedirectUrl(destination), 303);
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",

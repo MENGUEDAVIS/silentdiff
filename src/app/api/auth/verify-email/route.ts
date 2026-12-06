@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { markUserEmailVerified } from "@/application/runtime-state";
 import { consumeToken } from "@/application/tokens";
 
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
 
   if (!parsed.success) {
     return NextResponse.redirect(
-      new URL(`/${safeLocale}/login?error=invalid_token`, request.url),
+      buildPublicRedirectUrl(`/${safeLocale}/login?error=invalid_token`),
       303,
     );
   }
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
 
   if (!consumed) {
     return NextResponse.redirect(
-      new URL(`/${parsed.data.locale}/login?error=invalid_token`, request.url),
+      buildPublicRedirectUrl(`/${parsed.data.locale}/login?error=invalid_token`),
       303,
     );
   }
@@ -44,13 +45,13 @@ export async function GET(request: Request) {
   const verifiedUser = markUserEmailVerified(consumed.userId);
   if (!verifiedUser) {
     return NextResponse.redirect(
-      new URL(`/${parsed.data.locale}/login?error=invalid_token`, request.url),
+      buildPublicRedirectUrl(`/${parsed.data.locale}/login?error=invalid_token`),
       303,
     );
   }
 
   return NextResponse.redirect(
-    new URL(`/${parsed.data.locale}/login?verified=1`, request.url),
+    buildPublicRedirectUrl(`/${parsed.data.locale}/login?verified=1`),
     303,
   );
 }

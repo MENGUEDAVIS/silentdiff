@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createEmailProvider, renderVerificationEmail } from "@/adapters/email";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { authenticateOrRegisterUser } from "@/application/runtime-state";
 import { issueToken } from "@/application/tokens";
 import { loadConfig } from "@/config";
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
 
   if (!parsed.success) {
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=invalid_credentials`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=invalid_credentials`),
       303,
     );
   }
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
   if (!result.ok) {
     const code = result.error.toLowerCase();
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=${encodeURIComponent(code)}`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=${encodeURIComponent(code)}`),
       303,
     );
   }
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
     config.sessionSecret,
   );
 
-  const response = NextResponse.redirect(new URL(`/${locale}/app`, request.url), 303);
+  const response = NextResponse.redirect(buildPublicRedirectUrl(`/${locale}/app`), 303);
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { OAUTH_PKCE_COOKIE } from "@/application/auth";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { loadConfig } from "@/config";
 
 /**
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
 
   if (!config.contextOAuthClientId) {
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=context_oauth_not_configured`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=context_oauth_not_configured`),
       303,
     );
   }

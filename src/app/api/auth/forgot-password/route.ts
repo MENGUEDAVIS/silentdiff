@@ -4,6 +4,7 @@ import {
   createEmailProvider,
   renderPasswordResetEmail,
 } from "@/adapters/email";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { findUserByEmail } from "@/application/runtime-state";
 import { issueToken } from "@/application/tokens";
 import { loadConfig } from "@/config";
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.redirect(
-      new URL("/en/forgot-password?sent=1", request.url),
+      buildPublicRedirectUrl("/en/forgot-password?sent=1"),
       303,
     );
   }
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.redirect(
-    new URL(`/${locale}/forgot-password?sent=1`, request.url),
+    buildPublicRedirectUrl(`/${locale}/forgot-password?sent=1`),
     303,
   );
 }

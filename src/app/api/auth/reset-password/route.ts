@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { resetUserPasswordById } from "@/application/runtime-state";
 import { consumeToken } from "@/application/tokens";
 
@@ -73,9 +74,8 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.redirect(
-      new URL(
+      buildPublicRedirectUrl(
         `/${locale}/reset-password?token=${encodeURIComponent(raw.token)}&error=password_too_short`,
-        request.url,
       ),
       303,
     );
@@ -92,9 +92,8 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.redirect(
-      new URL(
+      buildPublicRedirectUrl(
         `/${locale}/reset-password?token=${encodeURIComponent(raw.token)}&error=password_mismatch`,
-        request.url,
       ),
       303,
     );
@@ -109,7 +108,7 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.redirect(
-      new URL(`/${locale}/reset-password?error=invalid_token`, request.url),
+      buildPublicRedirectUrl(`/${locale}/reset-password?error=invalid_token`),
       303,
     );
   }
@@ -127,7 +126,7 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.redirect(
-      new URL(`/${locale}/reset-password?error=invalid_token`, request.url),
+      buildPublicRedirectUrl(`/${locale}/reset-password?error=invalid_token`),
       303,
     );
   }
@@ -141,7 +140,7 @@ export async function POST(request: Request) {
       );
     }
     return NextResponse.redirect(
-      new URL(`/${locale}/reset-password?error=invalid_token`, request.url),
+      buildPublicRedirectUrl(`/${locale}/reset-password?error=invalid_token`),
       303,
     );
   }
@@ -154,7 +153,7 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.redirect(
-    new URL(`/${locale}/login?reset=1`, request.url),
+    buildPublicRedirectUrl(`/${locale}/login?reset=1`),
     303,
   );
 }

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { OAUTH_PKCE_COOKIE, SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { loadConfig } from "@/config";
 
 const PkceCookieSchema = z.object({
@@ -32,23 +33,23 @@ export async function GET(request: Request) {
   const rawPkce = cookieStore.get(OAUTH_PKCE_COOKIE)?.value;
 
   if (oauthError) {
-    return NextResponse.redirect(new URL("/en/login?error=oauth_denied", request.url), 303);
+    return NextResponse.redirect(buildPublicRedirectUrl("/en/login?error=oauth_denied"), 303);
   }
 
   if (!code || !returnedState || !rawPkce) {
-    return NextResponse.redirect(new URL("/en/login?error=oauth_invalid", request.url), 303);
+    return NextResponse.redirect(buildPublicRedirectUrl("/en/login?error=oauth_invalid"), 303);
   }
 
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(rawPkce);
   } catch {
-    return NextResponse.redirect(new URL("/en/login?error=oauth_invalid", request.url), 303);
+    return NextResponse.redirect(buildPublicRedirectUrl("/en/login?error=oauth_invalid"), 303);
   }
 
   const pkceResult = PkceCookieSchema.safeParse(parsedJson);
   if (!pkceResult.success) {
-    return NextResponse.redirect(new URL("/en/login?error=oauth_invalid", request.url), 303);
+    return NextResponse.redirect(buildPublicRedirectUrl("/en/login?error=oauth_invalid"), 303);
   }
   const pkce = pkceResult.data;
 
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
   const b = Buffer.from(returnedState, "utf8");
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=oauth_state_mismatch`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=oauth_state_mismatch`),
       303,
     );
   }
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
   const config = loadConfig();
   if (!config.contextOAuthClientId) {
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=context_oauth_not_configured`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=context_oauth_not_configured`),
       303,
     );
   }
@@ -86,14 +87,14 @@ export async function GET(request: Request) {
     });
   } catch {
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=oauth_token_exchange_failed`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=oauth_token_exchange_failed`),
       303,
     );
   }
 
   if (!tokenRes.ok) {
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=oauth_token_exchange_failed`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=oauth_token_exchange_failed`),
       303,
     );
   }
@@ -101,7 +102,7 @@ export async function GET(request: Request) {
   const parsed = TokenResponseSchema.safeParse(await tokenRes.json());
   if (!parsed.success) {
     return NextResponse.redirect(
-      new URL(`/${locale}/login?error=oauth_invalid_profile`, request.url),
+      buildPublicRedirectUrl(`/${locale}/login?error=oauth_invalid_profile`),
       303,
     );
   }
@@ -117,7 +118,7 @@ export async function GET(request: Request) {
     config.sessionSecret,
   );
 
-  const response = NextResponse.redirect(new URL(`/${locale}/app`, request.url), 303);
+  const response = NextResponse.redirect(buildPublicRedirectUrl(`/${locale}/app`), 303);
   response.cookies.set(OAUTH_PKCE_COOKIE, "", { path: "/api/auth/context/callback", maxAge: 0 });
   response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import { buildPublicRedirectUrl } from "@/application/http";
 import { authenticateAdmin } from "@/application/runtime-state";
 import { loadConfig } from "@/config";
 
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
 
   if (!parsed.success) {
     return NextResponse.redirect(
-      new URL(`/${locale}/admin/login?error=invalid_credentials`, request.url),
+      buildPublicRedirectUrl(`/${locale}/admin/login?error=invalid_credentials`),
       303,
     );
   }
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
   const admin = authenticateAdmin(parsed.data.email, parsed.data.password);
   if (!admin) {
     return NextResponse.redirect(
-      new URL(`/${locale}/admin/login?error=invalid_credentials`, request.url),
+      buildPublicRedirectUrl(`/${locale}/admin/login?error=invalid_credentials`),
       303,
     );
   }
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     config.sessionSecret,
   );
 
-  const response = NextResponse.redirect(new URL(`/${locale}/admin`, request.url), 303);
+  const response = NextResponse.redirect(buildPublicRedirectUrl(`/${locale}/admin`), 303);
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
