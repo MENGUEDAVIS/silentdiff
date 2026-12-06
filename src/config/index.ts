@@ -1,0 +1,156 @@
+import { z } from "zod";
+
+export class ConfigError extends Error {
+  public readonly code = "INVALID_CONFIGURATION";
+  constructor(message: string) {
+    super(message);
+    this.name = "ConfigError";
+  }
+}
+
+/**
+ * Strict literal boolean flag parser.
+ * Accepts ONLY exact "true" or "false" (or undefined -> defaultValue).
+ * Rejects ambiguous values such as "1", "yes", "TRUE", or whitespace-padded strings.
+ */
+export function literalFlag(
+  name: string,
+  raw: string | undefined,
+  defaultValue = false,
+): boolean {
+  if (raw === undefined || raw === "") {
+    return defaultValue;
+  }
+  if (raw === "true") {
+    return true;
+  }
+  if (raw === "false") {
+    return false;
+  }
+  throw new ConfigError(
+    `Invalid boolean flag ${name}: expected exact "true" or "false", received ${JSON.stringify(raw)}`,
+  );
+}
+
+const RawEnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  APP_BASE_URL: z.string().url().default("http://localhost:3000"),
+  DATABASE_URL: z
+    .string()
+    .min(1)
+    .default("postgres://silentdiff:silentdiff@localhost:5432/silentdiff"),
+  SESSION_SECRET: z
+    .string()
+    .min(16)
+    .default("dev-only-session-secret-change-in-production"),
+  CONTEXT_DEV_API_KEY: z.string().optional(),
+  CONTEXT_DEV_MONTHLY_CREDIT_CAP: z.coerce.number().int().min(0).default(10000),
+  CONTEXT_DEV_MAX_ACTIVE_MONITORS: z.coerce.number().int().min(1).default(85),
+  AI_PROVIDER: z
+    .enum(["disabled", "anthropic", "openai", "gemini"])
+    .default("disabled"),
+  EMAIL_PROVIDER: z.enum(["local", "resend", "smtp"]).default("local"),
+  EMAIL_FROM: z.string().email().default("alerts@silentdiff.example"),
+});
+
+export interface AppConfig {
+  readonly nodeEnv: "development" | "test" | "production";
+  readonly appBaseUrl: string;
+  readonly databaseUrl: string;
+  readonly sessionSecret: string;
+  readonly demoMode: boolean;
+  readonly contextDevApiKey: string | undefined;
+  readonly contextDevMonthlyCreditCap: number;
+  readonly contextDevMaxActiveMonitors: number;
+  readonly aiProvider: "disabled" | "anthropic" | "openai" | "gemini";
+  readonly emailProvider: "local" | "resend" | "smtp";
+  readonly emailFrom: string;
+  readonly flags: {
+    readonly enableAiExplainer: boolean;
+    readonly enableGoogleOAuth: boolean;
+    readonly enableGlobalKillSwitch: boolean;
+  };
+}
+
+export interface PublicConfig {
+  readonly appBaseUrl: string;
+}
+
+/**
+ * Safe build-time / static metadata configuration (no runtime secrets required).
+ */
+export function loadPublicConfig(
+  env: Record<string, string | undefined> = process.env,
+): PublicConfig {
+  const rawUrl = env.APP_BASE_URL || "http://localhost:3000";
+  const parsed = z.string().url().safeParse(rawUrl);
+  if (!parsed.success) {
+    throw new ConfigError(`Invalid APP_BASE_URL: ${JSON.stringify(rawUrl)}`);
+  }
+  return Object.freeze({
+    appBaseUrl: parsed.data.replace(/\/+$/, ""),
+  });
+}
+
+export function loadConfig(
+  env: Record<string, string | undefined> = process.env,
+): AppConfig {
+  const parsed = RawEnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((i) => `${i.path.join(".")}: ${i.message}`)
+      .join("; ");
+    throw new ConfigError(`Configuration validation failed: ${details}`);
+  }
+
+  const demoMode = literalFlag("SILENTDIFF_DEMO_MODE", env.SILENTDIFF_DEMO_MODE, true);
+  const enableAiExplainer = literalFlag(
+    "ENABLE_AI_EXPLAINER",
+    env.ENABLE_AI_EXPLAINER,
+    false,
+  );
+  const enableGoogleOAuth = literalFlag(
+    "ENABLE_GOOGLE_OAUTH",
+    env.ENABLE_GOOGLE_OAUTH,
+    false,
+  );
+  const enableGlobalKillSwitch = literalFlag(
+    "ENABLE_GLOBAL_KILL_SWITCH",
+    env.ENABLE_GLOBAL_KILL_SWITCH,
+    false,
+  );
+
+  if (!demoMode && !parsed.data.CONTEXT_DEV_API_KEY) {
+    throw new ConfigError(
+      "CONTEXT_DEV_API_KEY is required when SILENTDIFF_DEMO_MODE is false.",
+    );
+  }
+
+  if (
+    parsed.data.NODE_ENV === "production" &&
+    parsed.data.SESSION_SECRET.startsWith("dev-only-")
+  ) {
+    throw new ConfigError(
+      "SESSION_SECRET must be set to a strong random value in production.",
+    );
+  }
+
+  return Object.freeze({
+    nodeEnv: parsed.data.NODE_ENV,
+    appBaseUrl: parsed.data.APP_BASE_URL.replace(/\/+$/, ""),
+    databaseUrl: parsed.data.DATABASE_URL,
+    sessionSecret: parsed.data.SESSION_SECRET,
+    demoMode,
+    contextDevApiKey: parsed.data.CONTEXT_DEV_API_KEY || undefined,
+    contextDevMonthlyCreditCap: parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,
+    contextDevMaxActiveMonitors: parsed.data.CONTEXT_DEV_MAX_ACTIVE_MONITORS,
+    aiProvider: parsed.data.AI_PROVIDER,
+    emailProvider: parsed.data.EMAIL_PROVIDER,
+    emailFrom: parsed.data.EMAIL_FROM,
+    flags: Object.freeze({
+      enableAiExplainer,
+      enableGoogleOAuth,
+      enableGlobalKillSwitch,
+    }),
+  });
+}
