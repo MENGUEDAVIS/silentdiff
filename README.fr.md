@@ -80,6 +80,17 @@ L'interface Mailpit est accessible sur `http://localhost:8025` pour inspecter le
 
 ---
 
+## Conçu pour le web moderne (Context.dev & Qualité de capture)
+
+Les sites web ne sont plus de simples documents statiques. Les tarifs, les politiques et les documentations techniques peuvent dépendre de JavaScript, d'API dynamiques et de composants interactifs.
+
+SilentDiff utilise [Context.dev](https://www.context.dev/) comme infrastructure d'intelligence web (découverte de sources officielles, extraction de contenus dynamiques, surveillance programmée mutualisée et authentification OAuth 2.0 PKCE). SilentDiff conserve les versions observées, évalue la qualité de capture (`src/domain/capture-quality.ts`), calcule les diffs déterministes, explique les changements et informe les utilisateurs.
+
+- **Article technique** : [Monitoring Dynamically Rendered Websites](docs/articles/monitoring-dynamic-websites.md) (expérience contrôlée en 6 étapes comparant archives Wayback, HTML brut, rendu navigateur et Context.dev Scrape).
+- **Transparence** : Context.dev nous fournit des crédits API dans le cadre de son programme ambassadeur.
+
+---
+
 ## Bring Your Own Keys (BYOK)
 
 Déployez SilentDiff sur votre propre infrastructure à vos frais avec les fournisseurs de votre choix :

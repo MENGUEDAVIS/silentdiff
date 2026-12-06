@@ -178,6 +178,137 @@ export default async function LocalizedHomePage({ params }: PageProps) {
                 </div>
               ))}
             </div>
+
+            {/* Dedicated Context.dev web intelligence infrastructure subsection */}
+            <div className="context-infra-box" id="built-for-the-modern-web">
+              <div>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+                  <img
+                    src="/logos/context-dev.svg"
+                    alt="Context.dev"
+                    width={28}
+                    height={19}
+                    className="logo-invert-dark"
+                    style={{ objectFit: "contain", display: "block" }}
+                  />
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--accent-text)" }}>
+                    {locale === "fr" ? "Infrastructure d'intelligence web" : "Web intelligence infrastructure"}
+                  </span>
+                </div>
+
+                <h3 style={{ margin: "0 0 12px", fontSize: "1.5rem", letterSpacing: "-0.02em" }}>
+                  {locale === "fr" ? "Conçu pour le web moderne" : "Built for the modern web"}
+                </h3>
+
+                {locale === "fr" ? (
+                  <>
+                    <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      Les sites web ne sont plus de simples documents statiques. Les tarifs, les politiques et les documentations techniques peuvent dépendre de JavaScript, d&apos;API dynamiques et de composants interactifs.
+                    </p>
+                    <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      Les captures traditionnelles ne conservent pas toujours l&apos;intégralité des informations visibles par les utilisateurs.
+                    </p>
+                    <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      SilentDiff utilise Context.dev comme infrastructure d&apos;intelligence web pour découvrir les sources officielles, récupérer leurs contenus et surveiller régulièrement les documents publics.
+                    </p>
+                    <p style={{ margin: "0 0 16px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      En associant extraction web, surveillance programmée, comparaison déterministe et explications fondées sur des preuves, SilentDiff vous aide à comprendre ce qui a réellement changé.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      Websites are no longer static documents. Pricing tables, policies, and technical documentation can depend on JavaScript, dynamic APIs, and interactive components.
+                    </p>
+                    <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      Traditional snapshots may not always capture the complete information users see.
+                    </p>
+                    <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      SilentDiff uses Context.dev as its web intelligence infrastructure to discover official sources, retrieve web content, and continuously monitor public documents.
+                    </p>
+                    <p style={{ margin: "0 0 16px", color: "var(--text-secondary)", fontSize: "0.9375rem" }}>
+                      By combining reliable web extraction, scheduled monitoring, deterministic comparisons, and evidence-grounded explanations, SilentDiff helps you understand what changed without relying on assumptions.
+                    </p>
+                  </>
+                )}
+
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
+                  <a
+                    href="https://www.context.dev/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-pill btn-ink"
+                  >
+                    {locale === "fr" ? "Découvrir Context.dev ↗" : "Explore Context.dev ↗"}
+                  </a>
+                  <a
+                    href="https://docs.context.dev/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-pill btn-outline"
+                  >
+                    {locale === "fr" ? "Documentation Context.dev ↗" : "Context.dev Docs ↗"}
+                  </a>
+                </div>
+
+                <p style={{ margin: 0, fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+                  {locale === "fr"
+                    ? "Context.dev nous fournit des crédits API dans le cadre de son programme ambassadeur."
+                    : "Context.dev provides our API credits through its ambassador program."}
+                </p>
+              </div>
+
+              <div
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-hairline)",
+                  borderRadius: 14,
+                  padding: 22,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: "1rem", marginBottom: 4 }}>
+                  {locale === "fr" ? "Pourquoi Context.dev ?" : "Why Context.dev?"}
+                </div>
+                <ul className="context-infra-list">
+                  {(locale === "fr"
+                    ? [
+                        "Découverte des documents officiels des entreprises.",
+                        "Extraction de contenus web dynamiques.",
+                        "Surveillance programmée de plusieurs sources.",
+                        "Mutualisation des vérifications pour limiter les coûts.",
+                        "Intégration dans des architectures événementielles.",
+                      ]
+                    : [
+                        "Discover relevant official documents from company websites.",
+                        "Retrieve dynamically rendered web content.",
+                        "Monitor multiple sources on a defined schedule.",
+                        "Reduce unnecessary requests through shared monitoring.",
+                        "Integrate web intelligence into event-driven applications.",
+                      ]
+                  ).map((point) => (
+                    <li key={point}>
+                      <span className="context-infra-check" aria-hidden="true">✓</span>
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <p
+                  style={{
+                    margin: "16px 0 0",
+                    paddingTop: 14,
+                    borderTop: "1px solid var(--border-hairline)",
+                    fontSize: "0.8125rem",
+                    color: "var(--text-secondary)",
+                    lineHeight: 1.55,
+                  }}
+                >
+                  {locale === "fr"
+                    ? "SilentDiff conserve les versions observées, vérifie les modifications, explique leurs conséquences potentielles et informe les utilisateurs."
+                    : "SilentDiff remains responsible for preserving observed document versions, validating changes, explaining their potential impact, and notifying users."}
+                </p>
+              </div>
+            </div>
           </div>
         </section>
 
