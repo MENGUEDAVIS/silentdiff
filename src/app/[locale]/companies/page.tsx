@@ -88,7 +88,7 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
         </div>
       </header>
 
-      <main className="container" style={{ padding: "48px 24px 72px" }}>
+      <main className="container public-inner-page">
         <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
           {isFr ? "Catalogue public" : "Public catalogue"}
         </div>
@@ -107,6 +107,7 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
           {PUBLIC_CATALOGUE_COMPANIES.map((company) => (
             <div
               key={company.slug}
+              className="catalogue-row"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -117,7 +118,7 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
                 flexWrap: "wrap",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 200 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
                 <img
                   src={company.logoUrl}
                   alt={company.name}
@@ -134,7 +135,7 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
                 </div>
               </div>
 
-              <div style={{ flex: 1, minWidth: 240, fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+              <div style={{ flex: "1 1 240px", minWidth: 0, fontSize: "0.875rem", color: "var(--text-secondary)" }}>
                 {company.documents.map((d) => d.title).join(", ")}
               </div>
 
