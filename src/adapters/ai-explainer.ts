@@ -121,7 +121,9 @@ export interface ByokExplainerOptions {
   readonly apiKey?: string;
   readonly model?: string;
   readonly awsRegion?: string;
+  readonly awsBearerTokenBedrock?: string;
   readonly timeoutMs?: number;
+  readonly fetchImpl?: typeof fetch;
   readonly callModel?: (prompt: string) => Promise<string>;
 }
 
@@ -286,10 +288,34 @@ export class ByokChangeExplainer implements ChangeExplainer {
         return data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
       }
 
-      // AWS Bedrock Converse runtime is wired via IAM SigV4 in AWS production deployments
-      throw new Error(
-        `Bedrock provider (${this.model} in ${this.options.awsRegion ?? "us-east-1"}) requires AWS IAM runtime credentials.`,
-      );
+      // AWS Bedrock Converse API using Bedrock API Key (AWS_BEARER_TOKEN_BEDROCK)
+      const bearer = this.options.awsBearerTokenBedrock ?? this.options.apiKey;
+      if (!bearer) {
+        throw new Error(
+          "Missing AWS_BEARER_TOKEN_BEDROCK for AWS Bedrock Converse API.",
+        );
+      }
+      const region = this.options.awsRegion ?? "us-east-1";
+      const bedrockUrl = `https://bedrock-runtime.${region}.amazonaws.com/model/${encodeURIComponent(this.model)}/converse`;
+      const fetchFn = this.options.fetchImpl ?? fetch;
+      const res = await fetchFn(bedrockUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearer}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          system: [{ text: SYSTEM_EXPLAINER_PROMPT }],
+          messages: [{ role: "user", content: [{ text: userPrompt }] }],
+          inferenceConfig: { maxTokens: 800, temperature: 0 },
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`AWS Bedrock HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        output?: { message?: { content?: Array<{ text?: string }> } };
+      };
+      return data.output?.message?.content?.[0]?.text ?? "";
     } finally {
       clearTimeout(timer);
     }

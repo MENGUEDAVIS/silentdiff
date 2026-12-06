@@ -169,7 +169,7 @@ pnpm build                      # Production Next.js build
 
 ## Design & Attribution
 
-SilentDiff's Radar Stage visual direction was researched using **Inspo by Context.dev** and Context.dev's public design language, then implemented from scratch around SilentDiff's Blue Radar brand mark. Company logos in the public catalogue are retrieved via the Context.dev Brand API. See [docs/build-journal.md](./docs/build-journal.md) for the complete engineering journal.
+SilentDiff's Radar Stage visual direction was researched using **Inspo by Context.dev** and Context.dev's public design language, then implemented from scratch around SilentDiff's Blue Radar brand mark. Company logos in the public catalogue are retrieved via the Context.dev Brand API.
 
 ---
 

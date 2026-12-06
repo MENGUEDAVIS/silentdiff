@@ -129,5 +129,4 @@ pnpm build                      # Build production Next.js
 - Code de conduite : [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
 - Politique de divulgation de sécurité : [SECURITY.md](./SECURITY.md)
 - Journal des versions : [CHANGELOG.md](./CHANGELOG.md)
-- Journal technique de conception : [docs/build-journal.md](./docs/build-journal.md)
 - Distribué sous licence [Apache 2.0](./LICENSE).

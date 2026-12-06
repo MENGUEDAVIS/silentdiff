@@ -55,6 +55,7 @@ const RawEnvSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   XAI_API_KEY: z.string().optional(),
   AWS_REGION: z.string().optional(),
+  AWS_BEARER_TOKEN_BEDROCK: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   SMTP_URL: z.string().optional(),
   EMAIL_PROVIDER: z.enum(["local", "resend", "smtp"]).default("local"),
@@ -83,6 +84,7 @@ export interface AppConfig {
   readonly geminiApiKey: string | undefined;
   readonly xaiApiKey: string | undefined;
   readonly awsRegion: string | undefined;
+  readonly awsBearerTokenBedrock: string | undefined;
   readonly resendApiKey: string | undefined;
   readonly smtpUrl: string | undefined;
   readonly emailProvider: "local" | "resend" | "smtp";
@@ -173,6 +175,7 @@ export function loadConfig(
     geminiApiKey: parsed.data.GEMINI_API_KEY || undefined,
     xaiApiKey: parsed.data.XAI_API_KEY || undefined,
     awsRegion: parsed.data.AWS_REGION || undefined,
+    awsBearerTokenBedrock: parsed.data.AWS_BEARER_TOKEN_BEDROCK || undefined,
     resendApiKey: parsed.data.RESEND_API_KEY || undefined,
     smtpUrl: parsed.data.SMTP_URL || undefined,
     emailProvider: parsed.data.EMAIL_PROVIDER,
