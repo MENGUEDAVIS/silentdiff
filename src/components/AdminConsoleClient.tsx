@@ -7,6 +7,7 @@ import type {
   RuntimeAdminSettings,
   SharedMonitoredSource,
 } from "@/application/runtime-state";
+import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Locale } from "@/i18n/messages";
@@ -320,6 +321,7 @@ export function AdminConsoleClient(props: {
           <span>Control Center</span>
         </div>
 
+        <ResponsiveNavigation locale={props.locale}>
         <nav className="app-nav">
           {tabs.map((t) => (
             <button
@@ -357,12 +359,13 @@ export function AdminConsoleClient(props: {
             </button>
           </form>
         </div>
+        </ResponsiveNavigation>
       </aside>
 
       <div>
         <header className="app-topbar">
           <strong>{tabs.find((t) => t.key === tab)?.label}</strong>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <div className="workspace-topbar-actions" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <ThemeToggle locale={props.locale} />
             <span className={`badge ${settings.killSwitchActive ? "badge-err" : "badge-ok"}`}>
               {settings.killSwitchActive ? "KILL SWITCH ON" : "OPERATIONAL"}
@@ -432,7 +435,7 @@ export function AdminConsoleClient(props: {
                   : `When 100 users follow the same URL, SilentDiff monitors 1 single canonical source and fans out the diff to all 100 subscribers. Currently: ${analytics.totalActiveSubscriptions} active subscription(s) across ${analytics.uniqueSharedSources} shared source(s).`}
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
                 <TrendChartCard
                   title={isFr ? "Inscriptions utilisateurs (7j)" : "User Signups (7d)"}
                   subtitle={isFr ? "Table users isolée" : "Isolated users table"}
@@ -491,7 +494,7 @@ export function AdminConsoleClient(props: {
                 <div style={{ fontWeight: 600, fontSize: "0.9375rem", marginBottom: 10 }}>
                   {isFr ? "Ajouter une source globale (vérifiée SSRF)" : "Add a global source (SSRF verified)"}
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))", gap: 10 }}>
                   <input placeholder={isFr ? "Entreprise (ex. Linear)" : "Company (e.g. Linear)"} value={newName} onChange={(e) => setNewName(e.target.value)} className="domain-input" />
                   <input placeholder={isFr ? "Domaine (ex. linear.app)" : "Domain (e.g. linear.app)"} value={newDomain} onChange={(e) => setNewDomain(e.target.value)} className="domain-input" />
                   <input placeholder={isFr ? "Document (ex. Tarifs)" : "Document (e.g. Pricing)"} value={newDocTitle} onChange={(e) => setNewDocTitle(e.target.value)} className="domain-input" />
