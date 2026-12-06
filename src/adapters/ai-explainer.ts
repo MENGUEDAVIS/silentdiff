@@ -177,7 +177,12 @@ export class ByokChangeExplainer implements ChangeExplainer {
         ? await this.options.callModel(userPrompt)
         : await this.invokeRemoteProvider(userPrompt);
 
-      const parsedJson: unknown = JSON.parse(rawOutput);
+      const cleanedOutput = rawOutput
+        .trim()
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+      const parsedJson: unknown = JSON.parse(cleanedOutput);
       const validated = ChangeExplanationSchema.safeParse(parsedJson);
       if (!validated.success) {
         return buildDeterministicFallback(input, this.providerName, this.model);

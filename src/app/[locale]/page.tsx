@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorialShowcase } from "@/components/EditorialShowcase";
+import { HeroTicker } from "@/components/HeroTicker";
 import { RadarDiscovery } from "@/components/RadarDiscovery";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -111,13 +112,34 @@ export default async function LocalizedHomePage({ params }: PageProps) {
 
       <main>
         <section className="hero" id="explore">
+          <div className="radar-backdrop" aria-hidden="true">
+            <div className="radar-ring r1" />
+            <div className="radar-ring r2" />
+            <div className="radar-ring r3" />
+            <div className="radar-beam" />
+          </div>
           <div className="container">
-            <span className="eyebrow">{msg.hero.eyebrow}</span>
+            <span className="eyebrow">
+              <span className="signal-dot" aria-hidden="true" />
+              {msg.hero.eyebrow}
+            </span>
             <h1>
               {msg.hero.titleStart}
               <span className="accent">{msg.hero.titleAccent}</span>
             </h1>
-            <p>{msg.hero.subtitle}</p>
+            <p>
+              {locale === "fr" ? (
+                <>
+                  Suivez les entreprises dont vous dépendez. Recevez une alerte lorsque leurs{" "}
+                  <HeroTicker locale="fr" /> évoluent.
+                </>
+              ) : (
+                <>
+                  Follow the companies you rely on. Get notified when their{" "}
+                  <HeroTicker locale="en" /> change.
+                </>
+              )}
+            </p>
             <RadarDiscovery locale={locale} />
           </div>
         </section>

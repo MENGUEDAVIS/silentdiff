@@ -101,7 +101,7 @@ input {
 }
 
 @keyframes fadeSlideIn {
-  from { opacity: 0; transform: translateY(6px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -110,8 +110,28 @@ input {
   to { transform: rotate(360deg); }
 }
 
+@keyframes radarPulseRing {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.45; }
+  50% { transform: translate(-50%, -50%) scale(1.045); opacity: 0.8; }
+}
+
+@keyframes signalPing {
+  0% { transform: scale(1); opacity: 0.85; }
+  75%, 100% { transform: scale(2.4); opacity: 0; }
+}
+
+@keyframes tickerIn {
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes highlightSweep {
+  from { background-size: 0% 100%; }
+  to { background-size: 100% 100%; }
+}
+
 .step-anim {
-  animation: fadeSlideIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: fadeSlideIn 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .container {
@@ -240,15 +260,65 @@ input {
 .badge-warn { background: var(--warn-bg); color: var(--warn-text); }
 .badge-err { background: var(--err-bg); color: var(--err-text); }
 
-/* Hero & Radar Stage */
+/* Hero & Original Animated SilentDiff Radar Backdrop (No Cliché Dot Box) */
 .hero {
-  padding: 68px 0 64px;
+  position: relative;
+  padding: 72px 0 68px;
   text-align: center;
+  overflow: hidden;
+}
+
+.radar-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.radar-ring {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  transform: translate(-50%, -50%);
+  animation: radarPulseRing 7s ease-in-out infinite;
+}
+
+.radar-ring.r1 { width: 460px; height: 460px; animation-delay: 0s; }
+.radar-ring.r2 { width: 760px; height: 760px; animation-delay: 1.5s; }
+.radar-ring.r3 { width: 1060px; height: 1060px; animation-delay: 3s; }
+
+.radar-beam {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 960px;
+  height: 960px;
+  margin-left: -480px;
+  margin-top: -480px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--accent) 12%, transparent) 0deg,
+    color-mix(in srgb, var(--accent) 3%, transparent) 42deg,
+    transparent 65deg,
+    transparent 360deg
+  );
+  animation: radarSweep 14s linear infinite;
+}
+
+.hero > .container {
+  position: relative;
+  z-index: 1;
 }
 
 .eyebrow {
-  display: inline-block;
-  padding: 4px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
   border-radius: 9999px;
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
@@ -256,6 +326,41 @@ input {
   font-size: 0.8125rem;
   font-weight: 600;
   margin-bottom: 18px;
+}
+
+.signal-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+}
+
+.signal-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: signalPing 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.hero-ticker-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  vertical-align: baseline;
+}
+
+.hero-ticker-word {
+  display: inline-block;
+  color: var(--accent-text);
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border-bottom: 2px solid var(--accent-border);
+  animation: tickerIn 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .hero h1 {
@@ -271,26 +376,34 @@ input {
 }
 
 .hero > .container > p {
-  margin: 0 auto 32px;
-  max-width: 600px;
+  margin: 0 auto 34px;
+  max-width: 640px;
   font-size: 1.125rem;
   color: var(--text-secondary);
 }
 
 .radar-stage {
-  max-width: 800px;
+  max-width: 780px;
   margin: 0 auto;
-  padding: 18px;
-  border-radius: 26px;
-  background-color: var(--stage-bg);
-  background-image: radial-gradient(circle, var(--stage-dot) 1.5px, transparent 2px);
-  background-size: 16px 16px;
-  box-shadow: 0 22px 54px rgba(29, 91, 255, 0.16);
+  padding: 1px;
+  border-radius: 20px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 45%, var(--border-default)),
+    var(--border-default) 50%,
+    color-mix(in srgb, var(--accent) 30%, var(--border-default))
+  );
+  box-shadow: 0 20px 50px rgba(11, 17, 26, 0.08), 0 4px 14px rgba(29, 91, 255, 0.08);
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+
+.radar-stage:hover {
+  box-shadow: 0 24px 56px rgba(11, 17, 26, 0.1), 0 6px 20px rgba(29, 91, 255, 0.14);
 }
 
 .radar-card {
   background: var(--bg-elevated);
-  border-radius: 18px;
+  border-radius: 19px;
   padding: 28px;
   text-align: left;
 }
@@ -472,19 +585,35 @@ input {
 }
 
 .inline-del {
-  background: var(--hl-del-bg);
+  background-image: linear-gradient(90deg, var(--hl-del-bg), var(--hl-del-bg));
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
   color: var(--hl-del-text);
   text-decoration: line-through;
   padding: 1px 5px;
   border-radius: 4px;
+  animation: highlightSweep 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .inline-add {
-  background: var(--hl-add-bg);
+  background-image: linear-gradient(90deg, var(--hl-add-bg), var(--hl-add-bg));
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
   color: var(--hl-add-text);
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
+  animation: highlightSweep 520ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.brand-pick {
+  transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+
+.brand-pick:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .doc-margin-note {

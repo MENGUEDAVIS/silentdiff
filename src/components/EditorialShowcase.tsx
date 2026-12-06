@@ -1,11 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Locale } from "@/i18n/messages";
 
 export function EditorialShowcase({ locale }: { locale: Locale }) {
   const isFr = locale === "fr";
   const [mode, setMode] = useState<"diff" | "before" | "after">("diff");
+  const [autoPlay, setAutoPlay] = useState(true);
+
+  useEffect(() => {
+    if (!autoPlay) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (mq.matches) return;
+    const order: readonly ("before" | "diff" | "after")[] = ["before", "diff", "after"];
+    const timer = window.setInterval(() => {
+      setMode((cur) => {
+        const nextIdx = (order.indexOf(cur) + 1) % order.length;
+        return order[nextIdx] ?? "diff";
+      });
+    }, 3400);
+    return () => window.clearInterval(timer);
+  }, [autoPlay]);
+
+  function pick(next: "diff" | "before" | "after") {
+    setAutoPlay(false);
+    setMode(next);
+  }
 
   return (
     <div className="editorial-showcase">
@@ -20,21 +40,21 @@ export function EditorialShowcase({ locale }: { locale: Locale }) {
             <button
               type="button"
               aria-pressed={mode === "diff"}
-              onClick={() => setMode("diff")}
+              onClick={() => pick("diff")}
             >
               {isFr ? "Comparer" : "Compare"}
             </button>
             <button
               type="button"
               aria-pressed={mode === "before"}
-              onClick={() => setMode("before")}
+              onClick={() => pick("before")}
             >
               {isFr ? "Avant" : "Before"}
             </button>
             <button
               type="button"
               aria-pressed={mode === "after"}
-              onClick={() => setMode("after")}
+              onClick={() => pick("after")}
             >
               {isFr ? "Après" : "After"}
             </button>
