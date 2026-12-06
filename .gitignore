@@ -1,0 +1,11 @@
+node_modules/
+.next/
+dist/
+coverage/
+.env
+.env.local
+.env.*.local
+.DS_Store
+data/snapshots/
+*.log
+SilentDiff_Antigravity_Build_Brief.md

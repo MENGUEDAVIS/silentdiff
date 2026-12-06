@@ -1,0 +1,46 @@
+# SilentDiff — Technical Build Journal
+
+Living engineering journal documenting design research, Context.dev capability verification, architecture decisions, Pstack reviews, experiments, actual credit consumption, and lessons learned.
+
+---
+
+## Entry 001 — Phase 0: Workspace Audit, Context.dev Verification & Pstack Adaptation (2026-12-06)
+
+### Environment & Git Verification
+- **Workspace:** `/Users/jerry/projet dev/silentdiff` (clean directory containing `SilentDiff_Antigravity_Build_Brief.md`).
+- **Toolchain:** Node.js `v24.20.0`, pnpm `11.25.0`, npm `12.0.2`, Docker `29.8.1` + Docker Compose `v5.7.0`, `agent-browser` available locally.
+- **Git identity:** Verified global identity `MENGUEDAVIS <davis@neftransit.net>` and active `gh` CLI account `MENGUEDAVIS`. Persisted mandatory Git identity rules in `AGENTS.md`.
+
+### MCP Capability Inventory
+- **Inspo MCP (`https://inspo.context.dev/mcp`):** Operational. Exposes `search_designs` (returns curated real-world web design references with palette, typography, layout, distinctive traits, weaknesses, and screenshot URLs).
+- **Context.dev MCP:** Operational. Exposes 50+ tools covering Monitors (`create-monitor`, `update-monitor`, `delete-monitor`, `get-monitor`, `list-monitors`, `get-monitor-limits`, `run-monitor-now`, `list-monitor-changes`, `get-change`), Webhooks (`list-webhook-deliveries`, `get-webhook-delivery`, `retry-webhook-delivery`, `rotate-monitor-webhook-secret`), Web Data (`web-scrape`, `web-map`, `web-crawl`, `web-search`, `parse-document`), Brand (`web-styleguide`, `get-brand`), and Account (`get-usage`, `get-usage-history`).
+
+### Context.dev Official Docs & Account Limit Findings
+- **Actual credit spend in Phase 0:** **0 billable credits** (all checks used official `.md` docs and zero-credit metadata calls `get-usage` / `get-monitor-limits`).
+- **Key discovery #1 — Active monitor cap:** The Starter monitor plan caps active monitors at **100**. Launching with a 50-document curated catalogue would consume half of all monitor slots; proposed launching the hosted beta with 25 curated documents + up to 60 custom user monitors until upgraded.
+- **Key discovery #2 — Webhook contract verified:** `X-Context-Signature` uses `t=<unix_seconds>,v1=<hex>` (HMAC-SHA256 over `${t}.${rawBody}` keyed with the full `whsec_` monitor secret), 300s replay tolerance, and `X-Context-Id` deduplication. Failed/skipped runs do not emit webhooks, so periodic reconciliation polling is mandatory.
+- **Key discovery #3 — Terms of Service:** Promotional/grant credits are provided as-is (Section 4.4); Auto-Topup is enabled by default on paid plans (Section 9). Written confirmation from Context.dev is required before using Ambassador credits for a public hosted service.
+
+### Pstack Adaptation
+- Studied upstream `cursor/plugins/pstack` (v0.15.51, MIT License, Copyright 2026 Lauren Tan).
+- Native `.cursor-plugin` packaging targets Cursor's `/add-plugin` and custom modes, which are not natively loaded by Antigravity.
+- Adapted core engineering workflows into Antigravity's native `.agents/skills/` (`pstack-architect`, `pstack-blast-radius`, `pstack-interrogate`, `pstack-unslop`) with MIT attribution and encoded the mandatory 6-step review gates and GIAN anti-regression rules into `AGENTS.md`.
+
+### Next Step
+Complete Phase 1: Inspo design analysis (`docs/DESIGN.md`, `docs/design/references.md`), build original HTML/CSS prototypes (`design/prototypes/`), capture real desktop and mobile screenshots in light and dark mode via `agent-browser`, and present Phase 0 + Phase 1 for owner review.
+
+---
+
+## Entry 002 — Phase 1: Inspo Design Research & Original HTML/CSS Prototypes (2026-12-06)
+
+### Inspo MCP Research
+- Executed 3 targeted `search_designs` queries via Inspo MCP (12 sites returned; 6 selected as structural references, 4 rejected explicitly with rationale).
+- Selected visual principles documented in `docs/design/references.md` and `docs/DESIGN.md`:
+  - White/off-white canvas (`#FFFFFF` / `#F8FAFC`) + royal blue (`#2563EB`) light mode; deep slate-navy (`#0B1120` / `#111827`) + sky-blue (`#60A5FA`) dark mode.
+  - 1px hairline borders, ledger-style document rows, monospace SHA-256/UTC metadata, accessible diff markers (`+`/`-`, color + left bar + `aria-label`).
+
+### Original Prototypes & Visual Verification
+- Built 3 zero-dependency interactive HTML/CSS prototypes (`design/prototypes/index.html`, `diff.html`, `dashboard.html`) with live EN/FR switching, Light/Dark switching, Unified/Side-by-side diff toggle, and unchanged-context toggle.
+- Rendered and captured 7 real browser screenshots via `agent-browser` at `1440x900` (desktop) and `390x844` (mobile) in light/dark and EN/FR.
+- **Bug caught by visual inspection:** `.diff-split { display: grid; }` overrode the HTML `[hidden]` attribute, rendering unified and side-by-side views simultaneously. Fixed with `[hidden] { display: none !important; }` and re-verified rendered screenshots.
+- **Actual Context.dev credits consumed:** 0 (total cumulative: 0).
