@@ -87,7 +87,7 @@ export default async function DocsPage({ params }: PageProps) {
         </div>
       </header>
 
-      <main className="container" style={{ maxWidth: 880, padding: "48px 24px 80px" }}>
+      <main className="container public-inner-page" style={{ maxWidth: 880 }}>
         <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
           {isFr ? "Documentation complète" : "Documentation"}
         </div>
