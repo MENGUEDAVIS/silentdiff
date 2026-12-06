@@ -1,0 +1,186 @@
+import { createHash } from "node:crypto";
+
+export const EXTRACTOR_VERSION = "norm-v1.0" as const;
+
+export interface NormalizedDocument {
+  readonly extractorVersion: typeof EXTRACTOR_VERSION;
+  readonly normalizedText: string;
+  readonly lines: readonly string[];
+  readonly sha256: string;
+}
+
+export interface DiffLine {
+  readonly kind: "context" | "added" | "removed";
+  readonly oldLineNumber: number | null;
+  readonly newLineNumber: number | null;
+  readonly text: string;
+}
+
+export interface DeterministicDiffResult {
+  readonly hasChanges: boolean;
+  readonly oldSha256: string;
+  readonly newSha256: string;
+  readonly addedCount: number;
+  readonly removedCount: number;
+  readonly lines: readonly DiffLine[];
+}
+
+/**
+ * Canonical conservative text normalizer.
+ * Preserves numbers, currencies, units, punctuation, headings, and dates.
+ * Normalizes line endings and trims trailing whitespace per line.
+ */
+export function normalizeDocumentText(rawText: string): NormalizedDocument {
+  const normalizedLines = rawText
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+$/g, "").replace(/[ \t]{2,}/g, " "))
+    .filter((line, idx, arr) => {
+      // Collapse consecutive blank lines to at most one blank line
+      if (line !== "") return true;
+      return idx > 0 && arr[idx - 1] !== "";
+    });
+
+  // Trim leading/trailing empty lines
+  while (normalizedLines.length > 0 && normalizedLines[0] === "") {
+    normalizedLines.shift();
+  }
+  while (
+    normalizedLines.length > 0 &&
+    normalizedLines[normalizedLines.length - 1] === ""
+  ) {
+    normalizedLines.pop();
+  }
+
+  const normalizedText = normalizedLines.join("\n");
+  const sha256 = createHash("sha256")
+    .update(normalizedText, "utf8")
+    .digest("hex");
+
+  return Object.freeze({
+    extractorVersion: EXTRACTOR_VERSION,
+    normalizedText,
+    lines: Object.freeze(normalizedLines),
+    sha256,
+  });
+}
+
+/**
+ * Deterministic LCS-based line diff.
+ * Identical inputs always produce identical output; A -> B -> A reverts produce
+ * a distinct change record comparing B against A.
+ */
+export function computeDeterministicDiff(
+  oldText: string,
+  newText: string,
+): DeterministicDiffResult {
+  const prev = normalizeDocumentText(oldText);
+  const next = normalizeDocumentText(newText);
+
+  if (prev.sha256 === next.sha256) {
+    return Object.freeze({
+      hasChanges: false,
+      oldSha256: prev.sha256,
+      newSha256: next.sha256,
+      addedCount: 0,
+      removedCount: 0,
+      lines: prev.lines.map((text, idx) => ({
+        kind: "context" as const,
+        oldLineNumber: idx + 1,
+        newLineNumber: idx + 1,
+        text,
+      })),
+    });
+  }
+
+  const a = prev.lines;
+  const b = next.lines;
+  const m = a.length;
+  const n = b.length;
+
+  const dp: number[][] = Array.from({ length: m + 1 }, () =>
+    Array<number>(n + 1).fill(0),
+  );
+
+  for (let i = m - 1; i >= 0; i--) {
+    const row = dp[i];
+    const nextRow = dp[i + 1];
+    if (!row || !nextRow) continue;
+    for (let j = n - 1; j >= 0; j--) {
+      if (a[i] === b[j]) {
+        row[j] = (nextRow[j + 1] ?? 0) + 1;
+      } else {
+        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
+      }
+    }
+  }
+
+  const result: DiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  let addedCount = 0;
+  let removedCount = 0;
+
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      result.push({
+        kind: "context",
+        oldLineNumber: i + 1,
+        newLineNumber: j + 1,
+        text: a[i] ?? "",
+      });
+      i++;
+      j++;
+    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+      result.push({
+        kind: "removed",
+        oldLineNumber: i + 1,
+        newLineNumber: null,
+        text: a[i] ?? "",
+      });
+      removedCount++;
+      i++;
+    } else {
+      result.push({
+        kind: "added",
+        oldLineNumber: null,
+        newLineNumber: j + 1,
+        text: b[j] ?? "",
+      });
+      addedCount++;
+      j++;
+    }
+  }
+
+  while (i < m) {
+    result.push({
+      kind: "removed",
+      oldLineNumber: i + 1,
+      newLineNumber: null,
+      text: a[i] ?? "",
+    });
+    removedCount++;
+    i++;
+  }
+
+  while (j < n) {
+    result.push({
+      kind: "added",
+      oldLineNumber: null,
+      newLineNumber: j + 1,
+      text: b[j] ?? "",
+    });
+    addedCount++;
+    j++;
+  }
+
+  return Object.freeze({
+    hasChanges: true,
+    oldSha256: prev.sha256,
+    newSha256: next.sha256,
+    addedCount,
+    removedCount,
+    lines: Object.freeze(result),
+  });
+}

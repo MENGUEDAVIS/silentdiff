@@ -1,0 +1,15 @@
+# SilentDiff
+
+> Open-source web document monitoring and transparency platform. Track public changes to Terms of Service, Privacy Policies, Pricing pages, and API documentation with immutable snapshots, deterministic diffs, and evidence-cited explanations.
+
+## Public Pages
+- [Home (English)](/en): Company-first document discovery and product overview.
+- [Accueil (French)](/fr): Découverte d'entreprises et présentation en français.
+- [Public Companies Catalogue (EN)](/en/companies): Verified public company sources.
+- [Catalogue Public des Entreprises (FR)](/fr/companies): Sources publiques vérifiées.
+- [Documentation & Self-Hosting (EN)](/en/docs): Docker Compose setup, Bring Your Own Keys (Context.dev, Claude/OpenAI/Gemini, Resend/SMTP), architecture, and security model.
+- [Documentation et auto-hébergement (FR)](/fr/docs): Guide d'auto-hébergement, BYOK et architecture.
+
+## Boundaries
+- Personal monitoring subscriptions, private custom URLs, and authenticated workspace routes (`/en/app/*`, `/fr/app/*`, `/api/*`) are private and excluded from public indexing.
+- SilentDiff reports observed public text changes with UTC timestamps and SHA-256 verification. It does not provide legal advice or certify legal compliance.
