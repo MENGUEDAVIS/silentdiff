@@ -22,6 +22,8 @@ interface LoginPageProps {
     mode?: string;
     verified?: string;
     reset?: string;
+    info?: string;
+    next?: string;
   }>;
 }
 
@@ -75,11 +77,21 @@ function getLoginErrorMessage(error: string | undefined, isFr: boolean): string 
 
 export default async function LoginPage({ params, searchParams }: LoginPageProps) {
   const { locale } = await params;
-  const { error, mode, verified, reset } = await searchParams;
+  const { error, mode, verified, reset, info, next } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
   const isRegister = mode === "register";
   const errorMessage = getLoginErrorMessage(error, isFr);
+  const safeNext =
+    typeof next === "string" && next.startsWith("/api/auth/verify-email?") && !next.includes("//")
+      ? next
+      : null;
+  const infoMessage =
+    info === "sign_in_to_verify"
+      ? isFr
+        ? "Connectez-vous d'abord à votre compte pour finaliser la vérification de votre adresse email."
+        : "Sign in to your account first to complete your email address verification."
+      : null;
   const statusMessage =
     verified === "1"
       ? isFr
@@ -167,6 +179,24 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
             </div>
           ) : null}
 
+          {infoMessage ? (
+            <div
+              role="status"
+              style={{
+                padding: "12px 14px",
+                marginBottom: 16,
+                borderRadius: 10,
+                background: "var(--accent-soft)",
+                color: "var(--accent-text)",
+                fontSize: "0.8125rem",
+                lineHeight: 1.45,
+                border: "1px solid var(--accent-border)",
+              }}
+            >
+              {infoMessage}
+            </div>
+          ) : null}
+
           {errorMessage ? (
             <div
               role="alert"
@@ -215,6 +245,7 @@ export default async function LoginPage({ params, searchParams }: LoginPageProps
           <form method="post" action="/api/auth/request-link">
             <input type="hidden" name="locale" value={safeLocale} />
             <input type="hidden" name="mode" value={isRegister ? "register" : "login"} />
+            {safeNext ? <input type="hidden" name="next" value={safeNext} /> : null}
 
             {isRegister ? (
               <>

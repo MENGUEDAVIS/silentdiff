@@ -26,10 +26,15 @@ export async function generateMetadata({
 
 interface AppPageProps {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ verified?: string; error?: string }>;
 }
 
-export default async function AuthenticatedWorkspacePage({ params }: AppPageProps) {
+export default async function AuthenticatedWorkspacePage({
+  params,
+  searchParams,
+}: AppPageProps) {
   const { locale } = await params;
+  const { verified, error } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
@@ -65,6 +70,20 @@ export default async function AuthenticatedWorkspacePage({ params }: AppPageProp
       initialSubscriptions={listUserSubscriptions(session.userId)}
       suggestedCompanies={listAllCompanies()}
       initialKillSwitch={getAdminSettings().killSwitchActive}
+      initialNotice={
+        verified === "1"
+          ? safeLocale === "fr"
+            ? "Votre adresse email a bien été vérifiée."
+            : "Your email address has been verified."
+          : null
+      }
+      initialError={
+        error === "invalid_verify_token"
+          ? safeLocale === "fr"
+            ? "Ce lien de vérification est invalide, expiré ou appartient à un autre compte."
+            : "This verification link is invalid, expired, or belongs to a different account."
+          : null
+      }
     />
   );
 }

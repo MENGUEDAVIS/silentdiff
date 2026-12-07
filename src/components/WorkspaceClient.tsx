@@ -18,6 +18,8 @@ export function WorkspaceClient(props: {
   initialSubscriptions: readonly LiveSubscription[];
   suggestedCompanies: readonly PublicCatalogueCompany[];
   initialKillSwitch: boolean;
+  initialNotice?: string | null;
+  initialError?: string | null;
 }) {
   const isFr = props.locale === "fr";
   const [tab, setTab] = useState<TabKey>("watched");
@@ -25,8 +27,8 @@ export function WorkspaceClient(props: {
   const [subs, setSubs] = useState<LiveSubscription[]>([...props.initialSubscriptions]);
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
   const [killSwitch] = useState(props.initialKillSwitch);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(props.initialNotice ?? null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(props.initialError ?? null);
   const [busy, setBusy] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [filterQuery, setFilterQuery] = useState("");

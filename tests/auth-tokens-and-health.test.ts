@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
+import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import { loadConfig } from "@/config";
 import { getSharedLocalEmailProvider } from "@/adapters/email";
 import { POST as forgotPasswordPost } from "@/app/api/auth/forgot-password/route";
 import { POST as resetPasswordPost } from "@/app/api/auth/reset-password/route";
@@ -308,32 +310,61 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     ).not.toBeNull();
   });
 
-  it("verifies email once via GET /api/auth/verify-email and rejects replay", async () => {
+  it("requires matching signed-in user before consuming verify_email token and rejects replay", async () => {
     const issued = issueToken({
       purpose: "verify_email",
       userId: "usr_local_1",
       email: "user@silentdiff.local",
       ttlMs: 3_600_000,
     });
+    const verifyUrl = `http://localhost:3000/api/auth/verify-email?token=${encodeURIComponent(issued.rawToken)}&locale=fr`;
 
+    // 1. Unauthenticated -> redirects to login with safe next param, does NOT burn token
+    const unauthRes = await verifyEmailGet(new Request(verifyUrl));
+    expect(unauthRes.status).toBe(303);
+    expect(unauthRes.headers.get("location")).toContain("/fr/login?info=sign_in_to_verify&next=");
+
+    // 2. Different signed-in user -> rejected, does NOT burn token
+    const now = Math.floor(Date.now() / 1000);
+    const secret = loadConfig().sessionSecret;
+    const otherCookie = signSessionToken(
+      { userId: "usr_other", email: "other@example.com", role: "user", exp: now + 3600 },
+      secret,
+    );
+    const wrongUserRes = await verifyEmailGet(
+      new Request(verifyUrl, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(otherCookie)}` },
+      }),
+    );
+    expect(wrongUserRes.status).toBe(303);
+    expect(wrongUserRes.headers.get("location")).toBe(
+      "http://localhost:3000/fr/app?error=invalid_verify_token",
+    );
+
+    // 3. Matching signed-in user -> verifies once and redirects straight to /fr/app?verified=1
+    const ownerCookie = signSessionToken(
+      { userId: "usr_local_1", email: "user@silentdiff.local", role: "user", exp: now + 3600 },
+      secret,
+    );
     const okRes = await verifyEmailGet(
-      new Request(
-        `http://localhost:3000/api/auth/verify-email?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
-      ),
+      new Request(verifyUrl, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(ownerCookie)}` },
+      }),
     );
     expect(okRes.status).toBe(303);
     expect(okRes.headers.get("location")).toBe(
-      "http://localhost:3000/fr/login?verified=1",
+      "http://localhost:3000/fr/app?verified=1",
     );
 
+    // 4. Replay after verification -> rejected
     const replayRes = await verifyEmailGet(
-      new Request(
-        `http://localhost:3000/api/auth/verify-email?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
-      ),
+      new Request(verifyUrl, {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(ownerCookie)}` },
+      }),
     );
     expect(replayRes.status).toBe(303);
     expect(replayRes.headers.get("location")).toBe(
-      "http://localhost:3000/fr/login?error=invalid_token",
+      "http://localhost:3000/fr/app?error=invalid_verify_token",
     );
   });
 

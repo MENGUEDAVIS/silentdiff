@@ -1,8 +1,24 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { markUserEmailVerified } from "@/application/runtime-state";
 import { consumeToken } from "@/application/tokens";
+import { loadConfig } from "@/config";
+
+function readCookieFromRequest(request: Request, name: string): string | undefined {
+  const header = request.headers.get("cookie");
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return undefined;
+}
 
 const VerifyQuerySchema = z.object({
   token: z.string().trim().min(1),
@@ -10,8 +26,9 @@ const VerifyQuerySchema = z.object({
 });
 
 /**
- * Consumes a single-use `verify_email` token, marks the user's email verified,
- * and redirects to the localized login screen.
+ * Requires an active authenticated `user` session before consuming the
+ * single-use `verify_email` token, and ensures the token belongs to the
+ * signed-in user (never burns another user's token).
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -30,14 +47,34 @@ export async function GET(request: Request) {
     );
   }
 
+  // Must be signed in as a standard user before validating verification
+  const rawSession = readCookieFromRequest(request, SESSION_COOKIE_NAME);
+  const config = loadConfig();
+  const session = verifySessionToken(
+    rawSession,
+    config.sessionSecret,
+    Math.floor(Date.now() / 1000),
+  );
+
+  if (!session || session.role !== "user") {
+    const resumePath = `/api/auth/verify-email?token=${encodeURIComponent(parsed.data.token)}&locale=${parsed.data.locale}`;
+    return NextResponse.redirect(
+      buildPublicRedirectUrl(
+        `/${parsed.data.locale}/login?info=sign_in_to_verify&next=${encodeURIComponent(resumePath)}`,
+      ),
+      303,
+    );
+  }
+
   const consumed = consumeToken({
     rawToken: parsed.data.token,
     expectedPurpose: "verify_email",
+    expectedUserId: session.userId,
   });
 
   if (!consumed) {
     return NextResponse.redirect(
-      buildPublicRedirectUrl(`/${parsed.data.locale}/login?error=invalid_token`),
+      buildPublicRedirectUrl(`/${parsed.data.locale}/app?error=invalid_verify_token`),
       303,
     );
   }
@@ -45,13 +82,13 @@ export async function GET(request: Request) {
   const verifiedUser = markUserEmailVerified(consumed.userId);
   if (!verifiedUser) {
     return NextResponse.redirect(
-      buildPublicRedirectUrl(`/${parsed.data.locale}/login?error=invalid_token`),
+      buildPublicRedirectUrl(`/${parsed.data.locale}/app?error=invalid_verify_token`),
       303,
     );
   }
 
   return NextResponse.redirect(
-    buildPublicRedirectUrl(`/${parsed.data.locale}/login?verified=1`),
+    buildPublicRedirectUrl(`/${parsed.data.locale}/app?verified=1`),
     303,
   );
 }

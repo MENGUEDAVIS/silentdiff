@@ -103,6 +103,7 @@ export function issueToken(params: {
 export function consumeToken(params: {
   readonly rawToken: string;
   readonly expectedPurpose: SingleUseTokenPurpose;
+  readonly expectedUserId?: string;
   readonly nowMs?: number;
 }): ConsumedSingleUseToken | null {
   const trimmed = params.rawToken.trim();
@@ -119,6 +120,9 @@ export function consumeToken(params: {
 
   const now = params.nowMs ?? Date.now();
   if (record.purpose !== params.expectedPurpose) {
+    return null;
+  }
+  if (params.expectedUserId && record.userId !== params.expectedUserId) {
     return null;
   }
   if (record.consumedAtMs !== null) {

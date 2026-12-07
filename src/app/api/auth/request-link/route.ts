@@ -94,7 +94,15 @@ export async function POST(request: Request) {
     config.sessionSecret,
   );
 
-  const response = NextResponse.redirect(buildPublicRedirectUrl(`/${locale}/app`), 303);
+  const rawNext = form?.get("next");
+  const safeNext =
+    typeof rawNext === "string" &&
+    rawNext.startsWith("/api/auth/verify-email?") &&
+    !rawNext.includes("//")
+      ? rawNext
+      : `/${locale}/app`;
+
+  const response = NextResponse.redirect(buildPublicRedirectUrl(safeNext), 303);
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
