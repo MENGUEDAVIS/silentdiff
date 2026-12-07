@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   AdminAccountRecord,
   AdminAnalyticsSnapshot,
@@ -315,6 +315,13 @@ export function AdminConsoleClient(props: {
     { key: "settings", label: isFr ? "Paramètres d'instance" : "Instance Settings" },
     { key: "profile", label: isFr ? "Profil Admin" : "Admin Profile" },
   ];
+
+  useEffect(() => {
+    const active = tabs.find((t) => t.key === tab);
+    if (active) {
+      document.title = `${active.label} | SilentDiff Admin`;
+    }
+  }, [tab, isFr]);
 
   return (
     <div className="app-shell" lang={props.locale}>

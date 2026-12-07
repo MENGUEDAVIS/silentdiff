@@ -21,8 +21,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { appBaseUrl } = loadPublicConfig();
   const isFr = locale === "fr";
   const title = isFr
-    ? "Documentation et auto-hébergement (BYOK) | SilentDiff"
-    : "Documentation & Self-Hosting (BYOK) | SilentDiff";
+    ? "Documentation et auto-hébergement (BYOK)"
+    : "Documentation & Self-Hosting (BYOK)";
   const description = isFr
     ? "Déployez SilentDiff avec Docker Compose, Context.dev, Resend ou SMTP, et vos propres clés IA (Claude, OpenAI, Gemini, Grok ou AWS Bedrock)."
     : "Deploy SilentDiff with Docker Compose, Context.dev, Resend or SMTP, and Bring Your Own AI Keys (Claude, OpenAI, Gemini, Grok, or AWS Bedrock).";

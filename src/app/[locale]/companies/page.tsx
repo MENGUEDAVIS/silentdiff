@@ -22,8 +22,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { appBaseUrl } = loadPublicConfig();
   const isFr = locale === "fr";
   const title = isFr
-    ? "Catalogue public des entreprises | SilentDiff"
-    : "Public Companies Catalogue | SilentDiff";
+    ? "Catalogue public des entreprises"
+    : "Public Companies Catalogue";
   const description = isFr
     ? "Parcourez les entreprises vérifiées sur SilentDiff et suivez leurs conditions d'utilisation, politiques de confidentialité et tarifs."
     : "Browse verified public companies on SilentDiff and follow their official terms of service, privacy policies, and pricing.";

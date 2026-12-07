@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { LiveSubscription, UserAccountRecord } from "@/application/runtime-state";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
@@ -198,6 +198,14 @@ export function WorkspaceClient(props: {
     { key: "guide", label: isFr ? "Guide rapide" : "Quick Guide" },
     { key: "profile", label: isFr ? "Profil & Paramètres" : "Profile & Settings" },
   ];
+
+  useEffect(() => {
+    const active = navItems.find((i) => i.key === tab);
+    if (active) {
+      const cleanLabel = active.label.replace(/^\+\s*/, "");
+      document.title = `${cleanLabel} | SilentDiff`;
+    }
+  }, [tab, isFr]);
 
   const selectedSub = subs.find((s) => s.id === selectedSubId) ?? null;
 
