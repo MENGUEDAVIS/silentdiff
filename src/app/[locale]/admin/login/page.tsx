@@ -1,9 +1,18 @@
+import type { Metadata } from "next";
 import { RadarLogo } from "@/components/RadarLogo";
 import { isLocale } from "@/i18n/messages";
 
-export const metadata = {
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return {
+    title: locale === "fr" ? "Connexion Administrateur" : "Administrator Sign In",
+    robots: { index: false, follow: false },
+  };
+}
 
 interface AdminLoginProps {
   params: Promise<{ locale: string }>;

@@ -3,8 +3,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
+import { IdempotentEmailDispatcher } from "@/adapters/email";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import {
+  InMemoryBaselineStore,
+  createEmailProviderFromConfig,
+  createExplainerFromConfig,
+} from "@/application/change-pipeline";
 import {
   addCatalogueSource,
   getAdminAnalytics,
@@ -16,6 +22,7 @@ import {
 import { loadConfig } from "@/config";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
+import { runScheduledMonitorCycle } from "@/worker/run-monitors";
 
 async function requireAdmin() {
   const cookieStore = await cookies();
@@ -53,7 +60,7 @@ const ToggleSourceSchema = z.object({
 });
 
 const ProbeSchema = z.object({
-  action: z.enum(["probe_context", "probe_bedrock"]),
+  action: z.enum(["probe_context", "probe_bedrock", "probe_resend", "run_monitor_cycle"]),
 });
 
 export async function GET() {
@@ -172,6 +179,56 @@ export async function POST(request: Request) {
       return NextResponse.json({
         ok: res.analysisStatus === "completed",
         message: `Bedrock (${res.model}): ${res.analysisStatus} | ${res.summary}`,
+      });
+    }
+
+    if (probeParsed.data.action === "probe_resend") {
+      if (!auth.config.resendApiKey) {
+        return NextResponse.json({
+          ok: false,
+          message: "RESEND_API_KEY not configured.",
+        });
+      }
+      const fromDomain = auth.config.emailFrom.split("@")[1]?.toLowerCase() ?? "";
+      const domainsRes = await fetch("https://api.resend.com/domains", {
+        headers: { Authorization: `Bearer ${auth.config.resendApiKey}` },
+      });
+      if (!domainsRes.ok) {
+        return NextResponse.json({
+          ok: false,
+          message: `Resend API error HTTP ${domainsRes.status}. Check RESEND_API_KEY.`,
+        });
+      }
+      const domainsJson = (await domainsRes.json()) as {
+        data?: { name?: string; status?: string }[];
+      };
+      const verifiedDomains = (domainsJson.data ?? [])
+        .filter((d) => d.status === "verified" && typeof d.name === "string")
+        .map((d) => d.name!.toLowerCase());
+      const domainOk =
+        fromDomain === "resend.dev" || verifiedDomains.includes(fromDomain);
+      return NextResponse.json({
+        ok: domainOk && auth.config.emailProvider === "resend",
+        message: domainOk
+          ? `Resend OK: EMAIL_PROVIDER=${auth.config.emailProvider}, EMAIL_FROM=${auth.config.emailFrom} (verified domains: ${verifiedDomains.join(", ") || "none"}).`
+          : `Resend domain mismatch: EMAIL_FROM uses "${fromDomain}" which is NOT verified in Resend. Verified domains: ${verifiedDomains.join(", ") || "none"}.`,
+      });
+    }
+
+    if (probeParsed.data.action === "run_monitor_cycle") {
+      const emailProvider = createEmailProviderFromConfig(auth.config);
+      const summary = await runScheduledMonitorCycle({
+        baselineStore: new InMemoryBaselineStore(),
+        explainer: createExplainerFromConfig(auth.config),
+        emailDispatcher: new IdempotentEmailDispatcher(emailProvider),
+        emailProvider,
+        appBaseUrl: auth.config.appBaseUrl,
+      });
+      return NextResponse.json({
+        ok: !summary.skippedByKillSwitch,
+        message: summary.skippedByKillSwitch
+          ? "Monitor cycle skipped: Global Kill Switch is active."
+          : `Monitor cycle done: checked=${summary.checked}, changes=${summary.changesDetected}, initialized=${summary.initializedBaselines}, preserved=${summary.preservedBaselines}, expired=${summary.expiredSubscriptions}.`,
       });
     }
   }

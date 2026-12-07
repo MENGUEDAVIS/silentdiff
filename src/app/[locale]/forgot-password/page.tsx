@@ -1,10 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { RadarLogo } from "@/components/RadarLogo";
 import { isLocale } from "@/i18n/messages";
 
-export const metadata = {
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return {
+    title: locale === "fr" ? "Mot de passe oublié" : "Forgot password",
+    robots: { index: false, follow: false },
+  };
+}
 
 interface ForgotPasswordPageProps {
   params: Promise<{ locale: string }>;

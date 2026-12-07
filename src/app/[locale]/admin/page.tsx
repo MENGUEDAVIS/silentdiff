@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
@@ -11,9 +12,17 @@ import { AdminConsoleClient } from "@/components/AdminConsoleClient";
 import { loadConfig } from "@/config";
 import { isLocale } from "@/i18n/messages";
 
-export const metadata = {
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return {
+    title: locale === "fr" ? "Control Center Admin" : "Admin Control Center",
+    robots: { index: false, follow: false },
+  };
+}
 
 interface AdminPageProps {
   params: Promise<{ locale: string }>;

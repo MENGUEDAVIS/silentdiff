@@ -164,6 +164,7 @@ export function AdminConsoleClient(props: {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [probeOutput, setProbeOutput] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState("");
 
   async function saveSettings(patch: Partial<RuntimeAdminSettings>) {
     setBusy(true);
@@ -193,7 +194,9 @@ export function AdminConsoleClient(props: {
     }
   }
 
-  async function runProbe(action: "probe_context" | "probe_bedrock") {
+  async function runProbe(
+    action: "probe_context" | "probe_bedrock" | "probe_resend" | "run_monitor_cycle",
+  ) {
     setBusy(true);
     setProbeOutput(isFr ? "Vérification en cours..." : "Running live check...");
     const res = await fetch("/api/admin/settings", {
@@ -435,6 +438,41 @@ export function AdminConsoleClient(props: {
                   : `When 100 users follow the same URL, SilentDiff monitors 1 single canonical source and fans out the diff to all 100 subscribers. Currently: ${analytics.totalActiveSubscriptions} active subscription(s) across ${analytics.uniqueSharedSources} shared source(s).`}
               </div>
 
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => runProbe("run_monitor_cycle")}
+                  className="btn-pill btn-accent"
+                  style={{ padding: "8px 14px", fontSize: "0.8125rem" }}
+                >
+                  {isFr ? "Lancer un cycle de surveillance" : "Run monitor cycle now"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => runProbe("probe_resend")}
+                  className="btn-pill btn-outline"
+                  style={{ padding: "8px 14px", fontSize: "0.8125rem" }}
+                >
+                  {isFr ? "Vérifier Resend (emails)" : "Verify Resend (emails)"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => runProbe("probe_context")}
+                  className="btn-pill btn-outline"
+                  style={{ padding: "8px 14px", fontSize: "0.8125rem" }}
+                >
+                  {isFr ? "Vérifier Context.dev (0 crédit)" : "Verify Context.dev (0 credits)"}
+                </button>
+              </div>
+              {probeOutput && (
+                <div className="notice-inline mono" style={{ whiteSpace: "pre-wrap", marginBottom: 18 }}>
+                  {probeOutput}
+                </div>
+              )}
+
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", gap: 16 }}>
                 <TrendChartCard
                   title={isFr ? "Inscriptions utilisateurs (7j)" : "User Signups (7d)"}
@@ -521,8 +559,29 @@ export function AdminConsoleClient(props: {
                 </button>
               </div>
 
+              <div style={{ marginBottom: 14 }}>
+                <input
+                  type="search"
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value)}
+                  placeholder={isFr ? "Filtrer les sources mutualisées par entreprise ou URL..." : "Filter shared sources by company or URL..."}
+                  className="domain-input"
+                  style={{ maxWidth: 360 }}
+                />
+              </div>
+
               <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                {sources.map((s) => (
+                {sources
+                  .filter((s) => {
+                    const q = sourceFilter.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      s.companyName.toLowerCase().includes(q) ||
+                      s.documentTitle.toLowerCase().includes(q) ||
+                      s.sourceUrl.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((s) => (
                   <div
                     key={s.id}
                     style={{
@@ -616,6 +675,12 @@ export function AdminConsoleClient(props: {
                 </button>
                 <button type="button" disabled={busy} onClick={() => runProbe("probe_bedrock")} className="btn-pill btn-ink">
                   {isFr ? "Tester AWS Bedrock en direct" : "Test AWS Bedrock live"}
+                </button>
+                <button type="button" disabled={busy} onClick={() => runProbe("probe_resend")} className="btn-pill btn-outline">
+                  {isFr ? "Tester Resend (domaine & clé)" : "Test Resend (domain & key)"}
+                </button>
+                <button type="button" disabled={busy} onClick={() => runProbe("run_monitor_cycle")} className="btn-pill btn-outline">
+                  {isFr ? "Exécuter cycle de veille" : "Run monitor cycle"}
                 </button>
               </div>
               {probeOutput && (

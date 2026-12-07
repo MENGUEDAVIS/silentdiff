@@ -1,10 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { RadarLogo } from "@/components/RadarLogo";
 import { isLocale } from "@/i18n/messages";
 
-export const metadata = {
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return {
+    title: locale === "fr" ? "Connexion" : "Sign in",
+    robots: { index: false, follow: false },
+  };
+}
 
 interface LoginPageProps {
   params: Promise<{ locale: string }>;

@@ -361,7 +361,10 @@ export class ResendEmailProvider implements EmailProvider {
     });
 
     if (!res.ok) {
-      throw new Error(`Resend API failed with HTTP ${res.status}`);
+      const errText = await res.text().catch(() => "");
+      throw new Error(
+        `Resend API failed with HTTP ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`,
+      );
     }
     const body = (await res.json()) as { id?: string };
     return {

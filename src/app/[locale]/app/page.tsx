@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
@@ -11,9 +12,17 @@ import { WorkspaceClient } from "@/components/WorkspaceClient";
 import { loadConfig } from "@/config";
 import { isLocale } from "@/i18n/messages";
 
-export const metadata = {
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  return {
+    title: locale === "fr" ? "Tableau de bord" : "Workspace",
+    robots: { index: false, follow: false },
+  };
+}
 
 interface AppPageProps {
   params: Promise<{ locale: string }>;

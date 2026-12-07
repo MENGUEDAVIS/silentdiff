@@ -28,6 +28,9 @@ export function WorkspaceClient(props: {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [filterQuery, setFilterQuery] = useState("");
+  const [filterCategory, setFilterCategory] = useState<string>("all");
 
   // Follow a Company form — ALWAYS starts completely empty (never pre-filled)
   const [companyName, setCompanyName] = useState("");
@@ -77,6 +80,39 @@ export function WorkspaceClient(props: {
         : `Monitoring activated for ${params.companyName} (${params.documentTitle}).`,
     );
     setTab("watched");
+  }
+
+  async function checkNow(id: string) {
+    setCheckingId(id);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/app/subscriptions/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        httpStatus?: number | null;
+        quality?: string;
+        extractedChars?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        setErrorMsg(data.error ?? (isFr ? "Échec de la vérification." : "Check failed."));
+      } else {
+        setFeedback(
+          isFr
+            ? `Vérification en direct terminée : HTTP ${String(data.httpStatus ?? "N/A")} · qualité ${data.quality ?? "unknown"} (${data.extractedChars ?? 0} car.).`
+            : `Live check completed: HTTP ${String(data.httpStatus ?? "N/A")} · quality ${data.quality ?? "unknown"} (${data.extractedChars ?? 0} chars).`,
+        );
+      }
+    } catch {
+      setErrorMsg(isFr ? "Impossible de joindre le serveur de vérification." : "Could not reach check service.");
+    } finally {
+      setCheckingId(null);
+    }
   }
 
   async function mutateSub(id: string, action: "renew" | "cancel" | "toggle_pause") {
@@ -324,11 +360,46 @@ export function WorkspaceClient(props: {
                 </div>
               ) : (
                 <>
-                  <h2 style={{ fontSize: "1.125rem", margin: "0 0 12px" }}>
-                    {isFr ? "Entreprises et pages que vous suivez" : "Companies & pages you follow"}
-                  </h2>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+                    <h2 style={{ fontSize: "1.125rem", margin: 0 }}>
+                      {isFr ? "Entreprises et pages que vous suivez" : "Companies & pages you follow"}
+                    </h2>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flex: "1 1 260px", justifyContent: "flex-end" }}>
+                      <input
+                        type="search"
+                        value={filterQuery}
+                        onChange={(e) => setFilterQuery(e.target.value)}
+                        placeholder={isFr ? "Filtrer par nom ou URL..." : "Filter by name or URL..."}
+                        className="domain-input"
+                        style={{ maxWidth: 220, padding: "7px 12px", fontSize: "0.8125rem" }}
+                      />
+                      <select
+                        value={filterCategory}
+                        onChange={(e) => setFilterCategory(e.target.value)}
+                        className="domain-input"
+                        style={{ maxWidth: 150, padding: "7px 10px", fontSize: "0.8125rem" }}
+                      >
+                        <option value="all">{isFr ? "Toutes catégories" : "All categories"}</option>
+                        <option value="pricing">{isFr ? "Tarifs" : "Pricing"}</option>
+                        <option value="tos">CGU / ToS</option>
+                        <option value="privacy">{isFr ? "Confidentialité" : "Privacy"}</option>
+                        <option value="api">API</option>
+                      </select>
+                    </div>
+                  </div>
                   <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                    {subs.map((s) => (
+                    {subs
+                      .filter((s) => {
+                        const q = filterQuery.trim().toLowerCase();
+                        const matchQ =
+                          !q ||
+                          s.companyName.toLowerCase().includes(q) ||
+                          s.documentTitle.toLowerCase().includes(q) ||
+                          s.sourceUrl.toLowerCase().includes(q);
+                        const matchCat = filterCategory === "all" || s.category === filterCategory;
+                        return matchQ && matchCat;
+                      })
+                      .map((s) => (
                       <div
                         key={s.id}
                         style={{
@@ -364,6 +435,21 @@ export function WorkspaceClient(props: {
                           </div>
                         </div>
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            disabled={checkingId === s.id}
+                            onClick={() => checkNow(s.id)}
+                            className="btn-pill btn-outline"
+                            style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
+                          >
+                            {checkingId === s.id
+                              ? isFr
+                                ? "Vérification..."
+                                : "Checking..."
+                              : isFr
+                                ? "Vérifier maintenant"
+                                : "Check now"}
+                          </button>
                           <button
                             type="button"
                             onClick={() => setSelectedSubId(selectedSubId === s.id ? null : s.id)}
