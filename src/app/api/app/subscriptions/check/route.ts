@@ -5,6 +5,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { listUserSubscriptions } from "@/application/runtime-state";
 import { loadConfig } from "@/config";
 import { assessCaptureQuality } from "@/domain/capture-quality";
+import { UnsafeUrlError } from "@/domain/url";
 import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
 
 const CheckSubSchema = z.object({
@@ -45,7 +46,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
 
-  const fetched = await fetchPublicDocumentSafely(sub.sourceUrl);
+  let fetched;
+  try {
+    fetched = await fetchPublicDocumentSafely(sub.sourceUrl);
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) {
+      return NextResponse.json({ error: err.code }, { status: 422 });
+    }
+    throw err;
+  }
   const assessment = assessCaptureQuality({
     httpStatus: fetched.httpStatus,
     rawHtml: fetched.rawHtml,

@@ -1,4 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { pathToFileURL } from "node:url";
 import type { ChangeExplainer } from "@/adapters/ai-explainer";
 import {
@@ -26,6 +28,7 @@ import {
 } from "@/domain/subscription";
 import {
   UnsafeUrlError,
+  isBlockedIpAddress,
   validateAndNormalizePublicUrl,
 } from "@/domain/url";
 
@@ -74,6 +77,7 @@ export interface RunScheduledMonitorCycleDeps {
   readonly appBaseUrl?: string;
   readonly fetchImpl?: typeof fetch;
   readonly timeoutMs?: number;
+  readonly resolveHost?: ResolveHostAddresses;
 }
 
 export interface ScheduledMonitorCycleSummary {
@@ -166,25 +170,67 @@ export function extractPlainTextFromHtml(html: string): string {
     .trim();
 }
 
+export type ResolveHostAddresses = (
+  hostname: string,
+) => Promise<readonly string[]>;
+
+async function resolveHostAddressesWithSystemDns(
+  hostname: string,
+): Promise<readonly string[]> {
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  return records.map((record) => record.address);
+}
+
 /**
- * Fetches a public document URL with strict SSRF validation on the initial URL
- * and every HTTP redirect hop.
+ * Rejects a validated URL whose hostname resolves to any blocked address, so a
+ * public-looking domain cannot point the fetcher at loopback, private, or
+ * metadata endpoints. IP literals were already checked by the URL validator.
+ */
+async function assertHostResolvesPublicly(
+  canonicalUrl: string,
+  resolveHost: ResolveHostAddresses,
+): Promise<void> {
+  const hostname = new URL(canonicalUrl).hostname.replace(/^\[|\]$/g, "");
+  if (isIP(hostname) !== 0) return;
+
+  const addresses = await resolveHost(hostname);
+  if (addresses.length === 0) {
+    throw new UnsafeUrlError(
+      "URL_UNRESOLVABLE_HOST",
+      `Host ${hostname} did not resolve to any address.`,
+    );
+  }
+  const blocked = addresses.find((address) => isBlockedIpAddress(address));
+  if (blocked !== undefined) {
+    throw new UnsafeUrlError(
+      "URL_RESOLVES_TO_BLOCKED_IP",
+      `Host ${hostname} resolves to ${blocked}, which is blocked by SSRF policy.`,
+    );
+  }
+}
+
+/**
+ * Fetches a public document URL with strict SSRF validation, including DNS
+ * resolution, on the initial URL and every HTTP redirect hop.
  */
 export async function fetchPublicDocumentSafely(
   rawUrl: string,
   options: {
     readonly fetchImpl?: typeof fetch;
     readonly timeoutMs?: number;
+    readonly resolveHost?: ResolveHostAddresses;
   } = {},
 ): Promise<FetchedDocumentSnapshot> {
   const fetchFn = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
+  const resolveHost = options.resolveHost ?? resolveHostAddressesWithSystemDns;
   let currentUrl = validateAndNormalizePublicUrl(rawUrl).canonicalUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      await assertHostResolvesPublicly(currentUrl, resolveHost);
       const response = await fetchFn(currentUrl, {
         method: "GET",
         redirect: "manual",
@@ -316,6 +362,7 @@ export async function runScheduledMonitorCycle(
         : await fetchPublicDocumentSafely(source.sourceUrl, {
             fetchImpl: deps.fetchImpl,
             timeoutMs: deps.timeoutMs,
+            resolveHost: deps.resolveHost,
           });
 
       const outcome = await processObservedDocumentCapture({
