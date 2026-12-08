@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { OAUTH_PKCE_COOKIE, SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
+import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
 const PkceCookieSchema = z.object({
@@ -107,10 +108,27 @@ export async function GET(request: Request) {
     );
   }
 
+  let userId = `ctx_${parsed.data.user.id}`;
+  if (!config.demoMode) {
+    const user = await getUserAuthStore().findOrCreateOAuthUser({
+      email: parsed.data.user.email,
+      displayName: parsed.data.user.email.split("@")[0] ?? "User",
+      emailVerified: parsed.data.user.email_verified ?? false,
+      locale,
+    });
+    if (!user) {
+      return NextResponse.redirect(
+        buildPublicRedirectUrl(`/${locale}/login?error=signups_disabled`),
+        303,
+      );
+    }
+    userId = user.id;
+  }
+
   const now = Math.floor(Date.now() / 1000);
   const sessionToken = signSessionToken(
     {
-      userId: `ctx_${parsed.data.user.id}`,
+      userId,
       email: parsed.data.user.email.toLowerCase(),
       role: "user",
       exp: now + 60 * 60 * 12,

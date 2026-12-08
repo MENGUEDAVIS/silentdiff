@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
-import { markUserEmailVerified } from "@/application/runtime-state";
-import { consumeToken } from "@/application/tokens";
+import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
 function readCookieFromRequest(request: Request, name: string): string | undefined {
@@ -66,7 +65,8 @@ export async function GET(request: Request) {
     );
   }
 
-  const consumed = consumeToken({
+  const authStore = getUserAuthStore();
+  const consumed = await authStore.consumeToken({
     rawToken: parsed.data.token,
     expectedPurpose: "verify_email",
     expectedUserId: session.userId,
@@ -79,7 +79,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const verifiedUser = markUserEmailVerified(consumed.userId);
+  const verifiedUser = await authStore.markUserEmailVerified(consumed.userId);
   if (!verifiedUser) {
     return NextResponse.redirect(
       buildPublicRedirectUrl(`/${parsed.data.locale}/app?error=invalid_verify_token`),

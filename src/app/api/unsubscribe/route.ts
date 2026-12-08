@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { disableUserEmailAlerts } from "@/application/runtime-state";
-import { consumeToken } from "@/application/tokens";
+import { getUserAuthStore } from "@/application/user-auth-store";
 
 const UnsubscribeQuerySchema = z.object({
   token: z.string().trim().min(1),
@@ -76,7 +75,8 @@ export async function GET(request: Request) {
     });
   }
 
-  const consumed = consumeToken({
+  const authStore = getUserAuthStore();
+  const consumed = await authStore.consumeToken({
     rawToken: parsed.data.token,
     expectedPurpose: "unsubscribe",
   });
@@ -94,7 +94,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const updated = disableUserEmailAlerts(consumed.userId);
+  const updated = await authStore.disableUserEmailAlerts(consumed.userId);
   const ok = updated !== null;
 
   return new Response(renderHtmlPage({ locale: parsed.data.locale, ok }), {

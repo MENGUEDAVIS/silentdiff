@@ -101,7 +101,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     developers: {
       kicker: "Open source. Built for transparency.",
       title: "Your infrastructure. Your rules.",
-      body: "Are you a developer? Deploy SilentDiff yourself with Docker Compose and Bring Your Own Keys (Context.dev for monitoring, Claude, OpenAI, or Gemini for analysis, and Resend or SMTP for alerts).",
+      body: "Are you a developer? Deploy SilentDiff yourself with Docker Compose and Bring Your Own Keys (Context.dev for monitoring, Claude, OpenAI, or Gemini for analysis, and Resend for alerts).",
       docsCta: "Read self-hosting docs",
       githubCta: "View on GitHub",
     },
@@ -161,7 +161,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     developers: {
       kicker: "Open source. Conçu pour la transparence.",
       title: "Votre infrastructure. Vos règles.",
-      body: "Vous êtes développeur ? Déployez SilentDiff chez vous avec Docker Compose et vos propres clés (Context.dev pour la surveillance, Claude, OpenAI ou Gemini pour l'analyse, Resend ou SMTP pour les alertes).",
+      body: "Vous êtes développeur ? Déployez SilentDiff chez vous avec Docker Compose et vos propres clés (Context.dev pour la surveillance, Claude, OpenAI ou Gemini pour l'analyse, et Resend pour les alertes).",
       docsCta: "Lire la documentation",
       githubCta: "Voir sur GitHub",
     },

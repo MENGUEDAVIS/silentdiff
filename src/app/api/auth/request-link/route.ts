@@ -3,8 +3,7 @@ import { z } from "zod";
 import { createEmailProvider, renderVerificationEmail } from "@/adapters/email";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
-import { authenticateOrRegisterUser } from "@/application/runtime-state";
-import { issueToken } from "@/application/tokens";
+import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
 const UserAuthSchema = z.object({
@@ -35,7 +34,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = authenticateOrRegisterUser({
+  const authStore = getUserAuthStore();
+  const result = await authStore.authenticateOrRegister({
     email: parsed.data.email,
     password: parsed.data.password,
     mode: parsed.data.mode,
@@ -53,13 +53,13 @@ export async function POST(request: Request) {
 
   const config = loadConfig();
   if (parsed.data.mode === "register") {
-    const verification = issueToken({
+    const verification = await authStore.issueToken({
       userId: result.user.id,
       email: result.user.email,
       purpose: "verify_email",
       ttlMs: 24 * 60 * 60 * 1000,
     });
-    const unsubToken = issueToken({
+    const unsubToken = await authStore.issueToken({
       userId: result.user.id,
       email: result.user.email,
       purpose: "unsubscribe",

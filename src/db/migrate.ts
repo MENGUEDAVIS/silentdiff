@@ -22,16 +22,20 @@ export async function runMigrations(databaseUrl: string): Promise<string[]> {
       .sort();
 
     for (const file of files) {
-      const existing = await pool.query<{ version: string }>(
-        "SELECT version FROM schema_migrations WHERE version = $1",
-        [file],
-      );
-      if (existing.rows.length > 0) continue;
-
-      const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock($1)", [847219630]);
+        const existing = await client.query<{ version: string }>(
+          "SELECT version FROM schema_migrations WHERE version = $1",
+          [file],
+        );
+        if (existing.rows.length > 0) {
+          await client.query("COMMIT");
+          continue;
+        }
+
+        const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
         await client.query(sql);
         await client.query(
           "INSERT INTO schema_migrations (version) VALUES ($1)",

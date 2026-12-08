@@ -13,6 +13,7 @@
   <a href="./README.fr.md">Lire en français</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#bring-your-own-keys-byok">BYOK &amp; Self-Hosting</a> ·
+  <a href="./docs/DEPLOYMENT.md">Deployment</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="./SECURITY.md">Security</a> ·
   <a href="./CONTRIBUTING.md">Contributing</a>
@@ -98,7 +99,7 @@ Deploy SilentDiff on your own infrastructure at your own cost using your preferr
 |---|---|---|
 | **Web Monitoring** | Context.dev Monitors API, Offline Fixture Mode | `CONTEXT_DEV_API_KEY`, `SILENTDIFF_DEMO_MODE`, `CONTEXT_DEV_MONTHLY_CREDIT_CAP`, `CONTEXT_DEV_MAX_ACTIVE_MONITORS` |
 | **AI Explanation (Optional)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, or `disabled` | `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION` |
-| **Email Alerts** | **Resend**, **SMTP**, or **Local** (Mailpit) | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `SMTP_URL`, `EMAIL_FROM` |
+| **Email Alerts** | **Resend** or **Local** (in-memory preview) | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` |
 
 ### Example `.env` for AWS Bedrock or Self-Hosted BYOK
 
@@ -114,7 +115,7 @@ AI_PROVIDER=bedrock
 AI_MODEL=amazon.nova-lite-v1:0
 AWS_REGION=us-east-1
 
-# Email alerts (resend | smtp | local)
+# Email alerts (resend | local)
 EMAIL_PROVIDER=resend
 RESEND_API_KEY=re_...
 EMAIL_FROM=alerts@yourdomain.com

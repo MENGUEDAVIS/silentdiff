@@ -5,7 +5,9 @@ import {
   IdempotentEmailDispatcher,
   LocalEmailProvider,
   renderChangeAlertEmail,
+  renderPasswordResetEmail,
   ResendEmailProvider,
+  createEmailProvider,
 } from "@/adapters/email";
 import { getSubscriptionForUser } from "@/application/subscriptions-store";
 import { computeDeterministicDiff } from "@/domain/diff";
@@ -194,5 +196,33 @@ describe("Bilingual Email Delivery, XSS Escaping, Idempotency & Unsubscribe", ()
     const res = await resend.send(msg);
     expect(res.providerMessageId).toBe("re_msg_123");
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("selects Resend from configuration and fails closed when its key is missing", () => {
+    const config = {
+      emailProvider: "resend" as const,
+      resendApiKey: "re_test_key",
+      emailFrom: "alerts@silentdiff.example",
+    };
+    expect(createEmailProvider(config).providerName).toBe("resend");
+    expect(() =>
+      createEmailProvider({ ...config, resendApiKey: undefined }),
+    ).toThrow("RESEND_API_KEY is required");
+  });
+
+  it("renders a bilingual password-reset message as HTML and plaintext", () => {
+    const message = renderPasswordResetEmail({
+      notificationKey: "reset:test",
+      to: "alice@example.com",
+      locale: "fr",
+      resetUrl: "https://silentdiff.example/fr/reset-password?token=abc",
+      expiresMinutes: 60,
+      unsubscribeUrl: "https://silentdiff.example/unsubscribe?token=unsub",
+    });
+
+    expect(message.subject).toContain("Réinitialisation");
+    expect(message.html).toContain("<!doctype html>");
+    expect(message.html).toContain("Choisir un nouveau mot de passe");
+    expect(message.text).toContain("Lien à usage unique valable 60 minutes.");
   });
 });

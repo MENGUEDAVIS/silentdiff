@@ -20,6 +20,7 @@ import {
   updateAdminSettings,
 } from "@/application/runtime-state";
 import { loadConfig } from "@/config";
+import { getRuntimePostgresRepository } from "@/db/runtime";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
 import { runScheduledMonitorCycle } from "@/worker/run-monitors";
@@ -68,8 +69,15 @@ export async function GET() {
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
+  const settings = auth.config.demoMode
+    ? getAdminSettings()
+    : updateAdminSettings({
+        allowPublicSignups: (
+          await getRuntimePostgresRepository().getInstanceSettings()
+        ).allowPublicSignups,
+      });
   return NextResponse.json({
-    settings: getAdminSettings(),
+    settings,
     sharedSources: listSharedSources(),
     analytics: getAdminAnalytics(),
   });
@@ -85,8 +93,26 @@ export async function PATCH(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
+  let persistedAllowPublicSignups: boolean | undefined;
+  if (!auth.config.demoMode) {
+    const repository = getRuntimePostgresRepository();
+    persistedAllowPublicSignups =
+      parsed.data.allowPublicSignups === undefined
+        ? (await repository.getInstanceSettings()).allowPublicSignups
+        : (
+            await repository.updateInstanceSettings({
+              allowPublicSignups: parsed.data.allowPublicSignups,
+            })
+          ).allowPublicSignups;
+  }
+  const updatedSettings = updateAdminSettings({
+    ...parsed.data,
+    ...(persistedAllowPublicSignups === undefined
+      ? {}
+      : { allowPublicSignups: persistedAllowPublicSignups }),
+  });
   return NextResponse.json({
-    settings: updateAdminSettings(parsed.data),
+    settings: updatedSettings,
     analytics: getAdminAnalytics(),
   });
 }

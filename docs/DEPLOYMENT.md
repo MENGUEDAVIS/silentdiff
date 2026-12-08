@@ -108,15 +108,18 @@ Expected response:
 {"status":"ok","timestamp":"2026-12-06T18:00:00.000Z","service":"silentdiff"}
 ```
 
-## 5. Run Database Migrations
+## 5. Verify Database Migrations
 
-Apply the PostgreSQL schema migrations inside the running `app` container:
+The app container runs `pnpm db:migrate` before starting Next.js. The first
+container startup applies pending PostgreSQL migrations; if the database is
+unreachable or a migration fails, the app does not start. Migrations are tracked
+in `schema_migrations` and are safe to re-run.
+
+To run them manually when troubleshooting:
 
 ```bash
 docker compose -f docker-compose.prod.yml exec app pnpm db:migrate
 ```
-
-Migrations are tracked in `schema_migrations` and are safe to re-run on subsequent deploys.
 
 ## 6. Seed and Verify the Operator Admin Account
 
@@ -152,7 +155,6 @@ To deploy a new release:
 ```bash
 git pull --ff-only
 docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml exec app pnpm db:migrate
 ```
 
 Inspect logs if anything fails to start:
@@ -160,3 +162,36 @@ Inspect logs if anything fails to start:
 ```bash
 docker compose -f docker-compose.prod.yml logs -f app caddy
 ```
+
+## 9. AWS Lightsail Container Service with Managed PostgreSQL
+
+The GitHub Actions workflow deploys the web container to Lightsail Container
+Service in `us-east-1`. It does not create a database. Create a Lightsail
+Managed PostgreSQL database separately in the same region; do not run
+PostgreSQL as a sidecar in the container service.
+
+Before deploying:
+
+1. Create the managed PostgreSQL database and database/schema credentials, and
+   configure its network access for the Lightsail container service.
+2. Add a `DATABASE_URL` string to the AWS Secrets Manager secret
+   `silentdiff/prod`, for example:
+
+   ```text
+   postgres://USER:PASSWORD@DATABASE_ENDPOINT:5432/DATABASE_NAME?sslmode=require
+   ```
+
+   URL-encode reserved characters in the username or password.
+3. Keep the existing production settings in the same secret, including
+   `SESSION_SECRET` and `CONTEXT_DEV_API_KEY`. For real email delivery, also set
+   `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM`.
+4. Deploy through the existing GitHub Actions workflow. It requires a
+   non-empty `DATABASE_URL` and passes it to the Lightsail container. On
+   container startup, the migration runner applies the schema before serving
+   requests. A missing or unreachable database prevents the app from starting.
+
+PostgreSQL now stores standard user accounts, account profile changes,
+OAuth-created user records, verification/reset/unsubscribe tokens, and the
+public-signup setting. Other admin authentication/operational settings and
+user subscriptions still use in-memory stores and will need a separate
+migration before they survive container replacement.

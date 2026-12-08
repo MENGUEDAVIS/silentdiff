@@ -5,8 +5,7 @@ import {
   renderPasswordResetEmail,
 } from "@/adapters/email";
 import { buildPublicRedirectUrl } from "@/application/http";
-import { findUserByEmail } from "@/application/runtime-state";
-import { issueToken } from "@/application/tokens";
+import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
 const ForgotPasswordSchema = z.object({
@@ -61,17 +60,18 @@ export async function POST(request: Request) {
   }
 
   const { email, locale } = parsed.data;
-  const user = findUserByEmail(email);
+  const authStore = getUserAuthStore();
+  const user = await authStore.findUserByEmail(email);
 
   if (user) {
     const config = loadConfig();
-    const { rawToken, tokenHash } = issueToken({
+    const { rawToken, tokenHash } = await authStore.issueToken({
       purpose: "reset_password",
       userId: user.id,
       email: user.email,
       ttlMs: RESET_TOKEN_TTL_MS,
     });
-    const { rawToken: unsubscribeToken } = issueToken({
+    const { rawToken: unsubscribeToken } = await authStore.issueToken({
       purpose: "unsubscribe",
       userId: user.id,
       email: user.email,
@@ -90,11 +90,7 @@ export async function POST(request: Request) {
       unsubscribeUrl,
     });
 
-    const provider = createEmailProvider({
-      emailProvider: config.emailProvider,
-      resendApiKey: config.resendApiKey,
-      emailFrom: config.emailFrom,
-    });
+    const provider = createEmailProvider(config);
     await provider.send(message);
   }
 

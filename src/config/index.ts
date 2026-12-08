@@ -62,8 +62,7 @@ const RawEnvSchema = z.object({
   AWS_REGION: z.string().optional(),
   AWS_BEARER_TOKEN_BEDROCK: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
-  SMTP_URL: z.string().optional(),
-  EMAIL_PROVIDER: z.enum(["local", "resend", "smtp"]).default("local"),
+  EMAIL_PROVIDER: z.enum(["local", "resend"]).default("local"),
   EMAIL_FROM: z.string().email().default("alerts@silentdiff.example"),
 });
 
@@ -96,8 +95,7 @@ export interface AppConfig {
   readonly awsRegion: string | undefined;
   readonly awsBearerTokenBedrock: string | undefined;
   readonly resendApiKey: string | undefined;
-  readonly smtpUrl: string | undefined;
-  readonly emailProvider: "local" | "resend" | "smtp";
+  readonly emailProvider: "local" | "resend";
   readonly emailFrom: string;
   readonly flags: {
     readonly enableAiExplainer: boolean;
@@ -160,6 +158,12 @@ export function loadConfig(
     );
   }
 
+  if (!demoMode && !env.DATABASE_URL?.trim()) {
+    throw new ConfigError(
+      "DATABASE_URL is required when SILENTDIFF_DEMO_MODE is false.",
+    );
+  }
+
   if (
     parsed.data.NODE_ENV === "production" &&
     parsed.data.SESSION_SECRET.startsWith("dev-only-")
@@ -192,7 +196,6 @@ export function loadConfig(
     awsRegion: parsed.data.AWS_REGION || undefined,
     awsBearerTokenBedrock: parsed.data.AWS_BEARER_TOKEN_BEDROCK || undefined,
     resendApiKey: parsed.data.RESEND_API_KEY || undefined,
-    smtpUrl: parsed.data.SMTP_URL || undefined,
     emailProvider: parsed.data.EMAIL_PROVIDER,
     emailFrom: parsed.data.EMAIL_FROM,
     flags: Object.freeze({

@@ -28,7 +28,7 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       APP_BASE_URL: "http://localhost:3000",
       SESSION_SECRET: "test-session-secret-min-32-characters-long-1234",
       ADMIN_ACCESS_KEY: "test-operator-key-999",
-      SILENTDIFF_DEMO_MODE: "false",
+      SILENTDIFF_DEMO_MODE: "true",
       CONTEXT_DEV_API_KEY: "ctxt_test_key_for_unit_tests",
     };
     delete process.env.CONTEXT_OAUTH_CLIENT_ID;

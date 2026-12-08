@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
-import { getUserProfile, updateUserProfile } from "@/application/runtime-state";
+import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
 async function requireUserSession() {
@@ -31,7 +31,7 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  const profile = getUserProfile(session.userId);
+  const profile = await getUserAuthStore().getUserProfile(session.userId);
   if (!profile) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
@@ -48,7 +48,7 @@ export async function PATCH(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
-  const result = updateUserProfile({
+  const result = await getUserAuthStore().updateUserProfile({
     userId: session.userId,
     displayName: parsed.data.displayName,
     alertLanguage: parsed.data.alertLanguage,

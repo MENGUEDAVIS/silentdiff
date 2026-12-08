@@ -312,18 +312,29 @@ export function getSharedLocalEmailProvider(): LocalEmailProvider {
   return globalThis.__silentdiffLocalEmailProviderV1;
 }
 
-export function createEmailProvider(options: {
-  readonly emailProvider: "local" | "resend" | "smtp";
+export interface EmailProviderConfig {
+  readonly emailProvider: "local" | "resend";
   readonly resendApiKey: string | undefined;
   readonly emailFrom: string;
-}): EmailProvider {
-  if (options.emailProvider === "resend" && options.resendApiKey) {
-    return new ResendEmailProvider({
-      apiKey: options.resendApiKey,
-      from: options.emailFrom,
-    });
+}
+
+export function createEmailProvider(
+  options: EmailProviderConfig,
+): EmailProvider {
+  switch (options.emailProvider) {
+    case "resend":
+      if (!options.resendApiKey) {
+        throw new Error(
+          "RESEND_API_KEY is required when EMAIL_PROVIDER=resend.",
+        );
+      }
+      return new ResendEmailProvider({
+        apiKey: options.resendApiKey,
+        from: options.emailFrom,
+      });
+    case "local":
+      return getSharedLocalEmailProvider();
   }
-  return getSharedLocalEmailProvider();
 }
 
 export class ResendEmailProvider implements EmailProvider {

@@ -832,6 +832,18 @@ export class PostgresRepository {
     return row ? mapUser(row) : null;
   }
 
+  public async findUserById(userId: string): Promise<UserRecord | null> {
+    const id = parseOrThrow(z.string().trim().min(1), userId);
+    const result = await this.db.query<UserRow>(
+      `SELECT ${USER_SELECT_COLUMNS}
+       FROM users
+       WHERE id = $1`,
+      [id],
+    );
+    const row = result.rows[0];
+    return row ? mapUser(row) : null;
+  }
+
   public async createUser(input: CreateUserInput): Promise<UserRecord> {
     const validated = parseOrThrow(CreateUserSchema, input);
     const normalizedEmail = validated.email.toLowerCase();
@@ -865,16 +877,20 @@ export class PostgresRepository {
     return mapUser(row);
   }
 
-  public async markUserEmailVerified(userId: string): Promise<UserRecord | null> {
+  public async markUserEmailVerified(
+    userId: string,
+    nowIso: string = new Date().toISOString(),
+  ): Promise<UserRecord | null> {
     const id = parseOrThrow(z.string().trim().min(1), userId);
+    const validNow = parseOrThrow(IsoTimestampSchema, nowIso);
     const result = await this.db.query<UserRow>(
       `UPDATE users
        SET email_verified = TRUE,
-           email_verified_at = COALESCE(email_verified_at, NOW()),
+           email_verified_at = COALESCE(email_verified_at, $2::timestamptz),
            updated_at = NOW()
        WHERE id = $1
        RETURNING ${USER_SELECT_COLUMNS}`,
-      [id],
+      [id, validNow],
     );
     const row = result.rows[0];
     return row ? mapUser(row) : null;
@@ -1251,6 +1267,7 @@ export class PostgresRepository {
     tokenHash: string,
     purpose: AuthTokenPurpose,
     nowIso: string,
+    expectedUserId?: string,
   ): Promise<AuthTokenRecord | null> {
     const validHash = parseOrThrow(z.string().trim().min(16), tokenHash);
     const validPurpose = parseOrThrow(
@@ -1258,6 +1275,10 @@ export class PostgresRepository {
       purpose,
     );
     const validNow = parseOrThrow(IsoTimestampSchema, nowIso);
+    const validUserId = expectedUserId
+      ? parseOrThrow(z.string().trim().min(1), expectedUserId)
+      : undefined;
+    const userConstraint = validUserId ? "AND user_id = $4" : "";
 
     const result = await this.db.query<AuthTokenRow>(
       `UPDATE auth_tokens
@@ -1266,11 +1287,56 @@ export class PostgresRepository {
          AND purpose = $2
          AND consumed_at IS NULL
          AND expires_at > $3::timestamptz
+         ${userConstraint}
        RETURNING id, user_id, purpose, token_hash, expires_at, consumed_at, created_at`,
-      [validHash, validPurpose, validNow],
+      validUserId
+        ? [validHash, validPurpose, validNow, validUserId]
+        : [validHash, validPurpose, validNow],
     );
     const row = result.rows[0];
     return row ? mapAuthToken(row) : null;
+  }
+
+  public async resetPasswordWithAuthToken(
+    tokenHash: string,
+    passwordHash: string,
+    nowIso: string,
+  ): Promise<UserRecord | null> {
+    const validHash = parseOrThrow(z.string().trim().min(16), tokenHash);
+    const validPasswordHash = parseOrThrow(z.string().min(1), passwordHash);
+    const validNow = parseOrThrow(IsoTimestampSchema, nowIso);
+
+    return this.db.withTransaction(async (tx) => {
+      const tokenResult = await tx.query<{ user_id: string }>(
+        `UPDATE auth_tokens
+         SET consumed_at = $2::timestamptz
+         WHERE token_hash = $1
+           AND purpose = 'reset_password'
+           AND consumed_at IS NULL
+           AND expires_at > $2::timestamptz
+         RETURNING user_id`,
+        [validHash, validNow],
+      );
+      const token = tokenResult.rows[0];
+      if (!token) return null;
+
+      const userResult = await tx.query<UserRow>(
+        `UPDATE users
+         SET password_hash = $2,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING ${USER_SELECT_COLUMNS}`,
+        [token.user_id, validPasswordHash],
+      );
+      const user = userResult.rows[0];
+      if (!user) {
+        throw new RepositoryError(
+          "NOT_FOUND",
+          "User associated with the reset token no longer exists.",
+        );
+      }
+      return mapUser(user);
+    });
   }
 
   // -------------------------------------------------------------------------

@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { buildPublicRedirectUrl } from "@/application/http";
-import { resetUserPasswordById } from "@/application/runtime-state";
-import { consumeToken } from "@/application/tokens";
+import { getUserAuthStore } from "@/application/user-auth-store";
 
 const ResetPasswordSchema = z.object({
   token: z.string().trim().min(1),
@@ -113,25 +112,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const consumed = consumeToken({
-    rawToken: parsed.data.token,
-    expectedPurpose: "reset_password",
-  });
-
-  if (!consumed) {
-    if (wantsJson) {
-      return NextResponse.json(
-        { ok: false, error: "INVALID_TOKEN" },
-        { status: 400, headers: { "Cache-Control": "no-store" } },
-      );
-    }
-    return NextResponse.redirect(
-      buildPublicRedirectUrl(`/${locale}/reset-password?error=invalid_token`),
-      303,
-    );
-  }
-
-  const updated = resetUserPasswordById(consumed.userId, parsed.data.password);
+  const updated = await getUserAuthStore().resetPasswordWithToken(
+    parsed.data.token,
+    parsed.data.password,
+  );
   if (!updated.ok) {
     if (wantsJson) {
       return NextResponse.json(

@@ -279,6 +279,67 @@ describe("PostgresRepository", () => {
     expect(updated?.alertLanguage).toBe("en");
   });
 
+  it("atomically consumes a reset token and updates the password hash", async () => {
+    const { pool, queries, txEvents } = createMockDbPool((text) => ({
+      rowCount: 1,
+      rows: text.includes("UPDATE auth_tokens")
+        ? [{ user_id: "00000000-0000-0000-0000-000000000001" }]
+        : [
+            {
+              id: "00000000-0000-0000-0000-000000000001",
+              email_normalized: "alice@example.com",
+              email_verified: true,
+              email_verified_at: "2026-12-06T12:30:00.000Z",
+              display_name: "Alice",
+              password_hash: "scrypt$new$salted-hash",
+              preferred_locale: "fr",
+              alert_language: "en",
+              email_alerts_enabled: true,
+              role: "user",
+              status: "active",
+              created_at: "2026-12-06T12:00:00.000Z",
+              updated_at: "2026-12-06T12:30:00.000Z",
+            },
+          ],
+    }));
+
+    const repo = new PostgresRepository(pool);
+    const updated = await repo.resetPasswordWithAuthToken(
+      "0123456789abcdef0123456789abcdef",
+      "scrypt$new$salted-hash",
+      "2026-12-06T12:30:00.000Z",
+    );
+
+    expect(updated?.passwordHash).toBe("scrypt$new$salted-hash");
+    expect(queries.map((query) => query.text)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("purpose = 'reset_password'"),
+        expect.stringContaining("UPDATE users"),
+      ]),
+    );
+    expect(txEvents).toEqual(["BEGIN", "COMMIT", "RELEASE"]);
+  });
+
+  it("does not update the password when the reset token is unusable", async () => {
+    const { pool, queries, txEvents } = createMockDbPool(() => ({
+      rowCount: 0,
+      rows: [],
+    }));
+
+    const repo = new PostgresRepository(pool);
+    const updated = await repo.resetPasswordWithAuthToken(
+      "0123456789abcdef0123456789abcdef",
+      "scrypt$new$salted-hash",
+      "2026-12-06T12:30:00.000Z",
+    );
+
+    expect(updated).toBeNull();
+    expect(queries.some((query) => query.text.includes("UPDATE users"))).toBe(
+      false,
+    );
+    expect(txEvents).toEqual(["BEGIN", "COMMIT", "RELEASE"]);
+  });
+
   it("enforces SSRF URL normalization on shared sources and updates baselines", async () => {
     const { pool, queries } = createMockDbPool(() => ({
       rowCount: 1,

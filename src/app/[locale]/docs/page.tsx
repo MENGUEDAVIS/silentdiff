@@ -24,8 +24,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     ? "Documentation et auto-hébergement (BYOK)"
     : "Documentation & Self-Hosting (BYOK)";
   const description = isFr
-    ? "Déployez SilentDiff avec Docker Compose, Context.dev, Resend ou SMTP, et vos propres clés IA (Claude, OpenAI, Gemini, Grok ou AWS Bedrock)."
-    : "Deploy SilentDiff with Docker Compose, Context.dev, Resend or SMTP, and Bring Your Own AI Keys (Claude, OpenAI, Gemini, Grok, or AWS Bedrock).";
+    ? "Déployez SilentDiff avec Docker Compose, Context.dev, Resend et vos propres clés IA (Claude, OpenAI, Gemini, Grok ou AWS Bedrock)."
+    : "Deploy SilentDiff with Docker Compose, Context.dev, Resend, and Bring Your Own AI Keys (Claude, OpenAI, Gemini, Grok, or AWS Bedrock).";
 
   return {
     title,
@@ -131,11 +131,11 @@ AWS_REGION=us-east-1
 # AI_PROVIDER=grok       -> XAI_API_KEY=xai-...`}</pre>
         </div>
 
-        <h2>{isFr ? "3. Context.dev & Emails (Resend ou SMTP)" : "3. Context.dev & Email Delivery (Resend or SMTP)"}</h2>
+        <h2>{isFr ? "3. Context.dev & Emails (Resend)" : "3. Context.dev & Email Delivery (Resend)"}</h2>
         <p style={{ color: "var(--text-secondary)" }}>
           {isFr
-            ? "Configurez CONTEXT_DEV_API_KEY (ou utilisez la connexion OAuth Context.dev depuis les paramètres de votre espace). Pour les notifications, branchez Resend (RESEND_API_KEY) ou votre propre serveur SMTP (SMTP_URL). En mode démo (SILENTDIFF_DEMO_MODE=true), aucune clé payante n'est requise."
-            : "Configure CONTEXT_DEV_API_KEY (or connect your Context.dev account from workspace settings). For notifications, configure Resend (RESEND_API_KEY) or any SMTP server (SMTP_URL). In demo mode (SILENTDIFF_DEMO_MODE=true), zero paid credentials are required."}
+            ? "Configurez CONTEXT_DEV_API_KEY (ou utilisez la connexion OAuth Context.dev depuis les paramètres de votre espace). Pour envoyer les notifications, configurez Resend (EMAIL_PROVIDER=resend, RESEND_API_KEY, EMAIL_FROM). En mode local, les messages restent en mémoire et ne sont pas envoyés."
+            : "Configure CONTEXT_DEV_API_KEY (or connect your Context.dev account from workspace settings). To send notifications, configure Resend (EMAIL_PROVIDER=resend, RESEND_API_KEY, EMAIL_FROM). In local mode, messages are kept in memory and are not delivered."}
         </p>
 
         <h2>{isFr ? "4. Sécurité (OWASP Top 10)" : "4. Security (OWASP Top 10)"}</h2>

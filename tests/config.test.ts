@@ -8,8 +8,18 @@ describe("literalFlag & loadConfig", () => {
     expect(literalFlag("TEST_FLAG", undefined, false)).toBe(false);
     expect(literalFlag("TEST_FLAG", undefined, true)).toBe(true);
 
-    for (const invalid of ["1", "0", "yes", "TRUE", "False", "true ", "false "]) {
-      expect(() => literalFlag("TEST_FLAG", invalid, false)).toThrow(ConfigError);
+    for (const invalid of [
+      "1",
+      "0",
+      "yes",
+      "TRUE",
+      "False",
+      "true ",
+      "false ",
+    ]) {
+      expect(() => literalFlag("TEST_FLAG", invalid, false)).toThrow(
+        ConfigError,
+      );
     }
   });
 
@@ -30,6 +40,26 @@ describe("literalFlag & loadConfig", () => {
       loadConfig({
         NODE_ENV: "development",
         SILENTDIFF_DEMO_MODE: "false",
+      }),
+    ).toThrow(ConfigError);
+  });
+
+  it("requires DATABASE_URL when production mode disables the in-memory demo store", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        SILENTDIFF_DEMO_MODE: "false",
+        CONTEXT_DEV_API_KEY: "ctx_test_key",
+        SESSION_SECRET: "production-session-secret-123",
+      }),
+    ).toThrow("DATABASE_URL is required");
+  });
+
+  it("rejects the unimplemented SMTP email provider during configuration validation", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "test",
+        EMAIL_PROVIDER: "smtp",
       }),
     ).toThrow(ConfigError);
   });

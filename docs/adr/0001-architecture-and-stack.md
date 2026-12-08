@@ -16,7 +16,7 @@ SilentDiff must ship as a genuinely usable open-source self-hosted application (
    - Module layout:
      - `src/domain/`: pure types, state machines, URL canonicalization, deterministic normalization/diffing, span verification, quota/expiry policies (zero I/O, injected clock).
      - `src/application/`: use cases and port interfaces (`MonitorProvider`, `SnapshotStore`, `EmailProvider`, `ChangeExplainer`, `Clock`).
-     - `src/adapters/`: concrete implementations (`postgres`, `context-dev`, `fixture-provider`, `storage-local`, `storage-s3`, `email-resend`, `email-smtp`, `ai-explainer`).
+     - `src/adapters/`: concrete implementations (`postgres`, `context-dev`, `fixture-provider`, `storage-local`, `storage-s3`, `email-local`, `email-resend`, `ai-explainer`).
      - `src/config/`: the **only** module permitted to read `process.env`, validated once via Zod + typed `literalFlag` parser.
      - `src/i18n/`: complete EN and FR message catalogs with typed keys (no concatenated fragments).
      - `src/worker/`: durable PostgreSQL job poller (`SELECT ... FOR UPDATE SKIP LOCKED`) handling baseline capture, diffing, AI analysis, email dispatch, expiry transitions, and provider reconciliation.

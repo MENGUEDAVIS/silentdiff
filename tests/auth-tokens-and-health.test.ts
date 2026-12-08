@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { loadConfig } from "@/config";
 import { getSharedLocalEmailProvider } from "@/adapters/email";
@@ -163,6 +163,11 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
   beforeEach(() => {
     resetTokenStore();
     getSharedLocalEmailProvider().sent.length = 0;
+    vi.stubEnv("EMAIL_PROVIDER", "local");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("returns identical generic confirmation for existing and non-existent emails on forgot-password", async () => {
@@ -213,6 +218,75 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.to).toBe("user@silentdiff.local");
     expect(sent[0]?.text).toContain("/en/reset-password?token=");
+  });
+
+  it("uses the emailed reset link to change the user's password", async () => {
+    const registration = authenticateOrRegisterUser({
+      email: "emailed-reset-target@example.com",
+      password: "OldPassword!2026",
+      mode: "register",
+      displayName: "Emailed Reset Target",
+      locale: "en",
+    });
+    expect(registration.ok).toBe(true);
+
+    const forgotResponse = await forgotPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          email: "emailed-reset-target@example.com",
+          locale: "en",
+        }),
+      }),
+    );
+    expect(forgotResponse.status).toBe(200);
+
+    const resetEmail = getSharedLocalEmailProvider().sent.at(-1);
+    expect(resetEmail?.to).toBe("emailed-reset-target@example.com");
+    const resetUrl = resetEmail?.text.match(
+      /https?:\/\/\S+\/reset-password\?token=\S+/,
+    )?.[0];
+    expect(resetUrl).toBeDefined();
+    if (!resetUrl) {
+      throw new Error("Reset email did not contain a reset URL.");
+    }
+    const token = new URL(resetUrl).searchParams.get("token");
+    expect(token).toBeTruthy();
+
+    const resetResponse = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          token,
+          password: "NewPassword!2026",
+          confirmPassword: "NewPassword!2026",
+          locale: "en",
+        }),
+      }),
+    );
+    expect(resetResponse.status).toBe(200);
+    expect(
+      authenticateOrRegisterUser({
+        email: "emailed-reset-target@example.com",
+        password: "NewPassword!2026",
+        mode: "login",
+      }).ok,
+    ).toBe(true);
+    expect(
+      authenticateOrRegisterUser({
+        email: "emailed-reset-target@example.com",
+        password: "OldPassword!2026",
+        mode: "login",
+      }).ok,
+    ).toBe(false);
   });
 
   it("resets password in users table only, rejects replays, and never touches admins", async () => {

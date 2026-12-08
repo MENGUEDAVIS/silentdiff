@@ -8,9 +8,9 @@ import {
   type VerifiedChangeExplanation,
 } from "@/adapters/ai-explainer";
 import {
+  createEmailProvider,
   IdempotentEmailDispatcher,
   LocalEmailProvider,
-  ResendEmailProvider,
   hashRecipientForLog,
   renderChangeAlertEmail,
   type EmailProvider,
@@ -271,13 +271,7 @@ export function createExplainerFromConfig(
 export function createEmailProviderFromConfig(
   config: AppConfig,
 ): EmailProvider {
-  if (config.emailProvider === "resend" && config.resendApiKey) {
-    return new ResendEmailProvider({
-      apiKey: config.resendApiKey,
-      from: config.emailFrom,
-    });
-  }
-  return new LocalEmailProvider();
+  return createEmailProvider(config);
 }
 
 function isSubscriberEligible(
