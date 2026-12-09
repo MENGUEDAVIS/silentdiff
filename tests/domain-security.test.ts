@@ -51,6 +51,41 @@ describe("URL validation & SSRF protection", () => {
       expect(() => validateAndNormalizePublicUrl(url)).toThrow(UnsafeUrlError);
     }
   });
+
+  it("blocks trailing-dot local hosts and every reserved IPv4/IPv6 range", () => {
+    const blocked = [
+      "https://localhost./terms",
+      "https://metadata.google.internal./computeMetadata/v1/",
+      "https://[fe90::1]/link-local",
+      "https://[febf::1]/link-local",
+      "https://[fec0::1]/site-local",
+      "https://[ff02::1]/multicast",
+      "https://[fd00::1]/unique-local",
+      "https://[::7f00:1]/ipv4-compatible",
+      "https://[64:ff9b::7f00:1]/nat64",
+      "https://[2002:7f00:1::]/6to4",
+      "https://[2001::1]/teredo",
+      "https://[::ffff:a9fe:a9fe]/mapped-metadata",
+      "https://198.18.0.1/benchmark",
+      "https://192.0.2.10/documentation",
+      "https://255.255.255.255/broadcast",
+    ];
+    for (const url of blocked) {
+      expect(() => validateAndNormalizePublicUrl(url), url).toThrow(UnsafeUrlError);
+    }
+  });
+
+  it("still accepts public IP literals and strips a trailing dot from public hosts", () => {
+    expect(validateAndNormalizePublicUrl("https://8.8.8.8/").canonicalUrl).toBe(
+      "https://8.8.8.8/",
+    );
+    expect(
+      validateAndNormalizePublicUrl("https://[2606:4700:4700::1111]/").canonicalUrl,
+    ).toBe("https://[2606:4700:4700::1111]/");
+    expect(validateAndNormalizePublicUrl("https://Example.com./terms").canonicalUrl).toBe(
+      "https://example.com/terms",
+    );
+  });
 });
 
 describe("Deterministic diff engine", () => {
