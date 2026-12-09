@@ -12,9 +12,9 @@ This guide deploys SilentDiff on a single Linux server with a custom subdomain (
 
 In your DNS provider, create an `A` record pointing your chosen subdomain to your server's public IPv4 address:
 
-| Type | Name | Value | TTL |
-| --- | --- | --- | --- |
-| `A` | `radar` (for `radar.example.com`) | `<YOUR_SERVER_IPV4>` | `300` |
+| Type | Name                              | Value                | TTL   |
+| ---- | --------------------------------- | -------------------- | ----- |
+| `A`  | `radar` (for `radar.example.com`) | `<YOUR_SERVER_IPV4>` | `300` |
 
 Wait until DNS resolves before starting Caddy:
 
@@ -105,7 +105,11 @@ curl -fsS https://radar.example.com/api/health
 Expected response:
 
 ```json
-{"status":"ok","timestamp":"2026-12-06T18:00:00.000Z","service":"silentdiff"}
+{
+  "status": "ok",
+  "timestamp": "2026-12-06T18:00:00.000Z",
+  "service": "silentdiff"
+}
 ```
 
 ## 5. Verify Database Migrations
@@ -142,11 +146,34 @@ In the Context.dev dashboard (`https://context.dev/dashboard/oauth-apps`), updat
 https://radar.example.com/api/auth/context/callback
 ```
 
-If you configure Context.dev webhooks for monitored sources, point them to:
+The app configures a signed webhook URL when it creates each Context.dev monitor.
+It generates a monitor-specific callback path:
 
 ```text
 https://radar.example.com/api/webhooks/context/<watchId>
 ```
+
+For production monitoring:
+
+1. Set `APP_BASE_URL` to the public HTTPS origin and configure `CONTEXT_DEV_API_KEY`.
+   `SESSION_SECRET` must be a strong, persistent secret because it encrypts each
+   monitor's webhook secret in PostgreSQL; do not rotate it without a planned
+   secret re-encryption procedure.
+2. Keep the instance's PostgreSQL database available. Migrations `0004` and
+   `0005` persist discovered candidates, shared monitor bindings, capture
+   baselines, and webhook events. The application resolves candidate IDs on the
+   server; a browser cannot choose an arbitrary upstream monitor ID.
+3. Discovery alone does not start monitoring. The signed-in user explicitly
+   selects up to three verified pages. SilentDiff creates or reuses one
+   Context.dev monitor per canonical URL, captures a complete baseline, and
+   records the user's subscription.
+4. If the first capture is incomplete, the new subscription and monitor are
+   paused and the activation request reports failure. The dashboard exposes a
+   paused-monitor status; investigate the source before resuming.
+5. Webhook events are verified against the raw request body and persisted
+   before processing. The endpoint returns `204` only for completed work or an
+   already-processed duplicate. Busy or failed events return `503`, allowing
+   Context.dev's configured retry policy or a manual replay to recover them.
 
 ## 8. Updating and Maintenance
 
@@ -182,6 +209,7 @@ Before deploying:
    ```
 
    URL-encode reserved characters in the username or password.
+
 3. Keep the existing production settings in the same secret, including
    `SESSION_SECRET` and `CONTEXT_DEV_API_KEY`. For real email delivery, also set
    `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and `EMAIL_FROM`.
@@ -190,8 +218,8 @@ Before deploying:
    container startup, the migration runner applies the schema before serving
    requests. A missing or unreachable database prevents the app from starting.
 
-PostgreSQL now stores standard user accounts, account profile changes,
-OAuth-created user records, verification/reset/unsubscribe tokens, and the
-public-signup setting. Other admin authentication/operational settings and
-user subscriptions still use in-memory stores and will need a separate
-migration before they survive container replacement.
+PostgreSQL stores user accounts, profile changes, OAuth-created user records,
+verification/reset/unsubscribe tokens, the public-signup setting, discovered
+documents, subscriptions, shared sources, monitoring baselines, and webhook
+events. Back up the database before schema upgrades and protect the persistent
+`SESSION_SECRET` used to decrypt monitor webhook credentials.

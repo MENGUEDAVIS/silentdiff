@@ -4,6 +4,8 @@ import { z } from "zod";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { listUserSubscriptions } from "@/application/runtime-state";
 import { loadConfig } from "@/config";
+import { getRuntimePostgresRepository } from "@/db/runtime";
+import { toLiveSubscription } from "@/application/subscription-view";
 import { assessCaptureQuality } from "@/domain/capture-quality";
 import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
 
@@ -38,9 +40,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
 
-  const sub = listUserSubscriptions(session.userId).find(
-    (s) => s.id === parsed.data.id,
-  );
+  const sub = config.demoMode
+    ? listUserSubscriptions(session.userId).find((s) => s.id === parsed.data.id)
+    : (
+        await getRuntimePostgresRepository().listUserSubscriptions(
+          session.userId,
+        )
+      )
+        .map(toLiveSubscription)
+        .find((s) => s.id === parsed.data.id);
   if (!sub) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }

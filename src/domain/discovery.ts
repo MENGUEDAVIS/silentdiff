@@ -1,10 +1,5 @@
 export type DocumentCategory =
-  | "tos"
-  | "privacy"
-  | "pricing"
-  | "api"
-  | "licenses"
-  | "other";
+  "tos" | "privacy" | "pricing" | "api" | "licenses" | "other";
 
 export interface VerifiedDocumentCandidate {
   readonly id: string;
@@ -15,12 +10,13 @@ export interface VerifiedDocumentCandidate {
   readonly locale: string;
   readonly region: string;
   readonly alreadyMonitored: boolean;
-  readonly verifiedBy: "curated_catalogue" | "provider_verified";
+  readonly verifiedBy:
+    "curated_catalogue" | "provider_verified" | "provider_discovered";
 }
 
 export type DiscoveryOutcome =
   | {
-      readonly status: "verified";
+      readonly status: "found";
       readonly domain: string;
       readonly candidates: readonly VerifiedDocumentCandidate[];
     }
@@ -38,24 +34,24 @@ export type DiscoveryOutcome =
 /**
  * Evidence-first discovery invariant:
  * SilentDiff NEVER fabricates or guesses document URLs for unknown domains.
- * If no verified official document is returned by the catalogue or provider,
+ * If no official-domain document candidate is returned by the catalogue or provider,
  * return an explicit `no_results` outcome so the user can submit a direct URL.
  */
 export function buildDiscoveryOutcome(
   domain: string,
-  verifiedCandidates: readonly VerifiedDocumentCandidate[],
+  candidates: readonly VerifiedDocumentCandidate[],
 ): DiscoveryOutcome {
-  if (verifiedCandidates.length === 0) {
+  if (candidates.length === 0) {
     return Object.freeze({
       status: "no_results",
       domain,
       reason:
-        "No verified official documents were found for this domain and category selection.",
+        "No official-domain document candidates were found for this domain and category selection.",
     });
   }
   return Object.freeze({
-    status: "verified",
+    status: "found",
     domain,
-    candidates: Object.freeze([...verifiedCandidates]),
+    candidates: Object.freeze([...candidates]),
   });
 }

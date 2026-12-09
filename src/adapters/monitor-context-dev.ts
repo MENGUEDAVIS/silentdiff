@@ -112,7 +112,9 @@ export class ContextDevMonitorProvider implements MonitorProvider {
       if (err instanceof ProviderError) throw err;
       throw new ProviderError(
         "PROVIDER_NETWORK_ERROR",
-        err instanceof Error ? err.message : "Unknown Context.dev network error.",
+        err instanceof Error
+          ? err.message
+          : "Unknown Context.dev network error.",
       );
     } finally {
       clearTimeout(timer);
@@ -162,9 +164,23 @@ export class ContextDevMonitorProvider implements MonitorProvider {
   }
 
   public async pauseMonitor(providerMonitorId: string): Promise<void> {
-    await this.requestJson("PATCH", `/monitors/${encodeURIComponent(providerMonitorId)}`, {
-      status: "paused",
-    });
+    await this.requestJson(
+      "PATCH",
+      `/monitors/${encodeURIComponent(providerMonitorId)}`,
+      {
+        status: "paused",
+      },
+    );
+  }
+
+  public async resumeMonitor(providerMonitorId: string): Promise<void> {
+    await this.requestJson(
+      "PATCH",
+      `/monitors/${encodeURIComponent(providerMonitorId)}`,
+      {
+        status: "active",
+      },
+    );
   }
 
   public async deleteMonitor(providerMonitorId: string): Promise<void> {

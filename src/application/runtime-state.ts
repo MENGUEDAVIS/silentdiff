@@ -60,7 +60,8 @@ export interface LiveSubscription {
   documentTitle: string;
   category: DocumentCategory;
   sourceUrl: string;
-  status: "active" | "expiring" | "paused" | "cancelled";
+  status: "active" | "expiring" | "paused" | "expired" | "cancelled";
+  monitoringStatus?: "active" | "paused";
   expiresAt: string;
   lastCheckedAt: string;
 }
@@ -192,12 +193,17 @@ export function updateAdminProfile(params: {
   displayName?: string;
   currentPassword?: string;
   newPassword?: string;
-}): { ok: true; profile: Omit<AdminAccountRecord, "passwordHash"> } | { ok: false; error: string } {
+}):
+  | { ok: true; profile: Omit<AdminAccountRecord, "passwordHash"> }
+  | { ok: false; error: string } {
   const admin = getStore().admins.find((a) => a.id === params.adminId);
   if (!admin) return { ok: false, error: "ADMIN_NOT_FOUND" };
 
   if (params.newPassword) {
-    if (!params.currentPassword || !verifyPassword(params.currentPassword, admin.passwordHash)) {
+    if (
+      !params.currentPassword ||
+      !verifyPassword(params.currentPassword, admin.passwordHash)
+    ) {
       return { ok: false, error: "INVALID_CURRENT_PASSWORD" };
     }
     if (params.newPassword.length < 10) {
@@ -205,7 +211,10 @@ export function updateAdminProfile(params: {
     }
     admin.passwordHash = hashPassword(params.newPassword);
   }
-  if (typeof params.displayName === "string" && params.displayName.trim().length > 0) {
+  if (
+    typeof params.displayName === "string" &&
+    params.displayName.trim().length > 0
+  ) {
     admin.displayName = params.displayName.trim();
   }
   return {
@@ -249,7 +258,8 @@ export function authenticateOrRegisterUser(params: {
     const created: UserAccountRecord = {
       id: `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       email: normalized,
-      displayName: params.displayName?.trim() || normalized.split("@")[0] || "User",
+      displayName:
+        params.displayName?.trim() || normalized.split("@")[0] || "User",
       passwordHash: hashPassword(params.password),
       alertLanguage: params.locale === "en" ? "en" : "fr",
       emailAlertsEnabled: true,
@@ -307,12 +317,17 @@ export function updateUserProfile(params: {
   emailAlertsEnabled?: boolean;
   currentPassword?: string;
   newPassword?: string;
-}): { ok: true; profile: Omit<UserAccountRecord, "passwordHash"> } | { ok: false; error: string } {
+}):
+  | { ok: true; profile: Omit<UserAccountRecord, "passwordHash"> }
+  | { ok: false; error: string } {
   const user = getStore().users.find((u) => u.id === params.userId);
   if (!user) return { ok: false, error: "USER_NOT_FOUND" };
 
   if (params.newPassword) {
-    if (!params.currentPassword || !verifyPassword(params.currentPassword, user.passwordHash)) {
+    if (
+      !params.currentPassword ||
+      !verifyPassword(params.currentPassword, user.passwordHash)
+    ) {
       return { ok: false, error: "INVALID_CURRENT_PASSWORD" };
     }
     if (params.newPassword.length < 8) {
@@ -320,7 +335,10 @@ export function updateUserProfile(params: {
     }
     user.passwordHash = hashPassword(params.newPassword);
   }
-  if (typeof params.displayName === "string" && params.displayName.trim().length > 0) {
+  if (
+    typeof params.displayName === "string" &&
+    params.displayName.trim().length > 0
+  ) {
     user.displayName = params.displayName.trim();
   }
   if (params.alertLanguage === "en" || params.alertLanguage === "fr") {
@@ -385,7 +403,8 @@ export function markUserEmailVerified(
 export function resetUserPasswordById(
   userId: string,
   newPassword: string,
-): { ok: true } | { ok: false; error: "USER_NOT_FOUND" | "PASSWORD_TOO_SHORT" } {
+):
+  { ok: true } | { ok: false; error: "USER_NOT_FOUND" | "PASSWORD_TOO_SHORT" } {
   if (newPassword.length < 8) {
     return { ok: false, error: "PASSWORD_TOO_SHORT" };
   }
@@ -426,13 +445,23 @@ export function updateAdminSettings(
   patch: Partial<RuntimeAdminSettings>,
 ): RuntimeAdminSettings {
   const store = getStore();
-  if (typeof patch.monthlyCreditCap === "number" && patch.monthlyCreditCap >= 0) {
+  if (
+    typeof patch.monthlyCreditCap === "number" &&
+    patch.monthlyCreditCap >= 0
+  ) {
     store.settings.monthlyCreditCap = Math.floor(patch.monthlyCreditCap);
   }
-  if (typeof patch.maxActiveMonitors === "number" && patch.maxActiveMonitors >= 1) {
+  if (
+    typeof patch.maxActiveMonitors === "number" &&
+    patch.maxActiveMonitors >= 1
+  ) {
     store.settings.maxActiveMonitors = Math.floor(patch.maxActiveMonitors);
   }
-  if (typeof patch.defaultWindowDays === "number" && patch.defaultWindowDays >= 7 && patch.defaultWindowDays <= 90) {
+  if (
+    typeof patch.defaultWindowDays === "number" &&
+    patch.defaultWindowDays >= 7 &&
+    patch.defaultWindowDays <= 90
+  ) {
     store.settings.defaultWindowDays = Math.floor(patch.defaultWindowDays);
   }
   if (typeof patch.allowPublicSignups === "boolean") {
@@ -452,7 +481,9 @@ export function listSharedSources(): readonly SharedMonitoredSource[] {
   return getStore().sharedSources;
 }
 
-export function toggleSharedSourceStatus(sourceId: string): SharedMonitoredSource | null {
+export function toggleSharedSourceStatus(
+  sourceId: string,
+): SharedMonitoredSource | null {
   const target = getStore().sharedSources.find((s) => s.id === sourceId);
   if (!target) return null;
   target.status = target.status === "active" ? "paused" : "active";
@@ -470,7 +501,9 @@ export function addCatalogueSource(params: {
 }): SharedMonitoredSource {
   const validated = validateAndNormalizePublicUrl(params.sourceUrl);
   const store = getStore();
-  const existing = store.sharedSources.find((s) => s.sourceUrl === validated.canonicalUrl);
+  const existing = store.sharedSources.find(
+    (s) => s.sourceUrl === validated.canonicalUrl,
+  );
   if (existing) {
     return existing;
   }
@@ -486,7 +519,8 @@ export function addCatalogueSource(params: {
     subscriberCount: 0,
     status: "active",
     checkFrequency: "daily",
-    lastCheckedAt: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+    lastCheckedAt:
+      new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
   };
   store.sharedSources = [source, ...store.sharedSources];
   return source;
@@ -494,10 +528,15 @@ export function addCatalogueSource(params: {
 
 export function getAdminAnalytics(): AdminAnalyticsSnapshot {
   const store = getStore();
-  const activeSubs = store.subscriptions.filter((s) => s.status !== "cancelled");
-  const activeSharedSources = store.sharedSources.filter((s) => s.status === "active");
+  const activeSubs = store.subscriptions.filter(
+    (s) => s.status !== "cancelled",
+  );
+  const activeSharedSources = store.sharedSources.filter(
+    (s) => s.status === "active",
+  );
   const totalSubs = activeSubs.length;
-  const uniqueFollowedSources = new Set(activeSubs.map((s) => s.sharedSourceId)).size;
+  const uniqueFollowedSources = new Set(activeSubs.map((s) => s.sharedSourceId))
+    .size;
   const savingsPct =
     totalSubs > 1 && uniqueFollowedSources > 0
       ? Math.round(((totalSubs - uniqueFollowedSources) / totalSubs) * 100)
@@ -566,9 +605,14 @@ export function addUserSubscription(params: {
   }
 
   // Global source deduplication: reuse existing shared monitor if URL is already tracked
-  let shared = store.sharedSources.find((s) => s.sourceUrl === validated.canonicalUrl);
+  let shared = store.sharedSources.find(
+    (s) => s.sourceUrl === validated.canonicalUrl,
+  );
   if (!shared) {
-    const parsedHost = new URL(validated.canonicalUrl).hostname.replace(/^www\./, "");
+    const parsedHost = new URL(validated.canonicalUrl).hostname.replace(
+      /^www\./,
+      "",
+    );
     shared = {
       id: `src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       companyName: params.companyName.trim(),
@@ -581,7 +625,8 @@ export function addUserSubscription(params: {
       subscriberCount: 0,
       status: "active",
       checkFrequency: "daily",
-      lastCheckedAt: new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+      lastCheckedAt:
+        new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
     };
     store.sharedSources = [shared, ...store.sharedSources];
   }
@@ -632,7 +677,9 @@ export function mutateUserSubscription(params: {
   } else if (params.action === "cancel") {
     if (target.status !== "cancelled") {
       target.status = "cancelled";
-      const shared = store.sharedSources.find((s) => s.id === target.sharedSourceId);
+      const shared = store.sharedSources.find(
+        (s) => s.id === target.sharedSourceId,
+      );
       if (shared && shared.subscriberCount > 0) {
         shared.subscriberCount -= 1;
       }

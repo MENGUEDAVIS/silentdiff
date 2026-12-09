@@ -314,7 +314,13 @@ export function WorkspaceClient(props: {
                     {isFr ? "Actives" : "Active"}
                   </div>
                   <div className="mono" style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--accent-text)" }}>
-                    {subs.filter((s) => s.status === "active").length}
+                    {
+                      subs.filter(
+                        (s) =>
+                          s.status === "active" &&
+                          s.monitoringStatus !== "paused",
+                      ).length
+                    }
                   </div>
                 </div>
                 <div className="kpi-cell">
@@ -322,7 +328,13 @@ export function WorkspaceClient(props: {
                     {isFr ? "En pause" : "Paused"}
                   </div>
                   <div className="mono" style={{ fontSize: "1.5rem", fontWeight: 700 }}>
-                    {subs.filter((s) => s.status === "paused").length}
+                    {
+                      subs.filter(
+                        (s) =>
+                          s.status === "paused" ||
+                          s.monitoringStatus === "paused",
+                      ).length
+                    }
                   </div>
                 </div>
                 <div className="kpi-cell">
@@ -439,6 +451,12 @@ export function WorkspaceClient(props: {
                             <span className={`badge ${s.status === "active" ? "badge-ok" : "badge-warn"}`}>
                               {s.status}
                             </span>
+                            {s.monitoringStatus === "paused" &&
+                            s.status !== "paused" ? (
+                              <span className="badge badge-warn">
+                                {isFr ? "Veille en pause" : "Monitoring paused"}
+                              </span>
+                            ) : null}
                             <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>
                               {s.sourceUrl} · {isFr ? "Fin" : "Ends"} {s.expiresAt}
                             </div>
@@ -507,9 +525,16 @@ export function WorkspaceClient(props: {
                             {selectedSub.sourceUrl}
                           </div>
                         </div>
-                        <span className={`badge ${selectedSub.status === "active" ? "badge-ok" : "badge-warn"}`}>
-                          {selectedSub.status}
-                        </span>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <span className={`badge ${selectedSub.status === "active" ? "badge-ok" : "badge-warn"}`}>
+                            {selectedSub.status}
+                          </span>
+                          {selectedSub.monitoringStatus === "paused" ? (
+                            <span className="badge badge-warn">
+                              {isFr ? "Veille en pause" : "Monitoring paused"}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
 
                       <div style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginBottom: 16 }}>

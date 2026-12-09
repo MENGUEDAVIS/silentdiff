@@ -128,7 +128,9 @@ describe("ContextDevMonitorProvider contract & error handling", () => {
     expect(created.providerMonitorId).toBe("mon_live_1");
     expect(created.webhookSecret).toBe("whsec_real_secret_123456");
 
-    await expect(adapter.getActiveMonitorCount()).rejects.toThrow(ProviderError);
+    await expect(adapter.getActiveMonitorCount()).rejects.toThrow(
+      ProviderError,
+    );
   });
 });
 
@@ -192,7 +194,13 @@ describe("Webhook ingestion & IdempotentChangeWorker", () => {
       nowSeconds: now,
       store,
     });
-    expect(r1).toEqual({ status: 204, duplicate: false, eventId: "evt_999" });
+    expect(r1).toEqual({
+      status: 204,
+      duplicate: false,
+      eventId: "evt_999",
+      eventType: "change.detected",
+      monitorId: "local_mon_1",
+    });
 
     // Duplicate retry returns 204 idempotently without duplicating inbox row
     const r2 = await ingestContextWebhook({
@@ -204,7 +212,13 @@ describe("Webhook ingestion & IdempotentChangeWorker", () => {
       nowSeconds: now,
       store,
     });
-    expect(r2).toEqual({ status: 204, duplicate: true, eventId: "evt_999" });
+    expect(r2).toEqual({
+      status: 204,
+      duplicate: true,
+      eventId: "evt_999",
+      eventType: "change.detected",
+      monitorId: "local_mon_1",
+    });
     expect(events.size).toBe(1);
 
     // Unknown watchId rejected 404

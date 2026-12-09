@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { computeDeterministicDiff, type DeterministicDiffResult } from "@/domain/diff";
+import {
+  computeDeterministicDiff,
+  type DeterministicDiffResult,
+} from "@/domain/diff";
 import { verifyContextWebhookSignature } from "@/domain/webhook";
 
 const ContextWebhookEnvelopeSchema = z.object({
@@ -36,6 +39,8 @@ export interface InboxEventRecord {
   readonly monitorId: string;
   readonly eventType: "change.detected" | "run.completed";
   readonly payloadSha256: string;
+  readonly watchRouteToken: string;
+  readonly payload: unknown;
 }
 
 export interface WebhookInboxStore {
@@ -44,11 +49,19 @@ export interface WebhookInboxStore {
    * Atomically persists a verified event by unique providerEventId.
    * Returns `{ duplicate: false }` on first insert and `{ duplicate: true }` if already stored.
    */
-  persistEventOnce(record: InboxEventRecord): Promise<{ readonly duplicate: boolean }>;
+  persistEventOnce(
+    record: InboxEventRecord,
+  ): Promise<{ readonly duplicate: boolean }>;
 }
 
 export type WebhookIngestResult =
-  | { readonly status: 204; readonly duplicate: boolean; readonly eventId: string }
+  | {
+      readonly status: 204;
+      readonly duplicate: boolean;
+      readonly eventId: string;
+      readonly eventType: "change.detected" | "run.completed";
+      readonly monitorId: string;
+    }
   | { readonly status: 400 | 401 | 404; readonly error: string };
 
 /**
@@ -64,6 +77,9 @@ export async function ingestContextWebhook(params: {
   readonly nowSeconds: number;
   readonly store: WebhookInboxStore;
 }): Promise<WebhookIngestResult> {
+  if (params.rawBody.byteLength > 1_048_576) {
+    return { status: 400, error: "PAYLOAD_TOO_LARGE" };
+  }
   const monitor = await params.store.lookupByWatchId(params.watchId);
   if (!monitor) {
     return { status: 404, error: "UNKNOWN_WATCH_ROUTE" };
@@ -103,15 +119,25 @@ export async function ingestContextWebhook(params: {
     return { status: 401, error: "MONITOR_ID_MISMATCH" };
   }
 
-  const payloadSha256 = createHash("sha256").update(params.rawBody).digest("hex");
+  const payloadSha256 = createHash("sha256")
+    .update(params.rawBody)
+    .digest("hex");
   const { duplicate } = await params.store.persistEventOnce({
     providerEventId: id,
     monitorId: monitor.monitorId,
     eventType: event,
     payloadSha256,
+    watchRouteToken: params.watchId,
+    payload: envelope.data,
   });
 
-  return { status: 204, duplicate, eventId: id };
+  return {
+    status: 204,
+    duplicate,
+    eventId: id,
+    eventType: event,
+    monitorId: monitor.monitorId,
+  };
 }
 
 /**

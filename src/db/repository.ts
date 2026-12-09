@@ -7,6 +7,8 @@ import type { DbPool, DbQueryClient } from "@/db/pool";
 export type RepositoryErrorCode =
   | "INVALID_INPUT"
   | "KILL_SWITCH_ACTIVE"
+  | "BUDGET_EXCEEDED"
+  | "RATE_LIMITED"
   | "NOT_FOUND"
   | "INTERNAL_ERROR";
 
@@ -79,12 +81,63 @@ export interface SharedSourceRecord {
   readonly updatedAt: string;
 }
 
+export interface ContextMonitorBindingRecord {
+  readonly sourceId: string | null;
+  readonly monitorId: string | null;
+  readonly watchToken: string | null;
+  readonly encryptedWebhookSecret: string | null;
+  readonly state: "not_configured" | "active" | "paused" | "failed";
+}
+
+export interface ContextMonitorRouteRecord {
+  readonly source: SharedSourceRecord;
+  readonly providerMonitorId: string;
+  readonly encryptedWebhookSecret: string;
+}
+
+export interface MonitorSubscriberRecord {
+  readonly subscriptionId: string;
+  readonly userId: string;
+  readonly email: string;
+  readonly alertLanguage: "en" | "fr";
+  readonly emailAlertsEnabled: boolean;
+  readonly status: UserSubscriptionStatus;
+  readonly expiresAt: string;
+}
+
+export interface SharedSourceBaselineRecord {
+  readonly id: string;
+  readonly canonicalUrl: string;
+  readonly contextMonitorId: string | null;
+  readonly lastCheckedAt: string | null;
+  readonly quality: string | null;
+  readonly contentHash: string | null;
+  readonly normalizedText: string | null;
+}
+
+export interface PersistedContextWebhookRecord {
+  readonly deliveryId: string;
+  readonly eventType: "change.detected" | "run.completed";
+  readonly sourceId: string;
+  readonly payloadJson: unknown;
+  readonly attempts: number;
+}
+
+export interface DiscoveredDocumentRecord {
+  readonly id: string;
+  readonly companyName: string;
+  readonly domain: string;
+  readonly documentTitle: string;
+  readonly category: DocumentCategory;
+  readonly canonicalUrl: string;
+  readonly description: string;
+  readonly locale: string;
+  readonly region: string;
+  readonly createdAt: string;
+}
+
 export type UserSubscriptionStatus =
-  | "active"
-  | "expiring"
-  | "paused"
-  | "expired"
-  | "cancelled";
+  "active" | "expiring" | "paused" | "expired" | "cancelled";
 
 export interface UserSubscriptionRecord {
   readonly id: string;
@@ -139,7 +192,8 @@ export interface DetectedChangeRecord {
   readonly detectedAt: string;
 }
 
-export type AuthTokenPurpose = "verify_email" | "reset_password" | "unsubscribe";
+export type AuthTokenPurpose =
+  "verify_email" | "reset_password" | "unsubscribe";
 
 export interface AuthTokenRecord {
   readonly id: string;
@@ -254,6 +308,21 @@ export const UpsertSharedSourceSchema = z.object({
 
 export type UpsertSharedSourceInput = z.input<typeof UpsertSharedSourceSchema>;
 
+export const UpsertDiscoveredDocumentSchema = z.object({
+  companyName: z.string().trim().min(1).max(200),
+  domain: z.string().trim().min(1).max(255),
+  documentTitle: z.string().trim().min(1).max(255),
+  category: DocumentCategorySchema,
+  sourceUrl: z.string().trim().min(1),
+  description: z.string().max(500).default(""),
+  locale: z.string().trim().min(2).max(16).default("en"),
+  region: z.string().trim().min(2).max(64).default("Global"),
+});
+
+export type UpsertDiscoveredDocumentInput = z.input<
+  typeof UpsertDiscoveredDocumentSchema
+>;
+
 export const UpdateSharedSourceBaselineSchema = z.object({
   sharedSourceId: z.string().trim().min(1),
   checkedAtIso: IsoTimestampSchema,
@@ -276,6 +345,9 @@ export const SubscribeUserToSourceSchema = z.object({
   documentTitle: z.string().trim().min(1).max(255),
   category: DocumentCategorySchema.default("pricing"),
   sourceUrl: z.string().trim().min(1),
+  contextMonitorId: z.string().trim().min(1).optional(),
+  contextWatchToken: z.string().trim().min(1).optional(),
+  contextWebhookSecretEncrypted: z.string().trim().min(1).optional(),
   nowIso: IsoTimestampSchema.optional(),
 });
 
@@ -305,7 +377,9 @@ export const RecordDetectedChangeSchema = z.object({
   addedCount: z.number().int().min(0),
   removedCount: z.number().int().min(0),
   diff: z.unknown(),
-  aiStatus: z.enum(["disabled", "pending", "completed", "failed"]).default("disabled"),
+  aiStatus: z
+    .enum(["disabled", "pending", "completed", "failed"])
+    .default("disabled"),
   aiModel: z.string().trim().min(1).nullable().default(null),
   aiSummary: z.string().nullable().default(null),
   aiCitations: z.unknown().nullable().default(null),
@@ -400,6 +474,19 @@ interface SharedSourceRow {
   created_at: PgTimestamp;
   updated_at: PgTimestamp;
   is_new?: boolean;
+}
+
+interface DiscoveredDocumentRow {
+  id: string;
+  company_name: string;
+  domain: string;
+  document_title: string;
+  category: DocumentCategory;
+  canonical_url: string;
+  description: string;
+  locale: string;
+  region: string;
+  created_at: PgTimestamp;
 }
 
 interface UserSubscriptionRow {
@@ -563,6 +650,23 @@ function mapSharedSource(row: SharedSourceRow): SharedSourceRecord {
     lastBaselineText: row.last_baseline_text,
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
+  };
+}
+
+function mapDiscoveredDocument(
+  row: DiscoveredDocumentRow,
+): DiscoveredDocumentRecord {
+  return {
+    id: row.id,
+    companyName: row.company_name,
+    domain: row.domain,
+    documentTitle: row.document_title,
+    category: row.category,
+    canonicalUrl: row.canonical_url,
+    description: row.description,
+    locale: row.locale,
+    region: row.region,
+    createdAt: toIso(row.created_at),
   };
 }
 
@@ -770,7 +874,10 @@ export class PostgresRepository {
   // -------------------------------------------------------------------------
 
   public async findAdminByEmail(email: string): Promise<AdminRecord | null> {
-    const normalized = parseOrThrow(z.string().trim().email(), email).toLowerCase();
+    const normalized = parseOrThrow(
+      z.string().trim().email(),
+      email,
+    ).toLowerCase();
     const result = await this.db.query<AdminRow>(
       `SELECT id, email, display_name, password_hash, created_at, updated_at
        FROM admins
@@ -794,7 +901,10 @@ export class PostgresRepository {
     );
     const row = result.rows[0];
     if (!row) {
-      throw new RepositoryError("INTERNAL_ERROR", "Failed to create admin account.");
+      throw new RepositoryError(
+        "INTERNAL_ERROR",
+        "Failed to create admin account.",
+      );
     }
     return mapAdmin(row);
   }
@@ -810,7 +920,11 @@ export class PostgresRepository {
            updated_at = NOW()
        WHERE id = $1
        RETURNING id, email, display_name, password_hash, created_at, updated_at`,
-      [validated.adminId, validated.displayName ?? null, validated.passwordHash ?? null],
+      [
+        validated.adminId,
+        validated.displayName ?? null,
+        validated.passwordHash ?? null,
+      ],
     );
     const row = result.rows[0];
     return row ? mapAdmin(row) : null;
@@ -821,7 +935,10 @@ export class PostgresRepository {
   // -------------------------------------------------------------------------
 
   public async findUserByEmail(email: string): Promise<UserRecord | null> {
-    const normalized = parseOrThrow(z.string().trim().email(), email).toLowerCase();
+    const normalized = parseOrThrow(
+      z.string().trim().email(),
+      email,
+    ).toLowerCase();
     const result = await this.db.query<UserRow>(
       `SELECT ${USER_SELECT_COLUMNS}
        FROM users
@@ -872,7 +989,10 @@ export class PostgresRepository {
     );
     const row = result.rows[0];
     if (!row) {
-      throw new RepositoryError("INTERNAL_ERROR", "Failed to create user account.");
+      throw new RepositoryError(
+        "INTERNAL_ERROR",
+        "Failed to create user account.",
+      );
     }
     return mapUser(row);
   }
@@ -939,6 +1059,8 @@ export class PostgresRepository {
       category: validated.category,
       canonicalUrl: normalizedUrl.canonicalUrl,
       contextMonitorId: validated.contextMonitorId ?? null,
+      contextWatchToken: null,
+      contextWebhookSecretEncrypted: null,
       status: validated.status,
       checkFrequency: validated.checkFrequency,
     }).then((res) => res.source);
@@ -951,6 +1073,654 @@ export class PostgresRepository {
        ORDER BY created_at DESC`,
     );
     return result.rows.map(mapSharedSource);
+  }
+
+  public async getSharedSource(
+    sourceId: string,
+  ): Promise<SharedSourceRecord | null> {
+    const id = parseOrThrow(z.string().trim().min(1), sourceId);
+    const result = await this.db.query<SharedSourceRow>(
+      `SELECT ${SHARED_SOURCE_SELECT_COLUMNS}
+       FROM shared_sources
+       WHERE id = $1`,
+      [id],
+    );
+    const row = result.rows[0];
+    return row ? mapSharedSource(row) : null;
+  }
+
+  public async getContextMonitorBinding(
+    sourceUrl: string,
+  ): Promise<ContextMonitorBindingRecord> {
+    const canonicalUrl = validateAndNormalizePublicUrl(sourceUrl).canonicalUrl;
+    const result = await this.db.query<{
+      id: string;
+      context_monitor_id: string | null;
+      context_watch_token: string | null;
+      context_webhook_secret_encrypted: string | null;
+      context_monitor_state: ContextMonitorBindingRecord["state"];
+    }>(
+      `SELECT id, context_monitor_id, context_watch_token,
+              context_webhook_secret_encrypted, context_monitor_state
+       FROM shared_sources
+       WHERE canonical_url = $1`,
+      [canonicalUrl],
+    );
+    const row = result.rows[0];
+    return {
+      sourceId: row?.id ?? null,
+      monitorId: row?.context_monitor_id ?? null,
+      watchToken: row?.context_watch_token ?? null,
+      encryptedWebhookSecret: row?.context_webhook_secret_encrypted ?? null,
+      state: row?.context_monitor_state ?? "not_configured",
+    };
+  }
+
+  public async getContextMonitorRoute(
+    watchToken: string,
+  ): Promise<ContextMonitorRouteRecord | null> {
+    const token = parseOrThrow(z.string().trim().min(1).max(128), watchToken);
+    const result = await this.db.query<
+      SharedSourceRow & {
+        context_monitor_id: string | null;
+        context_webhook_secret_encrypted: string | null;
+      }
+    >(
+      `SELECT ${SHARED_SOURCE_SELECT_COLUMNS},
+              context_webhook_secret_encrypted
+       FROM shared_sources
+       WHERE context_watch_token = $1`,
+      [token],
+    );
+    const row = result.rows[0];
+    if (!row?.context_monitor_id || !row.context_webhook_secret_encrypted) {
+      return null;
+    }
+    return {
+      source: mapSharedSource(row),
+      providerMonitorId: row.context_monitor_id,
+      encryptedWebhookSecret: row.context_webhook_secret_encrypted,
+    };
+  }
+
+  public async getSharedSourceBaseline(
+    sourceId: string,
+  ): Promise<SharedSourceBaselineRecord | null> {
+    const id = parseOrThrow(z.string().trim().min(1), sourceId);
+    const result = await this.db.query<{
+      id: string;
+      canonical_url: string;
+      context_monitor_id: string | null;
+      last_checked_at: PgTimestamp | null;
+      last_baseline_quality: string | null;
+      last_baseline_hash: string | null;
+      last_baseline_text: string | null;
+    }>(
+      `SELECT id, canonical_url, context_monitor_id, last_checked_at,
+              last_baseline_quality, last_baseline_hash, last_baseline_text
+       FROM shared_sources
+       WHERE id = $1`,
+      [id],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      canonicalUrl: row.canonical_url,
+      contextMonitorId: row.context_monitor_id,
+      lastCheckedAt: toNullableIso(row.last_checked_at),
+      quality: row.last_baseline_quality,
+      contentHash: row.last_baseline_hash,
+      normalizedText: row.last_baseline_text,
+    };
+  }
+
+  public async listMonitorSubscribers(
+    sourceId: string,
+  ): Promise<readonly MonitorSubscriberRecord[]> {
+    const id = parseOrThrow(z.string().trim().min(1), sourceId);
+    const result = await this.db.query<{
+      subscription_id: string;
+      user_id: string;
+      email_normalized: string;
+      alert_language: "en" | "fr";
+      email_alerts_enabled: boolean;
+      status: UserSubscriptionStatus;
+      expires_at: PgTimestamp;
+    }>(
+      `SELECT us.id AS subscription_id, us.user_id, u.email_normalized,
+              u.alert_language, u.email_alerts_enabled, us.status, us.expires_at
+       FROM user_subscriptions us
+       INNER JOIN users u ON u.id = us.user_id
+       WHERE us.shared_source_id = $1
+         AND us.status IN ('active', 'expiring', 'paused')
+         AND u.status = 'active'
+       ORDER BY us.created_at`,
+      [id],
+    );
+    return result.rows.map((row) => ({
+      subscriptionId: row.subscription_id,
+      userId: row.user_id,
+      email: row.email_normalized,
+      alertLanguage: row.alert_language,
+      emailAlertsEnabled: row.email_alerts_enabled,
+      status: row.status,
+      expiresAt: toIso(row.expires_at),
+    }));
+  }
+
+  public async getDiscoveredDocumentsByIds(
+    ids: readonly string[],
+  ): Promise<readonly DiscoveredDocumentRecord[]> {
+    const validIds = parseOrThrow(
+      z
+        .array(z.string().trim().min(1))
+        .min(1)
+        .max(3)
+        .refine((values) => new Set(values).size === values.length),
+      ids,
+    );
+    const result = await this.db.query<DiscoveredDocumentRow>(
+      `SELECT id, company_name, domain, document_title, category, canonical_url,
+              description, locale, region, created_at
+       FROM discovered_documents
+       WHERE id::text = ANY($1::text[])`,
+      [validIds],
+    );
+    return result.rows.map(mapDiscoveredDocument);
+  }
+
+  public async withContextMonitorLocks<T>(
+    sourceUrls: readonly string[],
+    callback: () => Promise<T>,
+    options: { readonly reserveCapacityLock?: boolean } = {},
+  ): Promise<T> {
+    const canonicalUrls = [
+      ...new Set(
+        sourceUrls.map(
+          (url) => validateAndNormalizePublicUrl(url).canonicalUrl,
+        ),
+      ),
+    ].sort();
+    const lockKeys = [
+      ...(options.reserveCapacityLock === false
+        ? []
+        : ["context-monitor-capacity"]),
+      ...canonicalUrls.map((url) => `context-monitor:${url}`),
+    ];
+    const deadline = Date.now() + 30_000;
+
+    while (true) {
+      const client = await this.db.connect();
+      let transactionStarted = false;
+      let clientReleased = false;
+      try {
+        await client.query("BEGIN");
+        transactionStarted = true;
+        let acquiredAll = true;
+        for (const key of lockKeys) {
+          const result = await client.query<{ locked: boolean }>(
+            "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS locked",
+            [key],
+          );
+          if (!result.rows[0]?.locked) {
+            acquiredAll = false;
+            break;
+          }
+        }
+        if (!acquiredAll) {
+          await client.query("ROLLBACK");
+          transactionStarted = false;
+          client.release();
+          clientReleased = true;
+          if (Date.now() >= deadline) {
+            throw new RepositoryError(
+              "RATE_LIMITED",
+              "Monitor activation is busy. Retry shortly.",
+            );
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          continue;
+        }
+
+        const result = await callback();
+        await client.query("COMMIT");
+        transactionStarted = false;
+        client.release();
+        clientReleased = true;
+        return result;
+      } catch (error) {
+        if (transactionStarted) {
+          try {
+            await client.query("ROLLBACK");
+          } catch {
+            // Keep the original operation error when the connection is unavailable.
+          }
+        }
+        if (!clientReleased) client.release();
+        throw error;
+      }
+    }
+  }
+
+  public async assertContextMonitorCapacity(
+    additionalMonitors: number,
+  ): Promise<void> {
+    const additional = parseOrThrow(
+      z.number().int().min(0).max(3),
+      additionalMonitors,
+    );
+    const settingsResult = await this.db.query<{
+      max_active_monitors: number;
+      kill_switch_active: boolean;
+    }>(
+      `SELECT max_active_monitors, kill_switch_active
+       FROM instance_settings
+       WHERE id = 1`,
+    );
+    const settings = settingsResult.rows[0];
+    if (!settings) {
+      throw new RepositoryError(
+        "NOT_FOUND",
+        "Instance monitoring limits are unavailable.",
+      );
+    }
+    if (settings.kill_switch_active) {
+      throw new RepositoryError(
+        "KILL_SWITCH_ACTIVE",
+        "Global kill switch is active. New monitors are blocked.",
+      );
+    }
+    const usedResult = await this.db.query<{ monitor_count: number | string }>(
+      `SELECT COUNT(*) AS monitor_count
+       FROM shared_sources
+       WHERE context_monitor_id IS NOT NULL
+         AND context_monitor_state = 'active'`,
+    );
+    const used = Number(usedResult.rows[0]?.monitor_count ?? Number.NaN);
+    if (
+      !Number.isInteger(used) ||
+      used + additional > settings.max_active_monitors
+    ) {
+      throw new RepositoryError(
+        "BUDGET_EXCEEDED",
+        "The configured active Context.dev monitor limit would be exceeded.",
+      );
+    }
+  }
+
+  public async setContextMonitorState(
+    sourceId: string,
+    state: "active" | "paused" | "failed",
+  ): Promise<void> {
+    const id = parseOrThrow(z.string().trim().min(1), sourceId);
+    const validState = parseOrThrow(
+      z.enum(["active", "paused", "failed"]),
+      state,
+    );
+    const result = await this.db.query(
+      `UPDATE shared_sources
+       SET context_monitor_state = $2,
+           status = CASE WHEN $2 = 'active' THEN 'active' ELSE 'paused' END,
+           updated_at = NOW()
+       WHERE id = $1 AND context_monitor_id IS NOT NULL`,
+      [id, validState],
+    );
+    if (result.rowCount !== 1) {
+      throw new RepositoryError(
+        "NOT_FOUND",
+        "Context.dev monitor binding could not be updated.",
+      );
+    }
+  }
+
+  public async countActiveMonitorSubscribers(
+    sourceId: string,
+  ): Promise<number> {
+    const id = parseOrThrow(z.string().trim().min(1), sourceId);
+    const result = await this.db.query<{ subscriber_count: number | string }>(
+      `SELECT COUNT(*) AS subscriber_count
+       FROM user_subscriptions
+       WHERE shared_source_id = $1
+         AND status IN ('active', 'expiring')
+         AND expires_at > NOW()`,
+      [id],
+    );
+    const count = Number(result.rows[0]?.subscriber_count ?? Number.NaN);
+    if (!Number.isInteger(count) || count < 0) {
+      throw new RepositoryError(
+        "INTERNAL_ERROR",
+        "Active monitor subscriber count is unavailable.",
+      );
+    }
+    return count;
+  }
+
+  public async getContextWebhookEventStatus(
+    deliveryId: string,
+  ): Promise<"received" | "processing" | "processed" | "failed" | null> {
+    const id = parseOrThrow(z.string().trim().min(1), deliveryId);
+    const result = await this.db.query<{
+      status: "received" | "processing" | "processed" | "failed";
+    }>(`SELECT status FROM webhook_deliveries WHERE delivery_id = $1`, [id]);
+    return result.rows[0]?.status ?? null;
+  }
+
+  public async persistContextWebhookEvent(input: {
+    readonly deliveryId: string;
+    readonly eventType: "change.detected" | "run.completed";
+    readonly watchToken: string;
+    readonly sourceId: string;
+    readonly payloadSha256: string;
+    readonly payloadJson: unknown;
+  }): Promise<{ readonly duplicate: boolean }> {
+    const validated = {
+      deliveryId: parseOrThrow(z.string().trim().min(1), input.deliveryId),
+      eventType: parseOrThrow(
+        z.enum(["change.detected", "run.completed"]),
+        input.eventType,
+      ),
+      watchToken: parseOrThrow(
+        z.string().trim().min(1).max(128),
+        input.watchToken,
+      ),
+      sourceId: parseOrThrow(z.string().trim().min(1), input.sourceId),
+      payloadSha256: parseOrThrow(
+        z.string().regex(/^[a-f0-9]{64}$/),
+        input.payloadSha256,
+      ),
+      payloadJson: JSON.stringify(input.payloadJson),
+    };
+    const inserted = await this.db.query<{ delivery_id: string }>(
+      `INSERT INTO webhook_deliveries (
+         delivery_id, event_type, watch_route_token, shared_source_id,
+         payload_sha256, payload_json, status
+       )
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'received')
+       ON CONFLICT (delivery_id) DO NOTHING
+       RETURNING delivery_id`,
+      [
+        validated.deliveryId,
+        validated.eventType,
+        validated.watchToken,
+        validated.sourceId,
+        validated.payloadSha256,
+        validated.payloadJson,
+      ],
+    );
+    if (inserted.rows[0]) return { duplicate: false };
+    const existing = await this.db.query<{ payload_sha256: string | null }>(
+      `SELECT payload_sha256 FROM webhook_deliveries WHERE delivery_id = $1`,
+      [validated.deliveryId],
+    );
+    if (existing.rows[0]?.payload_sha256 !== validated.payloadSha256) {
+      throw new RepositoryError(
+        "INVALID_INPUT",
+        "A Context.dev event ID was reused with a different payload.",
+      );
+    }
+    return { duplicate: true };
+  }
+
+  public async claimContextWebhookEvent(
+    deliveryId: string,
+  ): Promise<PersistedContextWebhookRecord | null> {
+    const id = parseOrThrow(z.string().trim().min(1), deliveryId);
+    const result = await this.db.query<{
+      delivery_id: string;
+      event_type: "change.detected" | "run.completed";
+      shared_source_id: string;
+      payload_json: unknown;
+      attempts: number;
+    }>(
+      `UPDATE webhook_deliveries
+       SET status = 'processing',
+           attempts = attempts + 1,
+           processing_started_at = NOW(),
+           last_error = NULL
+       WHERE delivery_id = $1
+         AND (
+           status IN ('received', 'failed')
+           OR (status = 'processing'
+               AND processing_started_at < NOW() - INTERVAL '5 minutes')
+         )
+       RETURNING delivery_id, event_type, shared_source_id, payload_json, attempts`,
+      [id],
+    );
+    const row = result.rows[0];
+    if (!row?.shared_source_id || !row.payload_json) return null;
+    return {
+      deliveryId: row.delivery_id,
+      eventType: row.event_type,
+      sourceId: row.shared_source_id,
+      payloadJson: row.payload_json,
+      attempts: row.attempts,
+    };
+  }
+
+  public async completeContextWebhookEvent(deliveryId: string): Promise<void> {
+    const result = await this.db.query(
+      `UPDATE webhook_deliveries
+       SET status = 'processed', processed_at = NOW(),
+           processing_started_at = NULL, last_error = NULL
+       WHERE delivery_id = $1 AND status = 'processing'`,
+      [parseOrThrow(z.string().trim().min(1), deliveryId)],
+    );
+    if (result.rowCount !== 1) {
+      throw new RepositoryError(
+        "NOT_FOUND",
+        "Context.dev webhook event could not be marked processed.",
+      );
+    }
+  }
+
+  public async failContextWebhookEvent(
+    deliveryId: string,
+    error: string,
+  ): Promise<void> {
+    await this.db.query(
+      `UPDATE webhook_deliveries
+       SET status = 'failed', processing_started_at = NULL, last_error = $2
+       WHERE delivery_id = $1 AND status = 'processing'`,
+      [
+        parseOrThrow(z.string().trim().min(1), deliveryId),
+        parseOrThrow(z.string().trim().min(1).max(1000), error),
+      ],
+    );
+  }
+
+  public async upsertDiscoveredDocuments(
+    inputs: readonly UpsertDiscoveredDocumentInput[],
+  ): Promise<readonly DiscoveredDocumentRecord[]> {
+    if (inputs.length > 6) {
+      throw new RepositoryError(
+        "INVALID_INPUT",
+        "At most six discovered documents can be stored per request.",
+      );
+    }
+
+    return this.db.withTransaction(async (tx) => {
+      const records: DiscoveredDocumentRecord[] = [];
+      for (const input of inputs) {
+        const validated = parseOrThrow(UpsertDiscoveredDocumentSchema, input);
+        const normalizedUrl = validateAndNormalizePublicUrl(
+          validated.sourceUrl,
+        );
+        const result = await tx.query<DiscoveredDocumentRow>(
+          `INSERT INTO discovered_documents (
+             company_name, domain, document_title, category, canonical_url,
+             description, locale, region
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (canonical_url)
+           DO UPDATE SET
+             company_name = EXCLUDED.company_name,
+             domain = EXCLUDED.domain,
+             document_title = EXCLUDED.document_title,
+             category = EXCLUDED.category,
+             description = EXCLUDED.description,
+             locale = EXCLUDED.locale,
+             region = EXCLUDED.region,
+             updated_at = NOW()
+           RETURNING id, company_name, domain, document_title, category,
+                     canonical_url, description, locale, region, created_at`,
+          [
+            validated.companyName,
+            validated.domain.toLowerCase(),
+            validated.documentTitle,
+            validated.category,
+            normalizedUrl.canonicalUrl,
+            validated.description,
+            validated.locale,
+            validated.region,
+          ],
+        );
+        const row = result.rows[0];
+        if (!row) {
+          throw new RepositoryError(
+            "INTERNAL_ERROR",
+            "Failed to persist a discovered document.",
+          );
+        }
+        records.push(mapDiscoveredDocument(row));
+      }
+      return records;
+    });
+  }
+
+  public async listDiscoveredDocuments(params: {
+    readonly domain: string;
+    readonly categories: readonly DocumentCategory[];
+  }): Promise<readonly DiscoveredDocumentRecord[]> {
+    const result = await this.db.query<DiscoveredDocumentRow>(
+      `SELECT id, company_name, domain, document_title, category, canonical_url,
+              description, locale, region, created_at
+       FROM discovered_documents
+       WHERE domain = $1 AND category = ANY($2::text[])
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [params.domain.toLowerCase(), [...params.categories]],
+    );
+    return result.rows.map(mapDiscoveredDocument);
+  }
+
+  public async reserveDiscoveryCredits(
+    credits: number,
+    userId: string,
+  ): Promise<{ readonly reservationId: string }> {
+    const validatedCredits = parseOrThrow(
+      z.number().int().min(1).max(3),
+      credits,
+    );
+    const validatedUserId = parseOrThrow(z.string().trim().min(1), userId);
+    const periodMonth = new Date().toISOString().slice(0, 7);
+    return this.db.withTransaction(async (tx) => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        `discovery-budget:${periodMonth}`,
+      ]);
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        `discovery:${validatedUserId}`,
+      ]);
+      const requestCount = await tx.query<{
+        request_count: number | string;
+      }>(
+        `SELECT COUNT(*) AS request_count
+         FROM discovery_requests
+         WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '1 hour'`,
+        [validatedUserId],
+      );
+      if (Number(requestCount.rows[0]?.request_count ?? 0) >= 5) {
+        throw new RepositoryError(
+          "RATE_LIMITED",
+          "Discovery request limit reached. Try again later.",
+        );
+      }
+
+      const settings = await tx.query<
+        Pick<InstanceSettingsRow, "monthly_credit_cap">
+      >(`SELECT monthly_credit_cap FROM instance_settings WHERE id = 1`);
+      const monthlyCap = settings.rows[0]?.monthly_credit_cap;
+      if (monthlyCap === undefined) {
+        throw new RepositoryError(
+          "NOT_FOUND",
+          "Instance settings are unavailable; discovery budget cannot be verified.",
+        );
+      }
+
+      const usage = await tx.query<{ used_credits: number | string | null }>(
+        `SELECT COALESCE(
+           SUM(CASE
+             WHEN status = 'reserved' THEN credits_reserved
+             ELSE COALESCE(credits_actual, credits_reserved)
+           END),
+           0
+         ) AS used_credits
+         FROM budget_ledger
+         WHERE period_month = $1 AND status <> 'refunded'`,
+        [periodMonth],
+      );
+      const usedCredits = Number(usage.rows[0]?.used_credits ?? 0);
+      if (
+        !Number.isFinite(usedCredits) ||
+        usedCredits + validatedCredits > monthlyCap
+      ) {
+        throw new RepositoryError(
+          "BUDGET_EXCEEDED",
+          "The monthly Context.dev discovery credit cap would be exceeded.",
+        );
+      }
+
+      await tx.query(`INSERT INTO discovery_requests (user_id) VALUES ($1)`, [
+        validatedUserId,
+      ]);
+      const reservation = await tx.query<{ id: string }>(
+        `INSERT INTO budget_ledger (
+           period_month, operation, credits_reserved, status
+         )
+         VALUES ($1, 'discovery', $2, 'reserved')
+         RETURNING id`,
+        [periodMonth, validatedCredits],
+      );
+      const row = reservation.rows[0];
+      if (!row) {
+        throw new RepositoryError(
+          "INTERNAL_ERROR",
+          "Failed to reserve discovery credits.",
+        );
+      }
+      return { reservationId: row.id };
+    });
+  }
+
+  public async settleDiscoveryCredits(
+    reservationId: string,
+    actualCredits: number,
+  ): Promise<void> {
+    const validatedCredits = parseOrThrow(
+      z.number().int().min(0).max(3),
+      actualCredits,
+    );
+    const result = await this.db.query(
+      `UPDATE budget_ledger
+       SET credits_actual = $2, status = 'settled'
+       WHERE id = $1 AND operation = 'discovery' AND status = 'reserved'`,
+      [reservationId, validatedCredits],
+    );
+    if (result.rowCount !== 1) {
+      throw new RepositoryError(
+        "NOT_FOUND",
+        "Discovery credit reservation could not be settled.",
+      );
+    }
+  }
+
+  public async refundDiscoveryCredits(reservationId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE budget_ledger
+       SET status = 'refunded'
+       WHERE id = $1 AND operation = 'discovery' AND status = 'reserved'`,
+      [reservationId],
+    );
   }
 
   public async updateSharedSourceBaseline(
@@ -978,6 +1748,26 @@ export class PostgresRepository {
     );
     const row = result.rows[0];
     return row ? mapSharedSource(row) : null;
+  }
+
+  public async markSharedSourceChecked(
+    sourceId: string,
+    checkedAtIso: string,
+  ): Promise<void> {
+    const id = parseOrThrow(z.string().trim().min(1), sourceId);
+    const checkedAt = parseOrThrow(IsoTimestampSchema, checkedAtIso);
+    const result = await this.db.query(
+      `UPDATE shared_sources
+       SET last_checked_at = $2::timestamptz, updated_at = NOW()
+       WHERE id = $1`,
+      [id, checkedAt],
+    );
+    if (result.rowCount !== 1) {
+      throw new RepositoryError(
+        "NOT_FOUND",
+        "Monitored source could not be marked checked.",
+      );
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1028,13 +1818,17 @@ export class PostgresRepository {
         documentTitle: validated.documentTitle,
         category: validated.category,
         canonicalUrl: normalizedUrl.canonicalUrl,
-        contextMonitorId: null,
+        contextMonitorId: validated.contextMonitorId ?? null,
+        contextWatchToken: validated.contextWatchToken ?? null,
+        contextWebhookSecretEncrypted:
+          validated.contextWebhookSecretEncrypted ?? null,
         status: "active",
         checkFrequency: "daily",
       });
 
       const expiresAtIso = new Date(
-        nowDate.getTime() + settingsRow.default_window_days * 24 * 60 * 60 * 1000,
+        nowDate.getTime() +
+          settingsRow.default_window_days * 24 * 60 * 60 * 1000,
       ).toISOString();
 
       const subResult = await tx.query<UserSubscriptionRow>(
@@ -1062,6 +1856,107 @@ export class PostgresRepository {
         reusedSharedSource: !upsertedSource.isNew,
       };
     });
+  }
+
+  public async mutateUserSubscription(input: {
+    readonly id: string;
+    readonly userId: string;
+    readonly action: "renew" | "cancel" | "toggle_pause";
+  }): Promise<UserSubscriptionWithSourceRecord | null> {
+    const id = parseOrThrow(z.string().trim().min(1), input.id);
+    const userId = parseOrThrow(z.string().trim().min(1), input.userId);
+    const action = parseOrThrow(
+      z.enum(["renew", "cancel", "toggle_pause"]),
+      input.action,
+    );
+    return this.db.withTransaction(async (tx) => {
+      const settings = await tx.query<{
+        default_window_days: number;
+        kill_switch_active: boolean;
+      }>(
+        `SELECT default_window_days, kill_switch_active
+         FROM instance_settings WHERE id = 1`,
+      );
+      const settingsRow = settings.rows[0];
+      if (!settingsRow) {
+        throw new RepositoryError(
+          "NOT_FOUND",
+          "Instance settings are unavailable.",
+        );
+      }
+      if (action === "renew" && settingsRow.kill_switch_active) {
+        throw new RepositoryError(
+          "KILL_SWITCH_ACTIVE",
+          "Global kill switch is active. Subscriptions cannot be renewed.",
+        );
+      }
+
+      const actionSql =
+        action === "cancel"
+          ? `status = 'cancelled'`
+          : action === "renew"
+            ? `status = 'active',
+               expires_at = GREATEST(
+                 expires_at,
+                 NOW() + ($3::integer * INTERVAL '1 day')
+               )`
+            : `status = CASE WHEN status = 'paused' THEN 'active' ELSE 'paused' END`;
+      const params =
+        action === "renew"
+          ? [id, userId, settingsRow.default_window_days]
+          : [id, userId];
+      await tx.query(
+        `UPDATE user_subscriptions
+         SET ${actionSql}, updated_at = NOW()
+         WHERE id = $1 AND user_id = $2
+           AND status <> 'cancelled'
+           ${action === "toggle_pause" ? "AND status IN ('active', 'paused')" : ""}`,
+        params,
+      );
+      const result = await tx.query<UserSubscriptionWithSourceRow>(
+        `SELECT
+           us.id, us.user_id, us.shared_source_id, us.status, us.expires_at,
+           us.created_at, us.updated_at, ss.company_name, ss.domain, ss.logo_url,
+           ss.invert_in_dark, ss.document_title, ss.category, ss.canonical_url,
+           ss.status AS source_status, ss.last_checked_at
+         FROM user_subscriptions us
+         INNER JOIN shared_sources ss ON ss.id = us.shared_source_id
+         WHERE us.id = $1 AND us.user_id = $2`,
+        [id, userId],
+      );
+      const row = result.rows[0];
+      return row ? mapUserSubscriptionWithSource(row) : null;
+    });
+  }
+
+  public async restoreUserSubscription(input: {
+    readonly id: string;
+    readonly userId: string;
+    readonly status: UserSubscriptionStatus;
+    readonly expiresAt: string;
+  }): Promise<void> {
+    const id = parseOrThrow(z.string().trim().min(1), input.id);
+    const userId = parseOrThrow(z.string().trim().min(1), input.userId);
+    const status = parseOrThrow(
+      z.enum(["active", "expiring", "paused", "expired", "cancelled"]),
+      input.status,
+    );
+    const expiresAt = parseOrThrow(
+      z.string().datetime({ offset: true }),
+      input.expiresAt,
+    );
+    const result = await this.db.query(
+      `UPDATE user_subscriptions
+       SET status = $3, expires_at = $4::timestamptz, updated_at = NOW()
+       WHERE id = $1 AND user_id = $2`,
+      [id, userId, status, expiresAt],
+    );
+    if (result.rowCount !== 1) {
+      throw new RepositoryError(
+        "NOT_FOUND",
+        "Subscription state could not be restored after monitor failure.",
+      );
+    }
   }
 
   public async listUserSubscriptions(
@@ -1199,13 +2094,18 @@ export class PostgresRepository {
         validated.aiStatus,
         validated.aiModel,
         validated.aiSummary,
-        validated.aiCitations === null ? null : JSON.stringify(validated.aiCitations),
+        validated.aiCitations === null
+          ? null
+          : JSON.stringify(validated.aiCitations),
         detectedAtIso,
       ],
     );
     const row = result.rows[0];
     if (!row) {
-      throw new RepositoryError("INTERNAL_ERROR", "Failed to record detected change.");
+      throw new RepositoryError(
+        "INTERNAL_ERROR",
+        "Failed to record detected change.",
+      );
     }
     return mapDetectedChange(row);
   }
@@ -1258,7 +2158,10 @@ export class PostgresRepository {
     );
     const row = result.rows[0];
     if (!row) {
-      throw new RepositoryError("INTERNAL_ERROR", "Failed to store auth token.");
+      throw new RepositoryError(
+        "INTERNAL_ERROR",
+        "Failed to store auth token.",
+      );
     }
     return mapAuthToken(row);
   }
@@ -1383,7 +2286,10 @@ export class PostgresRepository {
     );
     const row = result.rows[0];
     if (!row) {
-      throw new RepositoryError("INTERNAL_ERROR", "Failed to upsert OAuth connection.");
+      throw new RepositoryError(
+        "INTERNAL_ERROR",
+        "Failed to upsert OAuth connection.",
+      );
     }
     return mapOAuthConnection(row);
   }
@@ -1403,6 +2309,8 @@ export class PostgresRepository {
       readonly category: DocumentCategory;
       readonly canonicalUrl: string;
       readonly contextMonitorId: string | null;
+      readonly contextWatchToken: string | null;
+      readonly contextWebhookSecretEncrypted: string | null;
       readonly status: "active" | "paused";
       readonly checkFrequency: "daily" | "weekly";
     },
@@ -1417,13 +2325,26 @@ export class PostgresRepository {
          category,
          canonical_url,
          context_monitor_id,
+         context_watch_token,
+         context_webhook_secret_encrypted,
+         context_monitor_state,
          status,
          check_frequency
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (canonical_url)
        DO UPDATE SET
          context_monitor_id = COALESCE(EXCLUDED.context_monitor_id, shared_sources.context_monitor_id),
+         context_watch_token = COALESCE(EXCLUDED.context_watch_token, shared_sources.context_watch_token),
+         context_webhook_secret_encrypted = COALESCE(
+           EXCLUDED.context_webhook_secret_encrypted,
+           shared_sources.context_webhook_secret_encrypted
+         ),
+         context_monitor_state = CASE
+           WHEN EXCLUDED.context_monitor_id IS NOT NULL THEN 'active'
+           ELSE shared_sources.context_monitor_state
+         END,
+         status = 'active',
          updated_at = NOW()
        RETURNING ${SHARED_SOURCE_SELECT_COLUMNS}, (xmax = 0) AS is_new`,
       [
@@ -1435,13 +2356,19 @@ export class PostgresRepository {
         params.category,
         params.canonicalUrl,
         params.contextMonitorId,
+        params.contextWatchToken,
+        params.contextWebhookSecretEncrypted,
+        params.contextMonitorId === null ? "not_configured" : "active",
         params.status,
         params.checkFrequency,
       ],
     );
     const row = result.rows[0];
     if (!row) {
-      throw new RepositoryError("INTERNAL_ERROR", "Failed to upsert shared source.");
+      throw new RepositoryError(
+        "INTERNAL_ERROR",
+        "Failed to upsert shared source.",
+      );
     }
     return {
       source: mapSharedSource(row),
