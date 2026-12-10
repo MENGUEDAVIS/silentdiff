@@ -1,5 +1,8 @@
 # Deploying SilentDiff on a Production Linux Server
 
+> **Context.dev supports this work** through its ambassador program. SilentDiff uses Context.dev to read pages that change over time. New Context.dev accounts get **25% off for 6 months** with the code `DAVIS25OFF` or [this link](https://link.context.dev/davis-jerry).
+
+
 This guide deploys SilentDiff on a single Linux server with a custom subdomain (for example, `radar.example.com`) and automatic Let's Encrypt HTTPS via Caddy.
 
 ## 1. Prerequisites

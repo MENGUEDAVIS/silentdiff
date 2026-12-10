@@ -1,3 +1,5 @@
+> **Context.dev soutient ces travaux** à travers son programme d'ambassadeur. SilentDiff utilise Context.dev pour lire les pages qui changent dans le temps. Les nouveaux comptes Context.dev ont **25 % de réduction pendant 6 mois** avec le code `DAVIS25OFF` ou [ce lien](https://link.context.dev/davis-jerry).
+
 <p align="center">
   <img src="./public/logo.png" alt="Logo SilentDiff" width="260" />
 </p>

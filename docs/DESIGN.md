@@ -1,5 +1,8 @@
 # SilentDiff — Revised Design System (v2)
 
+> **Context.dev supports this work** through its ambassador program. SilentDiff uses Context.dev to read pages that change over time. New Context.dev accounts get **25% off for 6 months** with the code `DAVIS25OFF` or [this link](https://link.context.dev/davis-jerry).
+
+
 **Status:** Phase 1 Revision — Ready for owner review (2026-12-06)  
 **Guiding Principle:** *Make the complexity invisible, not absent.*  
 **Target accessibility:** WCAG 2.2 AA · Responsive 320px–1440px+ · English & French
