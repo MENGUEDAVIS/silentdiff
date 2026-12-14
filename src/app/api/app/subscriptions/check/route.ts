@@ -2,13 +2,11 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
-import { listUserSubscriptions } from "@/application/runtime-state";
 import { loadConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
-import { toLiveSubscription } from "@/application/subscription-view";
-import { assessCaptureQuality } from "@/domain/capture-quality";
-import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
-
+import { listSubscriptionsForUser } from "@/application/subscription-view";
+import { checkSource } from "@/application/check-source";
+import { deliverPendingChanges } from "@/application/deliver-changes";
 const CheckSubSchema = z.object({
   id: z.string().min(1),
 });
@@ -40,34 +38,43 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
 
-  const sub = config.demoMode
-    ? listUserSubscriptions(session.userId).find((s) => s.id === parsed.data.id)
-    : (
-        await getRuntimePostgresRepository().listUserSubscriptions(
-          session.userId,
-        )
-      )
-        .map(toLiveSubscription)
-        .find((s) => s.id === parsed.data.id);
-  if (!sub) {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  try {
+    const sub = (await listSubscriptionsForUser(session.userId, config)).find(
+      (item) => item.id === parsed.data.id,
+    );
+    if (!sub) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    if (config.demoMode) {
+      return NextResponse.json({
+        ok: true,
+        simulated: true,
+        subscriptionId: sub.id,
+        status: "no_change",
+      });
+    }
+    const repository = getRuntimePostgresRepository();
+    const result = await checkSource(repository, config, sub.sharedSourceId, {
+      trigger: "manual",
+      userId: session.userId,
+    });
+    if (!result)
+      return NextResponse.json({ error: "MONITOR_INACTIVE" }, { status: 409 });
+    if (result.status === "preserved_baseline") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "INCOMPLETE_CAPTURE",
+          quality: result.quality,
+          httpStatus: result.httpStatus,
+        },
+        { status: 502 },
+      );
+    }
+    if (result.status === "change_detected")
+      await deliverPendingChanges(repository, config, {
+        sourceId: sub.sharedSourceId,
+      });
+    return NextResponse.json({ ok: true, subscriptionId: sub.id, ...result });
+  } catch {
+    return NextResponse.json({ error: "CHECK_FAILED" }, { status: 503 });
   }
-
-  const fetched = await fetchPublicDocumentSafely(sub.sourceUrl);
-  const assessment = assessCaptureQuality({
-    httpStatus: fetched.httpStatus,
-    rawHtml: fetched.rawHtml,
-    extractedText: fetched.extractedText,
-    provenance: "live_raw_html",
-  });
-
-  return NextResponse.json({
-    ok: assessment.quality === "complete_capture",
-    subscriptionId: sub.id,
-    httpStatus: fetched.httpStatus,
-    quality: assessment.quality,
-    extractedChars: fetched.extractedText.length,
-    checkedAtIso: new Date().toISOString(),
-    diagnostics: assessment.diagnostics,
-  });
 }

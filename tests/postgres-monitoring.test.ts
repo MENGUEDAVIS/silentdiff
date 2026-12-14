@@ -1,3 +1,5 @@
+import { checkSource } from "@/application/check-source";
+import { processStoredEvent } from "@/worker/persisted-webhooks";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalEmailProvider, type EmailMessage } from "@/adapters/email";
@@ -186,5 +188,81 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await send()).toEqual({ sent: 1, failed: 0 });
     expect(explain).toHaveBeenCalledTimes(1);
     expect(await repo.changes.listForUser(userId)).toHaveLength(1);
+  });
+
+  it("replays incomplete webhooks safely and shares a baseline with manual checks", async () => {
+    const { sourceId, userId, unverified } = await setup();
+    const save = async (
+      deliveryId: string,
+      eventType: "change.detected" | "run.completed",
+    ) =>
+      repo.persistContextWebhookEvent({
+        deliveryId,
+        eventType,
+        sourceId,
+        watchToken: "local",
+        payloadSha256: v1.sha256,
+        payloadJson: {
+          id: deliveryId,
+          event: eventType,
+          created_at: v1.observedAtUtc,
+          data: { run: { id: randomUUID() } },
+        },
+      });
+    const read = vi.fn(async () => ({
+      httpStatus: 503,
+      rawHtml: "",
+      extractedText: v2.content,
+      provenance: "live_raw_html" as const,
+    }));
+    const id = randomUUID();
+    expect(await save(id, "change.detected")).toEqual({ duplicate: false });
+    expect(await processStoredEvent(repo, config, id, read)).toBe(false);
+    expect(await repo.pendingWebhookIds()).toContain(id);
+    expect(await repo.changes.listForUser(userId)).toHaveLength(0);
+    read.mockResolvedValue({
+      httpStatus: 200,
+      rawHtml: "",
+      extractedText: v2.content,
+      provenance: "live_raw_html",
+    });
+    expect(await processStoredEvent(repo, config, id, read)).toBe(true);
+    expect(await processStoredEvent(repo, config, id, read)).toBe(true);
+    expect(await repo.pendingWebhookIds()).not.toContain(id);
+    expect(await repo.changes.listForUser(userId)).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    const heartbeat = randomUUID();
+    await save(heartbeat, "run.completed");
+    await pool.query(
+      "UPDATE shared_sources SET last_checked_at=NOW()-INTERVAL '1 day' WHERE id=$1",
+      [sourceId],
+    );
+    const last = (await repo.getSharedSource(sourceId))?.lastCheckedAt;
+    expect(await processStoredEvent(repo, config, heartbeat, read)).toBe(true);
+    expect((await repo.getSharedSource(sourceId))?.lastCheckedAt).not.toBe(
+      last,
+    );
+    expect(
+      await checkSource(repo, config, sourceId, {
+        trigger: "manual",
+        userId: unverified,
+        read,
+      }),
+    ).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockResolvedValue({
+      httpStatus: 200,
+      rawHtml: "",
+      extractedText: v1.content,
+      provenance: "live_raw_html",
+    });
+    expect(
+      await checkSource(repo, config, sourceId, {
+        trigger: "manual",
+        userId,
+        read,
+      }),
+    ).toMatchObject({ status: "change_detected" });
+    expect(await repo.changes.listForUser(userId)).toHaveLength(2);
   });
 });

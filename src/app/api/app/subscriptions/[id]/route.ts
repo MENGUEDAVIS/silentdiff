@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
-import { getSubscriptionForUser } from "@/application/subscriptions-store";
+import { listSubscriptionsForUser } from "@/application/subscription-view";
 import { loadConfig } from "@/config";
 
 export async function GET(
@@ -22,13 +22,12 @@ export async function GET(
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
 
-  const lookup = getSubscriptionForUser(id, session.userId);
-  if (!lookup.ok) {
-    return NextResponse.json(
-      { error: lookup.reason },
-      { status: lookup.reason === "FORBIDDEN" ? 403 : 404 },
-    );
-  }
-
-  return NextResponse.json({ subscription: lookup.subscription });
+  if (session.role !== "user")
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  const subscription = (
+    await listSubscriptionsForUser(session.userId, config)
+  ).find((item) => item.id === id);
+  if (!subscription)
+    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  return NextResponse.json({ subscription });
 }

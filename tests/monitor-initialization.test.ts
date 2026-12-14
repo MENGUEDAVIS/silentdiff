@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initializeActivatedMonitorBaseline } from "@/application/monitor-initialization";
-import { loadConfig } from "@/config";
 import type { UserSubscriptionWithSourceRecord } from "@/db/repository";
 import type { MonitorActivationSuccess } from "@/application/monitor-activation";
 import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
@@ -89,11 +88,6 @@ describe("Context.dev monitor baseline initialization", () => {
         provider: { pauseMonitor },
         activation,
         userId: subscription.userId,
-        config: loadConfig({
-          NODE_ENV: "test",
-          APP_BASE_URL: "https://silentdiff.example",
-          SESSION_SECRET: "test-session-secret-123456",
-        }),
       }),
     ).rejects.toThrow("A complete baseline could not be established");
 

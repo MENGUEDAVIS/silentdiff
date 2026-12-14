@@ -1491,6 +1491,18 @@ export class PostgresRepository {
     return { duplicate: true };
   }
 
+  // Limit automatic retries. A newly signed provider delivery can still recover a failed event.
+  public async pendingWebhookIds(): Promise<readonly string[]> {
+    const { rows } = await this.db.query<{ delivery_id: string }>(
+      `SELECT delivery_id FROM webhook_deliveries
+       WHERE shared_source_id IS NOT NULL AND payload_json IS NOT NULL AND attempts < 5
+         AND (status IN ('received','failed')
+              OR (status='processing' AND processing_started_at < NOW()-INTERVAL '5 minutes'))
+       ORDER BY received_at LIMIT 20`,
+    );
+    return rows.map((row) => row.delivery_id);
+  }
+
   public async claimContextWebhookEvent(
     deliveryId: string,
   ): Promise<PersistedContextWebhookRecord | null> {
@@ -1507,7 +1519,7 @@ export class PostgresRepository {
            attempts = attempts + 1,
            processing_started_at = NOW(),
            last_error = NULL
-       WHERE delivery_id = $1
+       WHERE delivery_id = $1 AND shared_source_id IS NOT NULL AND payload_json IS NOT NULL
          AND (
            status IN ('received', 'failed')
            OR (status = 'processing'
@@ -1810,7 +1822,7 @@ export class PostgresRepository {
     const checkedAt = parseOrThrow(IsoTimestampSchema, checkedAtIso);
     const result = await this.db.query(
       `UPDATE shared_sources
-       SET last_checked_at = $2::timestamptz, updated_at = NOW()
+       SET last_checked_at = GREATEST(last_checked_at, $2::timestamptz), updated_at = NOW()
        WHERE id = $1`,
       [id, checkedAt],
     );

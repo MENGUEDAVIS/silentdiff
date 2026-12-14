@@ -331,7 +331,6 @@ export async function PATCH(request: Request) {
                     config.sessionSecret,
                   ),
                   sourceId: mutation.sharedSourceId,
-                  config,
                 });
               }
               await repository.setContextMonitorState(

@@ -258,7 +258,6 @@ export async function activateSelectedDocuments(params: {
             provider,
             activation,
             userId,
-            config,
           });
           activated.push(activation);
         } catch (error) {

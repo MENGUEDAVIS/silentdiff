@@ -6,7 +6,7 @@ import {
 } from "@/domain/diff";
 import { verifyContextWebhookSignature } from "@/domain/webhook";
 
-const ContextWebhookEnvelopeSchema = z.object({
+export const ContextWebhookEnvelopeSchema = z.object({
   id: z.string().min(1),
   event: z.enum(["change.detected", "run.completed"]),
   created_at: z.string().min(1),
@@ -21,6 +21,7 @@ const ContextWebhookEnvelopeSchema = z.object({
       .optional(),
     run: z
       .object({
+        status: z.string().optional(),
         id: z.string().min(1),
         monitor_id: z.string().min(1).optional(),
       })
@@ -113,9 +114,16 @@ export async function ingestContextWebhook(params: {
     return { status: 400, error: "HEADER_BODY_MISMATCH" };
   }
 
-  const payloadMonitorId =
-    data.monitor_id ?? data.change?.monitor_id ?? data.run?.monitor_id;
-  if (payloadMonitorId && payloadMonitorId !== monitor.providerMonitorId) {
+  const monitorIds = [
+    data.monitor_id,
+    data.change?.monitor_id,
+    data.run?.monitor_id,
+  ];
+  if (
+    monitorIds.some(
+      (value) => value !== undefined && value !== monitor.providerMonitorId,
+    )
+  ) {
     return { status: 401, error: "MONITOR_ID_MISMATCH" };
   }
 

@@ -1,17 +1,8 @@
-import { randomUUID } from "node:crypto";
-import {
-  type BaselineStore,
-  type SubscriberDirectory,
-  createEmailProviderFromConfig,
-  createExplainerFromConfig,
-  processObservedDocumentCapture,
-} from "@/application/change-pipeline";
-import { IdempotentEmailDispatcher } from "@/adapters/email";
+import type { BaselineStore } from "@/application/change-pipeline";
+import { captureSource } from "@/application/check-source";
 import type { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
-import type { AppConfig } from "@/config";
 import type { PostgresRepository } from "@/db/repository";
 import type { MonitorActivationSuccess } from "@/application/monitor-activation";
-import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
 
 type MonitorBaselineRepository = Pick<
   PostgresRepository,
@@ -21,50 +12,17 @@ type MonitorBaselineRepository = Pick<
   | "mutateUserSubscription"
 >;
 
-type MonitorBaselineState = BaselineStore & SubscriberDirectory;
-
 export async function initializeContextMonitorBaseline(params: {
   readonly repository: Pick<PostgresRepository, "getSharedSource">;
-  readonly state: MonitorBaselineState;
+  readonly state: BaselineStore;
   readonly sourceId: string;
-  readonly config: AppConfig;
 }): Promise<void> {
   const source = await params.repository.getSharedSource(params.sourceId);
   if (!source) {
     throw new Error("New Context.dev monitor has no persisted source.");
   }
-  const snapshot = await fetchPublicDocumentSafely(source.canonicalUrl);
-  const emailProvider = createEmailProviderFromConfig(params.config);
-  await processObservedDocumentCapture({
-    source: {
-      sourceId: source.id,
-      companyName: source.companyName,
-      documentTitle: source.documentTitle,
-      sourceUrl: source.canonicalUrl,
-    },
-    versionId: `initial_${randomUUID()}`,
-    httpStatus: snapshot.httpStatus,
-    rawHtml: snapshot.rawHtml,
-    extractedText: snapshot.extractedText,
-    provenance: snapshot.provenance,
-    extractionConfig: {
-      javascriptRendered: snapshot.javascriptRendered ?? false,
-      browserActionsUsed: false,
-    },
-    baselineStore: params.state,
-    subscriberDirectory: params.state,
-    explainer: createExplainerFromConfig(params.config),
-    emailDispatcher: new IdempotentEmailDispatcher(emailProvider),
-    emailProvider,
-    appBaseUrl: params.config.appBaseUrl,
-  });
-  const baseline = await params.state.getBaseline(source.id);
-  if (
-    !baseline ||
-    baseline.quality !== "complete_capture" ||
-    !baseline.contentHash ||
-    baseline.normalizedText === null
-  ) {
+  const result = await captureSource(source, params.state);
+  if (result.status === "preserved_baseline") {
     throw new Error(
       "A complete baseline could not be established for the monitored page.",
     );
@@ -73,11 +31,10 @@ export async function initializeContextMonitorBaseline(params: {
 
 export async function initializeActivatedMonitorBaseline(params: {
   readonly repository: MonitorBaselineRepository;
-  readonly state: MonitorBaselineState;
+  readonly state: BaselineStore;
   readonly provider: Pick<ContextDevMonitorProvider, "pauseMonitor">;
   readonly activation: MonitorActivationSuccess;
   readonly userId: string;
-  readonly config: AppConfig;
 }): Promise<void> {
   try {
     const currentBaseline = await params.repository.getSharedSourceBaseline(
@@ -95,7 +52,6 @@ export async function initializeActivatedMonitorBaseline(params: {
       repository: params.repository,
       state: params.state,
       sourceId: params.activation.sourceId,
-      config: params.config,
     });
   } catch (error) {
     let monitorPaused = false;
