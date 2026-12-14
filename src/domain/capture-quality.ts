@@ -82,7 +82,6 @@ const RESTRICTED_PATTERNS = [
   /just a moment\.\.\./i,
   /enable cookies/i,
   /verify you are human/i,
-  /captcha/i,
 ];
 
 const JS_SHELL_PATTERNS = [
@@ -144,6 +143,22 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
       diagnostics.push(`Access restriction marker matched: ${pat.source}`);
       return { quality: "access_restricted", diagnostics };
     }
+  }
+
+  // Long policies often load a CAPTCHA library in the background. Keep
+  // rejecting short screens, visible prompts and actual challenge widgets.
+  if (
+    /captcha/i.test(text) ||
+    (/captcha/i.test(html) &&
+      (text.length < 2_000 ||
+        /security check|security verification|confirm your identity/i.test(
+          text,
+        ) ||
+        /<(?!script\b|meta\b|link\b)[a-z][^<>]*captcha/i.test(html) ||
+        /captcha\s*\.\s*(?:render|execute)\s*\(/i.test(html)))
+  ) {
+    diagnostics.push("Access restriction marker matched: captcha");
+    return { quality: "access_restricted", diagnostics };
   }
 
   const isArchive =

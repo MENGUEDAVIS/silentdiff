@@ -33,6 +33,41 @@ describe("Capture quality model & baseline integrity guard", () => {
     ).toBe("partial_capture");
   });
 
+  it("accepts a full policy with a dormant CAPTCHA library but rejects verification screens", () => {
+    const policy =
+      "Our terms describe the rights and obligations of each party. ".repeat(
+        50,
+      );
+    const library =
+      '<script>window.settings = {"captchaEnabled":true}</script>';
+    function assess(markup: string, text: string) {
+      return assessCaptureQuality({
+        rawHtml: markup + "<main>" + text + "</main>",
+        extractedText: text,
+        httpStatus: 200,
+        provenance: "live_raw_html",
+      }).quality;
+    }
+    expect(assess(library, policy)).toBe("complete_capture");
+    expect(assess(library, "Continue to view the document. ".repeat(5))).toBe(
+      "access_restricted",
+    );
+    expect(assess(library, "Complete the CAPTCHA to continue. " + policy)).toBe(
+      "access_restricted",
+    );
+    for (const screen of [
+      '<form id="captcha-form"></form>',
+      '<div class="g-recaptcha"></div>',
+      '<script src="/cf-challenge"></script>',
+      '<img src="/captcha.png">',
+      '<body class="captcha-page">',
+      '<script>grecaptcha.render("check")</script>',
+      "<script>hcaptcha.execute()</script>",
+    ]) {
+      expect(assess(screen, policy)).toBe("access_restricted");
+    }
+  });
+
   it.each([204, 206, 301, 304, 400, 408, 451, 502])(
     "never accepts a long error or incomplete body with status %i",
     (httpStatus) => {

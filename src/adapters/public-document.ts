@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
+import { gunzip } from "node:zlib";
 import {
   isBlockedIpAddress,
   UnsafeUrlError,
@@ -67,12 +68,14 @@ export async function requestPublicDocument(
           return;
         }
         const type = response.headers["content-type"];
+        const encoding =
+          response.headers["content-encoding"]?.toLowerCase() ?? "identity";
         if (
           (type &&
             !/^(text\/(html|plain)|application\/xhtml\+xml)(;|$)/i.test(
               type,
             )) ||
-          (response.headers["content-encoding"] ?? "identity") !== "identity"
+          (encoding !== "identity" && encoding !== "gzip")
         ) {
           response.destroy();
           reject(new Error("The document is not supported text."));
@@ -90,8 +93,18 @@ export async function requestPublicDocument(
           chunks.push(chunk);
         });
         response.on("end", () => {
-          if (!response.complete) reject(new Error("Incomplete response."));
-          else resolve(new Response(Buffer.concat(chunks).toString("utf8")));
+          if (!response.complete)
+            return reject(new Error("Incomplete response."));
+          const body = Buffer.concat(chunks);
+          if (encoding === "gzip") {
+            // Some publishers send gzip even when identity was requested.
+            // Cap the uncompressed document as well as the wire response.
+            gunzip(body, { maxOutputLength: MAX_BYTES }, (error, decoded) => {
+              if (error) reject(error);
+              else if (signal.aborted) reject(signal.reason);
+              else resolve(new Response(decoded.toString("utf8")));
+            });
+          } else resolve(new Response(body.toString("utf8")));
         });
       },
     );
