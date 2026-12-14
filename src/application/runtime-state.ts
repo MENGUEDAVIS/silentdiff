@@ -509,15 +509,13 @@ export function addCatalogueSource(params: {
   category: DocumentCategory;
   logoUrl?: string;
   invertInDark?: boolean;
-}): SharedMonitoredSource {
+}): SharedMonitoredSource | null {
   const validated = validateAndNormalizePublicUrl(params.sourceUrl);
   const store = getStore();
   const existing = store.sharedSources.find(
     (s) => s.sourceUrl === validated.canonicalUrl,
   );
-  if (existing) {
-    return existing;
-  }
+  if (existing) return null;
   const source: SharedMonitoredSource = {
     id: `src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     companyName: params.name.trim(),

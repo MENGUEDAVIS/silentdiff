@@ -141,6 +141,7 @@ export interface PersistedContextWebhookRecord {
 }
 
 export interface DiscoveredDocumentRecord {
+  readonly curated: boolean;
   readonly id: string;
   readonly companyName: string;
   readonly domain: string;
@@ -494,6 +495,7 @@ interface SharedSourceRow {
 }
 
 interface DiscoveredDocumentRow {
+  discovered_by: string;
   id: string;
   company_name: string;
   domain: string;
@@ -681,6 +683,7 @@ function mapDiscoveredDocument(
     category: row.category,
     canonicalUrl: row.canonical_url,
     description: row.description,
+    curated: row.discovered_by === "admin",
     locale: row.locale,
     region: row.region,
     createdAt: toIso(row.created_at),
@@ -1168,6 +1171,29 @@ export class PostgresRepository {
   // Shared Sources
   // -------------------------------------------------------------------------
 
+  public async addAdminSource(
+    input: UpsertSharedSourceInput,
+  ): Promise<boolean> {
+    const data = parseOrThrow(UpsertSharedSourceSchema, input);
+    const { canonicalUrl } = validateAndNormalizePublicUrl(data.sourceUrl);
+    const result = await this.db.query(
+      `INSERT INTO shared_sources
+        (company_name, domain, document_title, category, canonical_url, logo_url, invert_in_dark, listed_by_admin)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+       ON CONFLICT (canonical_url) DO NOTHING`,
+      [
+        data.companyName,
+        data.domain.toLowerCase(),
+        data.documentTitle,
+        data.category,
+        canonicalUrl,
+        data.logoUrl,
+        data.invertInDark,
+      ],
+    );
+    return result.rowCount === 1;
+  }
+
   public async upsertSharedSource(
     input: UpsertSharedSourceInput,
   ): Promise<SharedSourceRecord> {
@@ -1202,7 +1228,11 @@ export class PostgresRepository {
     }>(`SELECT id AS "sourceId",company_name AS "companyName",document_title AS "documentTitle",
          canonical_url AS "sourceUrl",status,check_frequency AS "checkFrequency",last_checked_at AS "lastCheck",
          context_monitor_id IS NOT NULL AS bound
-       FROM shared_sources ORDER BY last_checked_at NULLS FIRST, created_at`);
+       FROM shared_sources s
+       WHERE s.context_monitor_id IS NOT NULL OR EXISTS (
+         SELECT 1 FROM eligible_monitor_subscriptions e WHERE e.shared_source_id=s.id
+       )
+       ORDER BY last_checked_at NULLS FIRST, created_at`);
     return rows.map(({ lastCheck, ...source }) => ({
       ...source,
       lastCheckedAtIso: toNullableIso(lastCheck),
@@ -1395,8 +1425,8 @@ export class PostgresRepository {
     );
     const result = await this.db.query<DiscoveredDocumentRow>(
       `SELECT id, company_name, domain, document_title, category, canonical_url,
-              description, locale, region, created_at
-       FROM discovered_documents
+              description, locale, region, created_at, discovered_by
+       FROM discovery_candidates
        WHERE id::text = ANY($1::text[])`,
       [validIds],
     );
@@ -1765,6 +1795,7 @@ export class PostgresRepository {
 
   public async upsertDiscoveredDocuments(
     inputs: readonly UpsertDiscoveredDocumentInput[],
+    origin: "domain" | "direct",
   ): Promise<readonly DiscoveredDocumentRecord[]> {
     if (inputs.length > 6) {
       throw new RepositoryError(
@@ -1783,9 +1814,9 @@ export class PostgresRepository {
         const result = await tx.query<DiscoveredDocumentRow>(
           `INSERT INTO discovered_documents (
              company_name, domain, document_title, category, canonical_url,
-             description, locale, region
+             description, locale, region, discovered_by
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (canonical_url)
            DO UPDATE SET
              company_name = EXCLUDED.company_name,
@@ -1795,9 +1826,11 @@ export class PostgresRepository {
              description = EXCLUDED.description,
              locale = EXCLUDED.locale,
              region = EXCLUDED.region,
+             discovered_by = CASE WHEN EXCLUDED.discovered_by='domain' THEN 'domain'
+                                   ELSE discovered_documents.discovered_by END,
              updated_at = NOW()
            RETURNING id, company_name, domain, document_title, category,
-                     canonical_url, description, locale, region, created_at`,
+                     canonical_url, description, locale, region, created_at, discovered_by`,
           [
             validated.companyName,
             validated.domain.toLowerCase(),
@@ -1807,6 +1840,7 @@ export class PostgresRepository {
             validated.description,
             validated.locale,
             validated.region,
+            origin,
           ],
         );
         const row = result.rows[0];
@@ -1828,10 +1862,11 @@ export class PostgresRepository {
   }): Promise<readonly DiscoveredDocumentRecord[]> {
     const result = await this.db.query<DiscoveredDocumentRow>(
       `SELECT id, company_name, domain, document_title, category, canonical_url,
-              description, locale, region, created_at
-       FROM discovered_documents
+              description, locale, region, created_at, discovered_by
+       FROM discovery_candidates
        WHERE domain = $1 AND category = ANY($2::text[])
-       ORDER BY created_at DESC
+         AND discovered_by IN ('domain','admin')
+       ORDER BY (discovered_by='admin') DESC, created_at DESC
        LIMIT 100`,
       [params.domain.toLowerCase(), [...params.categories]],
     );

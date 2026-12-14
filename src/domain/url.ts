@@ -141,3 +141,14 @@ export function validateAndNormalizePublicUrl(
 
   return { canonicalUrl, hostname, configFingerprint };
 }
+
+export function publicDomain(input: string): string {
+  const url = /^https?:\/\//i.test(input) ? input : `https://${input}`;
+  return validateAndNormalizePublicUrl(url, {
+    allowHttp: true,
+  }).hostname.replace(/^www\./, "");
+}
+
+export function belongsToDomain(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+}

@@ -17,7 +17,11 @@ import {
   type DocumentCategory,
   type VerifiedDocumentCandidate,
 } from "@/domain/discovery";
-import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
+import {
+  publicDomain,
+  UnsafeUrlError,
+  validateAndNormalizePublicUrl,
+} from "@/domain/url";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 
 const CategorySchema = z.enum(DOCUMENT_CATEGORIES);
@@ -39,13 +43,7 @@ function normalizeDomain(rawDomain: string): string {
     (c) => c.name.toLowerCase() === rawDomain.toLowerCase(),
   );
   if (known) return known.domain;
-  const withProtocol = /^https?:\/\//i.test(rawDomain)
-    ? rawDomain
-    : `https://${rawDomain}`;
-  const normalized = validateAndNormalizePublicUrl(withProtocol, {
-    allowHttp: true,
-  });
-  return normalized.hostname.replace(/^www\./, "");
+  return publicDomain(rawDomain);
 }
 
 function companyNameFromDomain(domain: string): string {
@@ -137,18 +135,21 @@ export async function POST(request: Request): Promise<NextResponse> {
         });
       }
       const domain = normalized.hostname.replace(/^www\./, "");
-      const records = await repository.upsertDiscoveredDocuments([
-        {
-          companyName: companyNameFromDomain(domain),
-          domain,
-          documentTitle: candidate.title,
-          category: candidate.category,
-          sourceUrl: candidate.officialUrl,
-          description: candidate.description,
-          locale: candidate.locale,
-          region: candidate.region,
-        },
-      ]);
+      const records = await repository.upsertDiscoveredDocuments(
+        [
+          {
+            companyName: companyNameFromDomain(domain),
+            domain,
+            documentTitle: candidate.title,
+            category: candidate.category,
+            sourceUrl: candidate.officialUrl,
+            description: candidate.description,
+            locale: candidate.locale,
+            region: candidate.region,
+          },
+        ],
+        "direct",
+      );
       return NextResponse.json({
         domain,
         candidates: [
@@ -176,11 +177,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     const persistedExisting = repository
       ? (
           await repository.listDiscoveredDocuments({ domain, categories })
-        ).filter((document) =>
-          matchesDocumentCategory(
-            document.category,
-            `${document.documentTitle} ${new URL(document.canonicalUrl).pathname} ${document.description}`,
-          ),
+        ).filter(
+          (document) =>
+            document.curated ||
+            matchesDocumentCategory(
+              document.category,
+              `${document.documentTitle} ${new URL(document.canonicalUrl).pathname} ${document.description}`,
+            ),
         )
       : [];
     const existingCategories = new Set(
@@ -207,6 +210,7 @@ export async function POST(request: Request): Promise<NextResponse> {
             locale: candidate.locale,
             region: candidate.region,
           })),
+          "domain",
         )
       : [];
     const discovered = [...persistedExisting, ...records].map((document) => ({
@@ -218,19 +222,21 @@ export async function POST(request: Request): Promise<NextResponse> {
       locale: document.locale,
       region: document.region,
       alreadyMonitored: false,
-      verifiedBy: "provider_discovered" as const,
+      verifiedBy: document.curated
+        ? ("curated_catalogue" as const)
+        : ("provider_discovered" as const),
     }));
-    const candidates: VerifiedDocumentCandidate[] = [
-      ...staticDocuments,
-      ...discovered,
-    ];
+    const candidates = new Map<string, VerifiedDocumentCandidate>();
+    for (const document of [...staticDocuments, ...discovered]) {
+      if (
+        !candidates.has(document.officialUrl) ||
+        document.verifiedBy === "curated_catalogue"
+      )
+        candidates.set(document.officialUrl, document);
+    }
     return NextResponse.json({
       domain,
-      candidates: [
-        ...new Map(
-          candidates.map((candidate) => [candidate.officialUrl, candidate]),
-        ).values(),
-      ].slice(0, 6),
+      candidates: [...candidates.values()].slice(0, 6),
       source: firstCall ? "catalogue" : "context_dev",
     });
   } catch (error) {

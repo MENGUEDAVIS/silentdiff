@@ -60,8 +60,15 @@ export function problemMessage(error: unknown, locale: Locale) {
       return fr
         ? "Saisissez l’adresse HTTPS d’une page publique."
         : "Enter a public HTTPS page URL.";
-    case "INVALID_INPUT":
+    case "SOURCE_ALREADY_EXISTS":
+      return fr
+        ? "Cette adresse est déjà enregistrée."
+        : "This URL is already registered.";
     case "INVALID_SOURCE":
+      return fr
+        ? "Vérifiez le domaine et l’adresse HTTPS de la page publique."
+        : "Check the domain and the HTTPS URL of the public page.";
+    case "INVALID_INPUT":
       return fr
         ? "Vérifiez les informations saisies."
         : "Check the details you entered.";

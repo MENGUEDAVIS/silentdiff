@@ -99,6 +99,68 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     return { sourceId, userId, other, unverified, baselineStore, capture };
   }
 
+  it("lists only curated and domain-discovered pages and accepts a single operator insert", async () => {
+    const domain = `${randomUUID()}.example.com`;
+    const source = {
+      companyName: "Atelier",
+      domain,
+      documentTitle: "Offres",
+      category: "pricing" as const,
+      sourceUrl: `https://${domain}/offres`,
+    };
+    const search = () =>
+      repo.listDiscoveredDocuments({ domain, categories: ["pricing"] });
+    await repo.upsertSharedSource({
+      ...source,
+      sourceUrl: `https://${domain}/private`,
+    });
+    await repo.upsertDiscoveredDocuments(
+      [{ ...source, sourceUrl: `https://${domain}/direct` }],
+      "direct",
+    );
+    await pool.query(
+      `INSERT INTO discovered_documents (company_name, domain, document_title, category, canonical_url) VALUES ('Atelier', $1,'Pricing','pricing',$2)`,
+      [domain, `https://${domain}/legacy`],
+    );
+    expect(await search()).toEqual([]);
+    const results = await Promise.all([
+      repo.addAdminSource(source),
+      repo.addAdminSource({
+        ...source,
+        sourceUrl: source.sourceUrl + "#plans",
+      }),
+    ]);
+    expect(results.sort()).toEqual([false, true]);
+    const [curated] = await search();
+    if (!curated) throw new Error("Missing operator entry");
+    expect(curated).toMatchObject({
+      curated: true,
+      canonicalUrl: source.sourceUrl,
+    });
+    expect(await repo.getDiscoveredDocumentsByIds([curated.id])).toEqual([
+      curated,
+    ]);
+    expect(await repo.getContextMonitorBinding(source.sourceUrl)).toMatchObject(
+      { monitorId: null, state: "not_configured" },
+    );
+    expect(
+      (await repo.listMonitorTargets()).some(
+        (source) => source.sourceId === curated.id,
+      ),
+    ).toBe(false);
+    const found = await repo.upsertDiscoveredDocuments(
+      [{ ...source, sourceUrl: `https://${domain}/prices` }],
+      "domain",
+    );
+    expect(await search()).toEqual([curated, ...found]);
+    await pool.query(
+      "UPDATE shared_sources SET paused_by_admin=true WHERE id=$1",
+      [curated.id],
+    );
+    expect(await search()).toEqual(found);
+    expect(await repo.getDiscoveredDocumentsByIds([curated.id])).toEqual([]);
+  });
+
   it("keeps ambiguous creation charges and pauses only the provider match after a lost response", async () => {
     const url = `https://example.com/${randomUUID()}`;
     const now = new Date();

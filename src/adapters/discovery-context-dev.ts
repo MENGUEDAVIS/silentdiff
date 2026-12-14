@@ -4,7 +4,7 @@ import type {
   DocumentCategory,
   VerifiedDocumentCandidate,
 } from "@/domain/discovery";
-import { validateAndNormalizePublicUrl } from "@/domain/url";
+import { belongsToDomain, validateAndNormalizePublicUrl } from "@/domain/url";
 
 const SearchResponseSchema = z.object({
   results: z.array(
@@ -316,8 +316,7 @@ function toCandidate(
     return null;
   }
   if (
-    (parsedUrl.hostname !== domain &&
-      !parsedUrl.hostname.endsWith(`.${domain}`)) ||
+    !belongsToDomain(parsedUrl.hostname, domain) ||
     parsedUrl.protocol !== "https:"
   ) {
     return null;

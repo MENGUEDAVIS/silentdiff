@@ -19,6 +19,12 @@ import {
 } from "@/application/runtime-state";
 import { RepositoryError, UpdateInstanceSettingsSchema } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
+import {
+  belongsToDomain,
+  publicDomain,
+  UnsafeUrlError,
+  validateAndNormalizePublicUrl,
+} from "@/domain/url";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
 
@@ -153,41 +159,43 @@ export async function POST(request: Request) {
 
   const addParsed = AddSourceSchema.safeParse(body);
   if (addParsed.success) {
+    const duplicate = () =>
+      NextResponse.json({ error: "SOURCE_ALREADY_EXISTS" }, { status: 409 });
     try {
-      const icon = resolveCompanyIcon(
-        addParsed.data.domain || addParsed.data.sourceUrl,
-      );
+      const { name, sourceUrl, documentTitle, category } = addParsed.data;
+      const domain = publicDomain(addParsed.data.domain);
+      if (
+        !belongsToDomain(
+          validateAndNormalizePublicUrl(sourceUrl).hostname,
+          domain,
+        )
+      )
+        return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
+      const { logoUrl, invertInDark } = resolveCompanyIcon(domain);
+      const sourceData = {
+        domain,
+        documentTitle,
+        category,
+        sourceUrl,
+        logoUrl,
+        invertInDark,
+      };
       if (!auth.config.demoMode) {
         const repository = getRuntimePostgresRepository();
-        const { name, domain, sourceUrl, category, documentTitle } =
-          addParsed.data;
         await resolvePublicDocument(sourceUrl);
-        await repository.withContextMonitorLocks(
+        const added = await repository.withContextMonitorLocks(
           [sourceUrl],
-          async (locked) => {
-            const binding = await locked.getContextMonitorBinding(sourceUrl);
-            if (!binding.sourceId)
-              await locked.upsertSharedSource({
-                companyName: name,
-                domain,
-                documentTitle,
-                category,
-                sourceUrl,
-                logoUrl: icon.logoUrl,
-                invertInDark: icon.invertInDark,
-              });
-          },
+          (locked) =>
+            locked.addAdminSource({ companyName: name, ...sourceData }),
           { reserveCapacityLock: false },
         );
+        if (!added) return duplicate();
         return NextResponse.json(await repository.getAdminOverview(), {
           status: 201,
         });
       }
-      const source = addCatalogueSource({
-        ...addParsed.data,
-        logoUrl: icon.logoUrl,
-        invertInDark: icon.invertInDark,
-      });
+      const source = addCatalogueSource({ name, ...sourceData });
+      if (!source) return duplicate();
       return NextResponse.json(
         {
           source,
@@ -196,8 +204,16 @@ export async function POST(request: Request) {
         },
         { status: 201 },
       );
-    } catch {
-      return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
+    } catch (error) {
+      if (
+        error instanceof UnsafeUrlError ||
+        (error instanceof RepositoryError && error.code === "INVALID_INPUT")
+      )
+        return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
+      return NextResponse.json(
+        { error: "SOURCE_UNAVAILABLE" },
+        { status: 503 },
+      );
     }
   }
 
