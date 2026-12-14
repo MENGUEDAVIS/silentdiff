@@ -7,7 +7,8 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { requestSession } from "@/application/request-session";
 import { cataloguePath } from "@/domain/discovery";
 import { loadConfig, loadPublicConfig } from "@/config";
-import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
+import { publicCatalogue } from "@/application/popular-catalogue";
+import { getRuntimePostgresRepository } from "@/db/runtime";
 import { isLocale, MESSAGES } from "@/i18n/messages";
 
 interface PageProps {
@@ -57,7 +58,11 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const msg = MESSAGES[locale];
-  const session = await requestSession(loadConfig());
+  const config = loadConfig();
+  const [session, companies] = await Promise.all([
+    requestSession(config),
+    publicCatalogue(config.demoMode ? null : getRuntimePostgresRepository()),
+  ]);
   const destination = (next: string) =>
     session?.role === "user"
       ? next
@@ -133,8 +138,8 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
           }}
         >
           {isFr
-            ? "Entreprises suivies dans le catalogue partagé"
-            : "Companies tracked in the shared catalogue"}
+            ? "Sites et applications du catalogue partagé"
+            : "Sites and apps in the shared catalogue"}
         </h1>
         <p
           style={{
@@ -149,7 +154,7 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
         </p>
 
         <div style={{ borderTop: "1px solid var(--border-default)" }}>
-          {PUBLIC_CATALOGUE_COMPANIES.map((company) => (
+          {companies.map((company) => (
             <div
               key={company.slug}
               className="catalogue-row"
@@ -171,16 +176,22 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
                   minWidth: 0,
                 }}
               >
-                <img
-                  src={company.logoUrl}
-                  alt={company.name}
-                  width={28}
-                  height={28}
-                  style={{ objectFit: "contain" }}
-                  className={
-                    company.invertInDark ? "logo-invert-dark" : undefined
-                  }
-                />
+                {company.logoUrl === "/logo.png" ? (
+                  <span aria-hidden="true" className="badge badge-blue">
+                    {company.name.slice(0, 2).toUpperCase()}
+                  </span>
+                ) : (
+                  <img
+                    src={company.logoUrl}
+                    alt={company.name}
+                    width={28}
+                    height={28}
+                    style={{ objectFit: "contain" }}
+                    className={
+                      company.invertInDark ? "logo-invert-dark" : undefined
+                    }
+                  />
+                )}
                 <div>
                   <strong>{company.name}</strong>
                   <div

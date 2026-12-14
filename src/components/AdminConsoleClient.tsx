@@ -13,6 +13,7 @@ import type {
 } from "@/application/runtime-state";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
+import { PopularSourcePicker } from "@/components/PopularSourcePicker";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Locale } from "@/i18n/messages";
 
@@ -316,6 +317,22 @@ export function AdminConsoleClient(props: {
       );
       if (result.ok) setProbeOutput(result.message);
       else setErrorMsg(result.message);
+    });
+  }
+
+  function importSources(urls: string[]) {
+    return perform(async () => {
+      const { inserted } = await requestApi(
+        url,
+        z.object({ inserted: z.number().int().nonnegative() }),
+        "POST",
+        { action: "import_popular_sources", urls },
+      );
+      setStatusMsg(
+        isFr
+          ? `${inserted} page(s) ajoutée(s) sur ${urls.length}. Les adresses existantes restent inchangées.`
+          : `Added ${inserted} of ${urls.length} pages. Existing URLs were left unchanged.`,
+      );
     });
   }
 
@@ -752,6 +769,12 @@ export function AdminConsoleClient(props: {
                   ? "Le compteur indique les abonnements actifs. Chaque abonné choisit séparément de recevoir les e-mails."
                   : "Counts include active subscriptions. Each subscriber chooses whether to receive emails."}
               </p>
+              <PopularSourcePicker
+                locale={props.locale}
+                busy={busy}
+                existing={new Set(sources.map((source) => source.sourceUrl))}
+                onImport={importSources}
+              />
 
               <div
                 style={{
@@ -862,8 +885,8 @@ export function AdminConsoleClient(props: {
                   onChange={(e) => setSourceFilter(e.target.value)}
                   placeholder={
                     isFr
-                      ? "Filtrer les sources mutualisées par entreprise ou URL..."
-                      : "Filter shared sources by company or URL..."
+                      ? "Filtrer par entreprise, document ou adresse…"
+                      : "Filter by company, document or URL…"
                   }
                   className="domain-input"
                   style={{ maxWidth: 360 }}

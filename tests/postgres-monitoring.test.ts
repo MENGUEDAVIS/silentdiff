@@ -1,4 +1,9 @@
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
+import { POPULAR_SOURCES } from "@/data/popular-sources";
+import {
+  importPopularSources,
+  publicCatalogue,
+} from "@/application/popular-catalogue";
 import {
   deliverAccountMail,
   requestAccountMail,
@@ -819,5 +824,70 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       repo.updateInstanceSettings({ maxActiveMonitors: 1 }),
     ).rejects.toMatchObject({ code: "ACTIVE_MONITORS_EXCEED_LIMIT" });
     expect(await repo.getInstanceSettings()).toEqual(settings);
+  });
+
+  it("imports the popular catalogue once under contention and preserves private sources, pauses and provider state", async () => {
+    const [privatePage, pausedPage] = POPULAR_SOURCES;
+    if (!privatePage || !pausedPage) throw new Error("Missing public pages.");
+    const privateSource = await repo.upsertSharedSource({
+      ...privatePage,
+      companyName: "Private submission",
+    });
+    await repo.addAdminSource(pausedPage);
+    const [paused] = await repo.listCatalogueEntries([pausedPage.sourceUrl]);
+    if (!paused) throw new Error("Missing listed source.");
+    await repo.setAdminSourcePause(paused.id, true);
+    const counters = async () =>
+      (
+        await pool.query(`SELECT
+      (SELECT count(*) FROM user_subscriptions) AS subscriptions,
+      (SELECT count(*) FROM budget_ledger) AS charges,
+      (SELECT count(*) FROM shared_sources WHERE context_monitor_id IS NOT NULL) AS monitors`)
+      ).rows;
+    const before = await counters();
+    const counts = await Promise.all([
+      importPopularSources(repo),
+      importPopularSources(repo),
+    ]);
+    expect(counts.sort()).toEqual([0, POPULAR_SOURCES.length - 2]);
+    expect(await counters()).toEqual(before);
+    expect(await repo.getSharedSource(privateSource.id)).toMatchObject({
+      companyName: "Private submission",
+    });
+    expect(await repo.getSharedSource(paused.id)).toMatchObject({
+      status: "paused",
+    });
+    const urls = POPULAR_SOURCES.map((p) => p.sourceUrl);
+    const listed = (await repo.listCatalogueEntries(urls)).filter(
+      (page) => !page.pausedByAdmin,
+    );
+    expect(listed).toHaveLength(urls.length - 2);
+    expect(
+      (await repo.listMonitorTargets()).filter((s) =>
+        urls.includes(s.sourceUrl),
+      ),
+    ).toEqual([]);
+    const catalogue = await publicCatalogue(repo);
+    const documents = catalogue.flatMap((c) => c.documents);
+    expect(
+      documents.some(
+        (d) =>
+          d.officialUrl === privatePage.sourceUrl ||
+          d.officialUrl === pausedPage.sourceUrl,
+      ),
+    ).toBe(false);
+    const ids = listed.map((s) => s.id);
+    expect(documents.filter((d) => ids.includes(d.id))).toHaveLength(
+      ids.length,
+    );
+    expect(
+      (await repo.getAdminOverview()).sharedSources.filter((s) =>
+        urls.includes(s.sourceUrl),
+      ),
+    ).toHaveLength(urls.length);
+    await repo.setAdminSourcePause(paused.id, false);
+    expect(await repo.listCatalogueEntries([pausedPage.sourceUrl])).toEqual([
+      paused,
+    ]);
   });
 });

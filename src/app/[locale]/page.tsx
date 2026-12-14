@@ -9,7 +9,8 @@ import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { loadConfig, loadPublicConfig } from "@/config";
-import { lookupVerifiedCatalogueCandidates } from "@/data/catalogue";
+import { searchCatalogue } from "@/application/popular-catalogue";
+import { getRuntimePostgresRepository } from "@/db/runtime";
 import {
   discoveryCategories,
   cataloguePath,
@@ -86,10 +87,15 @@ export default async function LocalizedHomePage({
     domain && authDestination(cataloguePath(locale, domain, categories), locale)
       ? domain
       : "";
-  const initialResults = lookupVerifiedCatalogueCandidates(
-    initialDomain,
-    categories,
-  );
+  const initialResults = initialDomain
+    ? (
+        await searchCatalogue(
+          config.demoMode ? null : getRuntimePostgresRepository(),
+          initialDomain,
+          categories,
+        )
+      ).candidates
+    : [];
   const resume = (language: "fr" | "en") =>
     initialDomain
       ? cataloguePath(language, initialDomain, categories, selected)

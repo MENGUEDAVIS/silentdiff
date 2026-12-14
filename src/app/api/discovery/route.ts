@@ -1,5 +1,7 @@
 import { resolvePublicDocument } from "@/adapters/public-document";
 import { demoCatalogueSources } from "@/application/runtime-state";
+import { searchCatalogue } from "@/application/popular-catalogue";
+import { popularDomain } from "@/data/popular-sources";
 import { requestSession } from "@/application/request-session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -8,10 +10,7 @@ import {
   matchesDocumentCategory,
 } from "@/adapters/discovery-context-dev";
 import { loadConfig } from "@/config";
-import {
-  PUBLIC_CATALOGUE_COMPANIES,
-  lookupVerifiedCatalogueCandidates,
-} from "@/data/catalogue";
+import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { RepositoryError } from "@/db/repository";
 import {
   DOCUMENT_CATEGORIES,
@@ -40,11 +39,14 @@ const DiscoveryRequestSchema = z.discriminatedUnion("mode", [
 ]);
 
 function normalizeDomain(rawDomain: string): string {
+  // Keep explicit domains for operator entries and paid discovery. A parent
+  // company's shared policies apply only to curated catalogue results.
+  if (rawDomain.includes(".")) return publicDomain(rawDomain);
   const known = PUBLIC_CATALOGUE_COMPANIES.find(
     (c) => c.name.toLowerCase() === rawDomain.toLowerCase(),
   );
   if (known) return known.domain;
-  return publicDomain(rawDomain);
+  return popularDomain(rawDomain) ?? publicDomain(rawDomain);
 }
 
 function companyNameFromDomain(domain: string): string {
@@ -65,7 +67,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!session || session.role !== "user") {
       if (parsed.data.mode === "domain") {
         const domain = normalizeDomain(parsed.data.domain);
-        const candidates = lookupVerifiedCatalogueCandidates(
+        const { candidates } = await searchCatalogue(
+          config.demoMode ? null : getRuntimePostgresRepository(),
           domain,
           parsed.data.categories,
         );
@@ -171,10 +174,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const categories: readonly DocumentCategory[] = [
       ...new Set(parsed.data.categories),
     ];
-    const staticDocuments = lookupVerifiedCatalogueCandidates(
-      domain,
-      categories,
-    );
+    const catalogue = await searchCatalogue(repository, domain, categories);
     const persistedExisting = repository
       ? (
           await repository.listDiscoveredDocuments({ domain, categories })
@@ -206,8 +206,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
     const missingCategories = categories.filter(
       (category) =>
+        !catalogue.pausedCategories.has(category) &&
         !existingCategories.has(category) &&
-        !staticDocuments.some((document) => document.category === category),
+        !catalogue.candidates.some(
+          (document) => document.category === category,
+        ),
     );
     const newlyDiscovered =
       missingCategories.length > 0 && provider
@@ -242,10 +245,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         : ("provider_discovered" as const),
     }));
     const candidates = new Map<string, VerifiedDocumentCandidate>();
-    for (const document of [...staticDocuments, ...discovered]) {
+    for (const document of [...catalogue.candidates, ...discovered]) {
       if (
-        !candidates.has(document.officialUrl) ||
-        document.verifiedBy === "curated_catalogue"
+        !catalogue.paused.has(document.officialUrl) &&
+        !candidates.has(document.officialUrl)
       )
         candidates.set(document.officialUrl, document);
     }

@@ -13,7 +13,7 @@ import type { AppConfig } from "@/config";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DocumentCategory } from "@/domain/discovery";
-import { validateAndNormalizePublicUrl } from "@/domain/url";
+import { belongsToDomain, validateAndNormalizePublicUrl } from "@/domain/url";
 import { runTransaction, type DbPool, type DbQueryClient } from "@/db/pool";
 
 export type RepositoryErrorCode =
@@ -1174,24 +1174,56 @@ export class PostgresRepository {
   public async addAdminSource(
     input: UpsertSharedSourceInput,
   ): Promise<boolean> {
-    const data = parseOrThrow(UpsertSharedSourceSchema, input);
-    const { canonicalUrl } = validateAndNormalizePublicUrl(data.sourceUrl);
+    return (await this.addAdminSources([input])) === 1;
+  }
+
+  public async addAdminSources(
+    inputs: readonly UpsertSharedSourceInput[],
+  ): Promise<number> {
+    const rows = inputs.map((input) => {
+      const data = parseOrThrow(UpsertSharedSourceSchema, input);
+      const { canonicalUrl, hostname } = validateAndNormalizePublicUrl(
+        data.sourceUrl,
+      );
+      const domain = data.domain.toLowerCase();
+      if (!belongsToDomain(hostname, domain))
+        throw new RepositoryError("INVALID_INPUT", "Invalid source domain.");
+      return {
+        company: data.companyName,
+        domain,
+        title: data.documentTitle,
+        category: data.category,
+        url: canonicalUrl,
+        logo: data.logoUrl,
+        invert: data.invertInDark,
+      };
+    });
+    // A single statement makes a batch atomic. Never publish an existing
+    // private submission or change its monitoring state on a URL conflict.
     const result = await this.db.query(
       `INSERT INTO shared_sources
         (company_name, domain, document_title, category, canonical_url, logo_url, invert_in_dark, listed_by_admin)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+       SELECT company, domain, title, category, url, logo, invert, TRUE
+       FROM jsonb_to_recordset($1::jsonb)
+         AS pages(company text, domain text, title text, category text, url text, logo text, invert boolean)
+       ORDER BY url
        ON CONFLICT (canonical_url) DO NOTHING`,
-      [
-        data.companyName,
-        data.domain.toLowerCase(),
-        data.documentTitle,
-        data.category,
-        canonicalUrl,
-        data.logoUrl,
-        data.invertInDark,
-      ],
+      [JSON.stringify(rows)],
     );
-    return result.rowCount === 1;
+    return result.rowCount ?? 0;
+  }
+
+  public async listCatalogueEntries(urls: readonly string[]) {
+    const result = await this.db.query<{
+      id: string;
+      sourceUrl: string;
+      pausedByAdmin: boolean;
+    }>(
+      `SELECT id, canonical_url AS "sourceUrl", paused_by_admin AS "pausedByAdmin"
+       FROM shared_sources WHERE listed_by_admin AND canonical_url=ANY($1::text[])`,
+      [urls],
+    );
+    return result.rows;
   }
 
   public async upsertSharedSource(

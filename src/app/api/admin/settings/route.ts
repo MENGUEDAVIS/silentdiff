@@ -1,4 +1,6 @@
 import { requireAdmin, loadAdminPanel } from "@/application/admin";
+import { importPopularSources } from "@/application/popular-catalogue";
+import { POPULAR_SOURCES } from "@/data/popular-sources";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
@@ -41,6 +43,11 @@ const ToggleSourceSchema = z.object({
   action: z.literal("toggle_source"),
   sourceId: z.string().min(1),
   paused: z.boolean().optional(),
+});
+
+const ImportSourcesSchema = z.object({
+  action: z.literal("import_popular_sources"),
+  urls: z.array(z.string().max(2048)).min(1).max(POPULAR_SOURCES.length),
 });
 
 const ProbeSchema = z.object({
@@ -189,6 +196,24 @@ export async function POST(request: Request) {
       sharedSources: listSharedSources(),
       analytics: getAdminAnalytics(),
     });
+  }
+
+  const batch = ImportSourcesSchema.safeParse(body);
+  if (batch.success) {
+    try {
+      const inserted = await importPopularSources(
+        auth.config.demoMode ? null : getRuntimePostgresRepository(),
+        batch.data.urls,
+      );
+      return inserted === null
+        ? NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 })
+        : NextResponse.json({ inserted });
+    } catch {
+      return NextResponse.json(
+        { error: "SOURCE_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
   }
 
   const addParsed = AddSourceSchema.safeParse(body);

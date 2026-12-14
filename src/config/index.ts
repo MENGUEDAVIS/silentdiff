@@ -99,6 +99,7 @@ export interface AppConfig {
   readonly emailProvider: "local" | "resend";
   readonly emailFrom: string;
   readonly flags: {
+    readonly importPopularSources: boolean;
     readonly enableAiExplainer: boolean;
     readonly enableGoogleOAuth: boolean;
     readonly enableGlobalKillSwitch: boolean;
@@ -229,6 +230,10 @@ export function loadConfig(
     emailProvider: parsed.data.EMAIL_PROVIDER,
     emailFrom: parsed.data.EMAIL_FROM,
     flags: Object.freeze({
+      importPopularSources: literalFlag(
+        "SILENTDIFF_IMPORT_POPULAR_SOURCES",
+        env.SILENTDIFF_IMPORT_POPULAR_SOURCES,
+      ),
       enableAiExplainer,
       enableGoogleOAuth,
       enableGlobalKillSwitch,

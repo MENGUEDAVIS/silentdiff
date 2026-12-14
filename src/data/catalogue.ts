@@ -211,6 +211,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
 export function lookupVerifiedCatalogueCandidates(
   rawDomain: string,
   categories: readonly DocumentCategory[],
+  companies = PUBLIC_CATALOGUE_COMPANIES,
 ): readonly VerifiedDocumentCandidate[] {
   const clean = rawDomain
     .trim()
@@ -219,7 +220,7 @@ export function lookupVerifiedCatalogueCandidates(
     .replace(/^www\./, "")
     .split("/")[0];
 
-  const company = PUBLIC_CATALOGUE_COMPANIES.find((c) => c.domain === clean);
+  const company = companies.find((c) => c.domain === clean);
   if (!company) return [];
   const catSet = new Set(categories);
   return company.documents.filter((d) => catSet.has(d.category));

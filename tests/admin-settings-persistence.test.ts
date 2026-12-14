@@ -3,6 +3,7 @@ import { hashPassword } from "@/application/passwords";
 import { POST as login } from "@/app/api/auth/admin-login/route";
 import { GET as profile } from "@/app/api/admin/profile/route";
 import { signSessionToken } from "@/application/auth";
+import { POPULAR_SOURCES } from "@/data/popular-sources";
 
 const mocks = vi.hoisted(() => ({
   cookieValue: "",
@@ -228,6 +229,27 @@ describe("production operator access and settings", () => {
   it("rejects stale administrator sessions", async () => {
     mocks.findAdminByEmail.mockResolvedValueOnce(null);
     expect((await getAdminSettings()).status).toBe(403);
+  });
+
+  it("rejects unapproved URLs and non-admin imports before any provider call", async () => {
+    const send = (urls: string[]) =>
+      postAdminSettings(
+        new Request("https://app.example/api/admin/settings", {
+          method: "POST",
+          body: JSON.stringify({ action: "import_popular_sources", urls }),
+        }),
+      );
+    const first = POPULAR_SOURCES[0];
+    if (!first) throw new Error("Missing public page.");
+    const network = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", network);
+    expect(
+      (await send([first.sourceUrl, "https://example.com/other"])).status,
+    ).toBe(400);
+    expect((await send([first.sourceUrl, first.sourceUrl])).status).toBe(400);
+    mocks.cookieValue = "";
+    expect((await send([first.sourceUrl])).status).toBe(403);
+    expect(network).not.toHaveBeenCalled();
   });
 
   it("sends the whole patch to the database and reads the live overview", async () => {

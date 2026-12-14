@@ -181,6 +181,7 @@ jobs:
               SILENTDIFF_DEMO_MODE: "false",
               SILENTDIFF_STORAGE: "postgresql",
               SILENTDIFF_RUN_WORKER: "true",
+              SILENTDIFF_IMPORT_POPULAR_SOURCES: String(secrets.SILENTDIFF_IMPORT_POPULAR_SOURCES ?? "false"),
               SILENTDIFF_RELEASE: process.env.GITHUB_SHA,
               ENABLE_AI_EXPLAINER: String(secrets.ENABLE_AI_EXPLAINER ?? "false"),
               ENABLE_GLOBAL_KILL_SWITCH: String(secrets.ENABLE_GLOBAL_KILL_SWITCH ?? "false"),

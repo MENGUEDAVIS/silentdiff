@@ -88,6 +88,12 @@ The admin test makes one billable request using fictional data. If AWS returns
 to check account restrictions. SilentDiff falls back to the exact diff when
 a summary cannot be verified.
 
+Under **Shared Sources** in the admin console, choose which popular pages to
+publish. To import the whole selection into PostgreSQL at deployment, set
+`SILENTDIFF_IMPORT_POPULAR_SOURCES=true` for the migration run, then unset it.
+Existing URLs, including paused and private sources, keep their current state.
+Importing pages creates no subscriptions or upstream monitors.
+
 For production mail, configure Resend and a verified sender. The local inbox
 is for in-memory development previews.
 

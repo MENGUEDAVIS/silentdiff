@@ -66,9 +66,20 @@ describe("literalFlag & loadConfig", () => {
       ENABLE_AI_EXPLAINER: "false",
     });
     expect(cfg.demoMode).toBe(true);
+    expect(cfg.flags.importPopularSources).toBe(false);
     expect(cfg.flags.enableAiExplainer).toBe(false);
     expect(Object.isFrozen(cfg)).toBe(true);
     expect(Object.isFrozen(cfg.flags)).toBe(true);
+  });
+
+  it("requires explicit opt-in for importing the popular catalogue at startup", () => {
+    expect(
+      loadConfig({ SILENTDIFF_IMPORT_POPULAR_SOURCES: "true" }).flags
+        .importPopularSources,
+    ).toBe(true);
+    expect(() =>
+      loadConfig({ SILENTDIFF_IMPORT_POPULAR_SOURCES: "1" }),
+    ).toThrow(ConfigError);
   });
 
   it("requires CONTEXT_DEV_API_KEY when demo mode is disabled", () => {

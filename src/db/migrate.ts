@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
 import { loadConfig } from "@/config";
+import { importPopularSources } from "@/application/popular-catalogue";
+import { POPULAR_SOURCES } from "@/data/popular-sources";
+import { createDbPool } from "@/db/pool";
+import { PostgresRepository } from "@/db/repository";
 
 export async function runMigrations(databaseUrl: string): Promise<string[]> {
   const pool = new Pool({ connectionString: databaseUrl });
@@ -60,12 +64,27 @@ export async function runMigrations(databaseUrl: string): Promise<string[]> {
 if (require.main === module) {
   const cfg = loadConfig();
   runMigrations(cfg.databaseUrl)
-    .then((list) => {
+    .then(async (list) => {
       console.log(
         list.length
           ? `Applied migrations: ${list.join(", ")}`
           : "All migrations already applied.",
       );
+      if (cfg.demoMode || !cfg.flags.importPopularSources) return;
+      const pool = createDbPool(cfg.databaseUrl);
+      try {
+        const repository = new PostgresRepository(pool);
+        const inserted = await importPopularSources(repository);
+        if (inserted === null) throw new Error("Invalid catalogue selection.");
+        const listed = await repository.listCatalogueEntries(
+          POPULAR_SOURCES.map((page) => page.sourceUrl),
+        );
+        console.log(
+          `Popular catalogue: ${inserted} added, ${listed.filter((page) => !page.pausedByAdmin).length} published, ${POPULAR_SOURCES.length} available.`,
+        );
+      } finally {
+        await pool.end();
+      }
     })
     .catch((err: unknown) => {
       console.error("Migration failed:", err);
