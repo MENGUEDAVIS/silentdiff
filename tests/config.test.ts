@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { lightsailDatabaseIssue } from "../scripts/lightsail-database";
+import {
+  lightsailDatabaseIssue,
+  lightsailDatabaseUrl,
+} from "../scripts/lightsail-database";
 import {
   ConfigError,
   literalFlag,
@@ -108,6 +111,49 @@ describe("literalFlag & loadConfig", () => {
 });
 
 describe("Lightsail PostgreSQL configuration", () => {
+  const regionalHost = "fixture.example.us-east-1.rds.amazonaws.com";
+
+  it("requires hostname verification for the regional RDS endpoint", () => {
+    const input = `postgres://app:demo%40only%2B@${regionalHost}:5432/db?sslmode=require&application_name=web%20app`;
+    const resolved = new URL(lightsailDatabaseUrl(input));
+    expect(resolved.password).toBe("demo%40only%2B");
+    expect(resolved.hostname).toBe(regionalHost);
+    expect(resolved.port).toBe("5432");
+    expect(resolved.pathname).toBe("/db");
+    expect(resolved.searchParams.get("application_name")).toBe("web app");
+    expect(resolved.searchParams.get("sslmode")).toBe("verify-full");
+    expect(resolved.searchParams.get("sslrootcert")).toBe(
+      "/app/rds-us-east-1.pem",
+    );
+    expect(lightsailDatabaseUrl(resolved.href)).toBe(resolved.href);
+  });
+
+  it("applies TLS to the effective host and keeps unrelated connections intact", () => {
+    const url = new URL(
+      lightsailDatabaseUrl(
+        `postgres:///db?host=other.example.org&host=${regionalHost}&ssl=no-verify&sslmode=disable&sslmode=require`,
+      ),
+    );
+    expect(url.searchParams.getAll("sslmode")).toEqual(["verify-full"]);
+    expect(url.searchParams.has("ssl")).toBe(false);
+    for (const input of [
+      `postgres://${regionalHost}/db?host=other.example.org`,
+      `postgres://${regionalHost}.example.org/db`,
+      "postgres://db.eu-west-1.rds.amazonaws.com/db?sslmode=verify-full",
+      "postgres://db.internal/db?sslrootcert=/etc/my-ca.pem",
+    ])
+      expect(lightsailDatabaseUrl(input)).toBe(input);
+  });
+
+  it("rejects malformed credentials and local endpoints before deployment", () => {
+    for (const input of [
+      undefined,
+      "postgres://localhost/demo",
+      `postgres://app:demo%2Bonly@${regionalHost}/db?application_name=web app`,
+    ])
+      expect(() => lightsailDatabaseUrl(input)).toThrow("DATABASE_URL");
+  });
+
   it("blocks local endpoints before provisioning a container", () => {
     for (const host of [
       "localhost",

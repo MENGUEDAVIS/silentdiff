@@ -7,7 +7,7 @@ const local =
 
 // A database can be private inside the VPC. Only reject addresses that
 // point back to this single-container deployment or the example setup.
-export function lightsailDatabaseIssue(input: unknown): string | undefined {
+function parseDatabase(input: unknown): string | { url: string } {
   if (typeof input !== "string" || !URL.canParse(input)) return invalid;
   const url = new URL(input);
   if (!["postgres:", "postgresql:"].includes(url.protocol)) return invalid;
@@ -55,5 +55,25 @@ export function lightsailDatabaseIssue(input: unknown): string | undefined {
     loopback.addAddress("::1", "ipv6");
     if (loopback.check(host, family === 6 ? "ipv6" : "ipv4")) return local;
   }
-  return undefined;
+  if (!host.endsWith(".us-east-1.rds.amazonaws.com")) return { url: input };
+
+  // pg re-encodes the whole URL when it encounters an unescaped space.
+  if (/\s|%(?![\da-f]{2})/i.test(input)) return invalid;
+
+  // Scope the AWS roots to PostgreSQL, including the pre-start migration.
+  url.searchParams.delete("ssl");
+  url.searchParams.set("sslmode", "verify-full");
+  url.searchParams.set("sslrootcert", "/app/rds-us-east-1.pem");
+  return { url: url.href };
+}
+
+export function lightsailDatabaseIssue(input: unknown): string | undefined {
+  const result = parseDatabase(input);
+  return typeof result === "string" ? result : undefined;
+}
+
+export function lightsailDatabaseUrl(input: unknown): string {
+  const result = parseDatabase(input);
+  if (typeof result === "string") throw new Error(result);
+  return result.url;
 }

@@ -231,8 +231,15 @@ Before deploying:
    `silentdiff/prod`, for example:
 
    ```text
-   postgres://USER:PASSWORD@DATABASE_ENDPOINT:5432/DATABASE_NAME?sslmode=require
+   postgres://USER:PASSWORD@DATABASE_ENDPOINT:5432/DATABASE_NAME?sslmode=verify-full
    ```
+
+   The `lightsail` Docker target includes the [AWS regional CA bundle](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html).
+   For hosts under `.us-east-1.rds.amazonaws.com`, the workflow sets
+   `sslmode=verify-full` and `sslrootcert=/app/rds-us-east-1.pem` in the
+   container's connection URL. Both migrations and the app verify the server
+   name and certificate. The secret in AWS stays unchanged. When AWS updates
+   the bundle, verify its roots before updating the Dockerfile checksum.
 
    URL-encode reserved characters in the username or password. Use a database
    endpoint reachable from Lightsail. The local hostname and Compose service

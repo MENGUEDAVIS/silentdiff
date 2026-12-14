@@ -145,6 +145,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: lightsail
           platforms: linux/amd64
           push: true
           tags: |
@@ -169,14 +170,12 @@ jobs:
             if (!secrets || typeof secrets !== "object" || Array.isArray(secrets)) {
               throw new Error("Invalid AWS production configuration.");
             }
-            const { lightsailDatabaseIssue } = require("./scripts/lightsail-database.ts");
-            const issue = lightsailDatabaseIssue(secrets.DATABASE_URL);
-            if (issue) throw new Error(issue);
+            const { lightsailDatabaseUrl } = require("./scripts/lightsail-database.ts");
             const env = {
               NODE_ENV: "production",
               APP_BASE_URL: "https://silentdiff.ndjanajerry.com",
               AWS_REGION: "us-east-1",
-              DATABASE_URL: secrets.DATABASE_URL,
+              DATABASE_URL: lightsailDatabaseUrl(secrets.DATABASE_URL),
               AI_PROVIDER: secrets.AI_PROVIDER || "bedrock",
               AI_MODEL: secrets.AI_MODEL || "amazon.nova-lite-v1:0",
               SILENTDIFF_DEMO_MODE: "false",
