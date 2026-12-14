@@ -1,3 +1,4 @@
+import { readWebhookBody, MAX_WEBHOOK_BYTES } from "@/application/webhook-body";
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
@@ -582,4 +583,18 @@ describe("Scheduled monitor worker & cron endpoint", () => {
     );
     expect(routeRes.status).toBe(401);
   });
+});
+
+it("bounds unsigned webhook bodies and preserves exact bytes at the limit", async () => {
+  const post = (length: number) =>
+    new Request("https://example.org", {
+      method: "POST",
+      body: new Uint8Array(length).fill(255),
+    });
+  expect(
+    (await readWebhookBody(post(MAX_WEBHOOK_BYTES)))?.equals(
+      Buffer.alloc(MAX_WEBHOOK_BYTES, 255),
+    ),
+  ).toBe(true);
+  expect(await readWebhookBody(post(MAX_WEBHOOK_BYTES + 1))).toBeNull();
 });

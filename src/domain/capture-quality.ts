@@ -125,6 +125,20 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
     };
   }
 
+  // Count line breaks before splitting into a potentially huge array.
+  let lines = 1;
+  for (let i = 0; i < input.extractedText.length; i++) {
+    const c = input.extractedText[i];
+    if (c === "\n" || (c === "\r" && input.extractedText[i + 1] !== "\n"))
+      lines++;
+    if (lines > 50_000) {
+      return {
+        quality: "partial_capture",
+        diagnostics: ["Document exceeds the comparison line limit."],
+      };
+    }
+  }
+
   for (const pat of RESTRICTED_PATTERNS) {
     if (pat.test(text) || pat.test(html)) {
       diagnostics.push(`Access restriction marker matched: ${pat.source}`);

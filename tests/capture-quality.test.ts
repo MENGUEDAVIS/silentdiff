@@ -22,6 +22,17 @@ describe("Capture quality model & baseline integrity guard", () => {
     diagnostics: ["Complete capture verified."],
   });
 
+  it("rejects an excessive number of lines before a baseline can be created", () => {
+    expect(
+      assessCaptureQuality({
+        rawHtml: "",
+        extractedText: "price\r\n".repeat(50_000),
+        httpStatus: 200,
+        provenance: "live_raw_html",
+      }).quality,
+    ).toBe("partial_capture");
+  });
+
   it.each([204, 206, 301, 304, 400, 408, 451, 502])(
     "never accepts a long error or incomplete body with status %i",
     (httpStatus) => {

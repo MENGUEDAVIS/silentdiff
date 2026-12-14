@@ -35,6 +35,7 @@ import {
   type SubscriptionStatus,
 } from "@/domain/subscription";
 import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
+import { readWebhookBody } from "@/application/webhook-body";
 import { verifyContextWebhookSignature } from "@/domain/webhook";
 import type { Locale } from "@/i18n/messages";
 
@@ -360,7 +361,9 @@ export async function recordObservedDocument(
     expectedMarkers: input.source.expectedMarkers,
   });
 
-  const normalized = normalizeDocumentText(input.extractedText);
+  const normalized = normalizeDocumentText(
+    assessment.quality === "complete_capture" ? input.extractedText : "",
+  );
   const candidate = createCaptureRecord({
     versionId,
     sourceUrl: input.source.sourceUrl,
@@ -682,7 +685,7 @@ export interface ContextDevWebhookResponse {
 
 /**
  * Production Context.dev webhook handler:
- * 1. Reads raw request bytes via `await request.text()` BEFORE JSON parsing.
+ * 1. Reads raw request bytes BEFORE JSON parsing.
  * 2. Verifies `X-Context-Signature` with constant-time HMAC-SHA256 (fail closed 401).
  * 3. Validates JSON payload with Zod and checks replay/idempotency on `delivery_id` / `event_id`.
  * 4. Runs `processObservedDocumentCapture` and returns structured JSON.
@@ -695,8 +698,9 @@ export function createContextDevWebhookHandler(
   return async function handleContextDevWebhook(
     request: Request,
   ): Promise<ContextDevWebhookResponse> {
-    const rawBodyText = await request.text();
-    const rawBody = Buffer.from(rawBodyText, "utf8");
+    const rawBody = await readWebhookBody(request);
+    if (!rawBody)
+      return { status: 400, body: { ok: false, error: "PAYLOAD_TOO_LARGE" } };
     const signatureHeader = request.headers.get("x-context-signature") ?? "";
 
     if (!deps.webhookSecret || !signatureHeader) {
@@ -734,7 +738,7 @@ export function createContextDevWebhookHandler(
 
     let parsedJson: unknown;
     try {
-      parsedJson = JSON.parse(rawBodyText) as unknown;
+      parsedJson = JSON.parse(rawBody.toString("utf8")) as unknown;
     } catch {
       return {
         status: 400,

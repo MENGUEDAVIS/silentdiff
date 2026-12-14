@@ -1,3 +1,4 @@
+import { MAX_WEBHOOK_BYTES } from "@/application/webhook-body";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
@@ -78,7 +79,7 @@ export async function ingestContextWebhook(params: {
   readonly nowSeconds: number;
   readonly store: WebhookInboxStore;
 }): Promise<WebhookIngestResult> {
-  if (params.rawBody.byteLength > 1_048_576) {
+  if (params.rawBody.byteLength > MAX_WEBHOOK_BYTES) {
     return { status: 400, error: "PAYLOAD_TOO_LARGE" };
   }
   const monitor = await params.store.lookupByWatchId(params.watchId);

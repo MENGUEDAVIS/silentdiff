@@ -1,3 +1,4 @@
+import { readWebhookBody } from "@/application/webhook-body";
 import { NextResponse, after } from "next/server";
 import { deliverPendingChanges } from "@/application/deliver-changes";
 import { processStoredEvent } from "@/worker/persisted-webhooks";
@@ -23,9 +24,10 @@ export async function POST(
   const repository = getRuntimePostgresRepository();
   const state = new PostgresMonitorState(repository, config.sessionSecret);
   // Read raw request bytes BEFORE any JSON parsing (required for HMAC-SHA256 verification).
-  const rawBuffer = Buffer.from(await request.arrayBuffer());
-
   try {
+    const rawBuffer = await readWebhookBody(request);
+    if (!rawBuffer)
+      return NextResponse.json({ error: "PAYLOAD_TOO_LARGE" }, { status: 400 });
     const result = await ingestContextWebhook({
       watchId,
       rawBody: rawBuffer,

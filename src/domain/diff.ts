@@ -35,7 +35,7 @@ export function normalizeDocumentText(rawText: string): NormalizedDocument {
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n")
     .split("\n")
-    .map((line) => line.replace(/[ \t]+$/g, "").replace(/[ \t]{2,}/g, " "))
+    .map((line) => line.replace(/[ \t]{2,}/g, " ").replace(/[ \t]$/, ""))
     .filter((line, idx, arr) => {
       // Collapse consecutive blank lines to at most one blank line
       if (line !== "") return true;
@@ -66,8 +66,52 @@ export function normalizeDocumentText(rawText: string): NormalizedDocument {
   });
 }
 
+// Keep exact longest common subsequences within an 8 MiB table. For larger
+// documents match the nearest unchanged lines in order without dropping text.
+function chooseEdit(a: readonly string[], b: readonly string[]) {
+  const width = b.length + 1;
+  const cells = (a.length + 1) * width;
+  if (cells > 2_097_152) {
+    const nextA = nextOccurrence(a),
+      nextB = nextOccurrence(b);
+    return (i: number, j: number) => {
+      const remove = nextA(b[j] ?? "", i) - i;
+      const insert = nextB(a[i] ?? "", j) - j;
+      return remove <= insert;
+    };
+  }
+  const dp = new Uint32Array(cells);
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      const at = i * width + j;
+      dp[at] =
+        a[i] === b[j]
+          ? (dp[at + width + 1] ?? 0) + 1
+          : Math.max(dp[at + width] ?? 0, dp[at + 1] ?? 0);
+    }
+  }
+  return (i: number, j: number) =>
+    (dp[(i + 1) * width + j] ?? 0) >= (dp[i * width + j + 1] ?? 0);
+}
+
+function nextOccurrence(lines: readonly string[]) {
+  const positions = new Map<string, number[]>();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] ?? "";
+    const indices = positions.get(line);
+    if (indices) indices.push(i);
+    else positions.set(line, [i]);
+  }
+  return (text: string, start: number) => {
+    const indices = positions.get(text);
+    if (!indices) return Infinity;
+    while ((indices.at(-1) ?? Infinity) < start) indices.pop();
+    return indices.at(-1) ?? Infinity;
+  };
+}
+
 /**
- * Deterministic LCS-based line diff.
+ * Deterministic line diff.
  * Identical inputs always produce identical output; A -> B -> A reverts produce
  * a distinct change record comparing B against A.
  */
@@ -99,22 +143,7 @@ export function computeDeterministicDiff(
   const m = a.length;
   const n = b.length;
 
-  const dp: number[][] = Array.from({ length: m + 1 }, () =>
-    Array<number>(n + 1).fill(0),
-  );
-
-  for (let i = m - 1; i >= 0; i--) {
-    const row = dp[i];
-    const nextRow = dp[i + 1];
-    if (!row || !nextRow) continue;
-    for (let j = n - 1; j >= 0; j--) {
-      if (a[i] === b[j]) {
-        row[j] = (nextRow[j + 1] ?? 0) + 1;
-      } else {
-        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
-      }
-    }
-  }
+  const removeFirst = chooseEdit(a, b);
 
   const result: DiffLine[] = [];
   let i = 0;
@@ -132,7 +161,7 @@ export function computeDeterministicDiff(
       });
       i++;
       j++;
-    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+    } else if (removeFirst(i, j)) {
       result.push({
         kind: "removed",
         oldLineNumber: i + 1,

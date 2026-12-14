@@ -1,9 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  signSessionToken,
-  verifySessionToken,
-} from "@/application/auth";
+import { signSessionToken, verifySessionToken } from "@/application/auth";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { buildDiscoveryOutcome } from "@/domain/discovery";
 import {
@@ -13,10 +10,7 @@ import {
   shouldStopUpstreamMonitor,
   transitionSubscription,
 } from "@/domain/subscription";
-import {
-  UnsafeUrlError,
-  validateAndNormalizePublicUrl,
-} from "@/domain/url";
+import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
 import { verifyContextWebhookSignature } from "@/domain/webhook";
 import { loadVerifiedFixture } from "@/fixtures/registry";
 
@@ -54,6 +48,24 @@ describe("URL validation & SSRF protection", () => {
 });
 
 describe("Deterministic diff engine", () => {
+  it("preserves both large documents across replacements and repeated lines", () => {
+    const before = Array.from({ length: 12_000 }, (_, i) =>
+      i % 2 === 0 ? `line ${i}` : "repeat",
+    );
+    const after = [...before];
+    after[0] = "first";
+    after.splice(6002, 1, "replacement");
+    after.splice(10000, 0, "insert");
+    after.push("last");
+    const diff = computeDeterministicDiff(before.join("\n"), after.join("\n"));
+    expect(
+      diff.lines.filter((l) => l.kind !== "removed").map((l) => l.text),
+    ).toEqual(after);
+    expect(
+      diff.lines.filter((l) => l.kind !== "added").map((l) => l.text),
+    ).toEqual(before);
+    expect([diff.addedCount, diff.removedCount]).toEqual([4, 2]);
+  });
   it("detects exact price and credit rollover changes on verified fixtures and preserves A->B->A reverts", () => {
     const v1 = loadVerifiedFixture("northstar-pricing-v1");
     const v2 = loadVerifiedFixture("northstar-pricing-v2");
@@ -151,13 +163,25 @@ describe("Subscription lifecycle, expiry, and shared monitor shutdown", () => {
     const start = new Date("2026-12-01T00:00:00Z");
     const exp = computeExpiryUtc(start, 30);
     expect(
-      isEligibleForNotification("active", exp, new Date("2026-12-30T23:59:59Z")),
+      isEligibleForNotification(
+        "active",
+        exp,
+        new Date("2026-12-30T23:59:59Z"),
+      ),
     ).toBe(true);
     expect(
-      isEligibleForNotification("active", exp, new Date("2026-12-31T00:00:00Z")),
+      isEligibleForNotification(
+        "active",
+        exp,
+        new Date("2026-12-31T00:00:00Z"),
+      ),
     ).toBe(false);
     expect(
-      isEligibleForNotification("cancelled", exp, new Date("2026-12-10T00:00:00Z")),
+      isEligibleForNotification(
+        "cancelled",
+        exp,
+        new Date("2026-12-10T00:00:00Z"),
+      ),
     ).toBe(false);
   });
 
