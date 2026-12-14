@@ -14,6 +14,7 @@ import { getRuntimePostgresRepository } from "@/db/runtime";
 import {
   discoveryCategories,
   cataloguePath,
+  catalogueRegion,
   directPath,
   catalogueSelection,
 } from "@/domain/discovery";
@@ -26,6 +27,7 @@ interface PageProps {
     direct?: string;
     categories?: string;
     selected?: string;
+    region?: string;
     verification?: string;
   }>;
   params: Promise<{ locale: string }>;
@@ -83,6 +85,7 @@ export default async function LocalizedHomePage({
   const query = await searchParams;
   const categories = discoveryCategories(query.categories, 3);
   const selected = catalogueSelection(query.selected);
+  const region = catalogueRegion(query.region);
   const direct = query.direct === "1";
   const domain =
     !direct && typeof query.company === "string"
@@ -99,13 +102,13 @@ export default async function LocalizedHomePage({
           initialDomain,
           categories,
         )
-      ).candidates
+      ).candidates.filter((doc) => !region || doc.region === region)
     : [];
   const resume = (language: "fr" | "en") =>
     direct
       ? directPath(language)
       : initialDomain
-        ? cataloguePath(language, initialDomain, categories, selected)
+        ? cataloguePath(language, initialDomain, categories, selected, region)
         : `/${language}`;
   const login =
     direct || initialDomain
@@ -231,6 +234,7 @@ export default async function LocalizedHomePage({
               initialCategories={categories}
               initialResults={initialResults}
               initialSelection={selected}
+              initialRegion={region}
               verificationPending={Boolean(query.verification)}
             />
           </div>

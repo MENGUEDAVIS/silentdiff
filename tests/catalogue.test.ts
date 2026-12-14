@@ -66,6 +66,17 @@ describe("Catalogue and simulated monitoring", () => {
       expect(resolveCompanyIcon(page.sourceUrl)).toEqual(icon);
       paths.set(page.domain, icon.logoUrl);
     }
+    for (const [brand, ...regions] of [
+      ["orange.ma", "orange.cm", "orange.ci", "orange.sn"],
+      ["mtn.cm", "mtn.com.gh"],
+      ["mercadolivre.com.br", "mercadolibre.com.mx", "mercadolibre.com.ar"],
+    ] as const) {
+      expect(paths.has(brand)).toBe(true);
+      for (const domain of regions) {
+        expect(paths.get(domain)).toBe(paths.get(brand));
+        paths.delete(domain);
+      }
+    }
     expect(new Set(paths.values()).size).toBe(paths.size);
     for (const path of paths.values()) {
       expect(path).toMatch(/^\/logos\/[a-z0-9.-]+\.(png|svg)$/);
@@ -141,6 +152,36 @@ describe("Catalogue and simulated monitoring", () => {
       expect(popularDomain(page.companyName)).toBe(page.domain);
       expect(urls.has(canonicalUrl)).toBe(false);
       urls.add(canonicalUrl);
+    }
+  });
+
+  it("keeps local policies separate for regional sites sharing a brand", async () => {
+    vi.stubEnv("SILENTDIFF_DEMO_MODE", "true");
+    vi.mocked(requestSession).mockResolvedValue(null);
+    const urls = POPULAR_SOURCES.filter(
+      (s) => s.domain === "orange.cm" || s.domain === "orange.ci",
+    ).map((s) => s.sourceUrl);
+    expect(await importPopularSources(null, urls)).toEqual(urls.length);
+    for (const [name, region] of [
+      ["Orange CI", "CI"],
+      ["Orange Cameroun", "CM"],
+    ] as const) {
+      const answer = await discover(
+        post({ mode: "domain", domain: name, categories: ["tos"] }),
+      );
+      expect(await answer.json()).toMatchObject({
+        domain: `orange.${region.toLowerCase()}`,
+        candidates: [
+          {
+            category: "tos",
+            locale: "fr",
+            region,
+            officialUrl: expect.stringContaining(
+              `orange.${region.toLowerCase()}/`,
+            ),
+          },
+        ],
+      });
     }
   });
 
@@ -246,6 +287,24 @@ describe("Catalogue and simulated monitoring", () => {
     expect(await (await search()).json()).toMatchObject({ candidates: [] });
     expect(repository.reserveDiscoveryCredits).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
+  });
+
+  it("keeps a public region filter through login without forwarding arbitrary parameters", () => {
+    for (const region of ["CM", "US", "Global", "Other regions"]) {
+      const path = cataloguePath("fr", "example.org", ["tos"], [], region);
+      expect(
+        new URL(path, "https://example.com").searchParams.get("region"),
+      ).toBe(region);
+      expect(authDestination(path, "fr")).toBe(path);
+    }
+    expect(
+      authDestination(
+        "/fr?company=example.org&categories=tos&region=//elsewhere&next=/admin",
+        "fr",
+      ),
+    ).toBe(cataloguePath("fr", "example.org", ["tos"]));
+    expect(popularDomain("b.tech")).toBeUndefined();
+    expect(popularDomain("BTech Egypt")).toBe("btech.com");
   });
 
   it("keeps specific document IDs through login without accepting arbitrary redirect parameters", () => {

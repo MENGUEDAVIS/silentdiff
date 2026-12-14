@@ -6,7 +6,7 @@ import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { requestSession } from "@/application/request-session";
-import { cataloguePath } from "@/domain/discovery";
+import { cataloguePath, catalogueRegion } from "@/domain/discovery";
 import { loadConfig, loadPublicConfig } from "@/config";
 import { publicCatalogue } from "@/application/popular-catalogue";
 import { getRuntimePostgresRepository } from "@/db/runtime";
@@ -14,6 +14,7 @@ import { isLocale, MESSAGES } from "@/i18n/messages";
 
 interface PageProps {
   params: Promise<{ locale: string }>;
+  searchParams: Promise<{ region?: string | string[] }>;
 }
 
 export const dynamic = "force-dynamic";
@@ -55,7 +56,10 @@ export async function generateMetadata({
   };
 }
 
-export default async function CompaniesCataloguePage({ params }: PageProps) {
+export default async function CompaniesCataloguePage({
+  params,
+  searchParams,
+}: PageProps) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const msg = MESSAGES[locale];
@@ -70,6 +74,26 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
       : `/${locale}/login?next=${encodeURIComponent(next)}`;
   const isFr = locale === "fr";
   const otherLocale = isFr ? "en" : "fr";
+  const names = new Intl.DisplayNames([locale], { type: "region" });
+  const regions = new Set(
+    companies.flatMap((company) => company.documents.map((doc) => doc.region)),
+  );
+  const countries = new Set(
+    [...regions].filter((code) => /^[A-Z]{2}$/.test(code)),
+  );
+  const options = [...countries]
+    .map((code) => ({ code, label: names.of(code) ?? code }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
+  const region = catalogueRegion((await searchParams).region);
+  const selected = regions.has(region) ? region : "";
+  const shown = selected
+    ? companies
+        .map((company) => ({
+          ...company,
+          documents: company.documents.filter((doc) => doc.region === selected),
+        }))
+        .filter((company) => company.documents.length)
+    : companies;
 
   return (
     <div lang={locale}>
@@ -94,7 +118,7 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
             </nav>
             <div className="header-actions">
               <a
-                href={`/${otherLocale}/companies`}
+                href={`/${otherLocale}/companies${selected ? `?region=${encodeURIComponent(selected)}` : ""}`}
                 className="btn-pill btn-outline mono"
               >
                 {otherLocale.toUpperCase()}
@@ -154,8 +178,49 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
             : "Verified official public sources. Monitoring public documents does not imply any official partnership with listed companies."}
         </p>
 
+        <form
+          method="get"
+          style={{
+            display: "flex",
+            gap: 12,
+            alignItems: "center",
+            flexWrap: "wrap",
+            marginBottom: 20,
+          }}
+        >
+          <label htmlFor="region">
+            {isFr ? "Pays du document" : "Document region"}
+          </label>
+          <select
+            id="region"
+            name="region"
+            className="domain-input"
+            style={{ maxWidth: 260 }}
+            defaultValue={selected}
+          >
+            <option value="">
+              {isFr ? "Tous les documents" : "All documents"}
+            </option>
+            <option value="Global">
+              {isFr ? "Portée mondiale" : "Global"}
+            </option>
+            {regions.has("Other regions") && (
+              <option value="Other regions">
+                {isFr ? "Autres régions" : "Other regions"}
+              </option>
+            )}
+            {options.map(({ code, label }) => (
+              <option key={code} value={code}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <button className="btn-pill btn-outline" type="submit">
+            {isFr ? "Filtrer" : "Filter"}
+          </button>
+        </form>
         <div style={{ borderTop: "1px solid var(--border-default)" }}>
-          {companies.map((company) => (
+          {shown.map((company) => (
             <div
               key={company.slug}
               className="catalogue-row"
@@ -197,7 +262,16 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
                   color: "var(--text-secondary)",
                 }}
               >
-                {company.documents.map((d) => d.title).join(", ")}
+                {company.documents.map((d, index) => (
+                  <span key={d.id}>
+                    {index > 0 && " · "}
+                    <bdi lang={d.locale}>{d.title}</bdi>
+                    {!selected &&
+                      countries.has(d.region) &&
+                      !d.title.endsWith(`(${d.region})`) &&
+                      ` (${names.of(d.region)})`}
+                  </span>
+                ))}
               </div>
 
               <Link
@@ -206,6 +280,8 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
                     locale,
                     company.domain,
                     company.documents.map((document) => document.category),
+                    [],
+                    selected,
                   ),
                 )}
                 className="btn-pill btn-outline"

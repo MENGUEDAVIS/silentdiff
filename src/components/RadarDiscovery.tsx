@@ -42,6 +42,7 @@ export function RadarDiscovery({
   initialCategories,
   initialResults,
   initialSelection = [],
+  initialRegion = "",
   verificationPending,
 }: {
   locale: Locale;
@@ -52,6 +53,7 @@ export function RadarDiscovery({
   initialCategories: readonly DocumentCategory[];
   initialResults: readonly VerifiedDocumentCandidate[];
   initialSelection?: readonly string[];
+  initialRegion?: string;
   verificationPending: boolean;
 }) {
   const isFr = locale === "fr";
@@ -62,6 +64,7 @@ export function RadarDiscovery({
     initialCategories.slice(0, 2),
   );
   const [explicitLink, setExplicitLink] = useState(initialDirect);
+  const [region, setRegion] = useState(initialRegion);
   const link = documentLink(domain, explicitLink);
   const directMode = explicitLink || !!link;
   const [step, setStep] = useState<"start" | "loading" | "results">(
@@ -98,6 +101,20 @@ export function RadarDiscovery({
     outcome?.status === "found" && outcome.candidates.length === 1
       ? outcome.candidates[0]?.officialUrl
       : undefined;
+  const docs =
+    outcome?.status === "found"
+      ? outcome.candidates.filter((doc) => selectedDocIds.includes(doc.id))
+      : [];
+
+  function resumePath(company: string) {
+    return cataloguePath(
+      locale,
+      company,
+      docs.length ? docs.map((doc) => doc.category) : selectedCats,
+      docs.map((doc) => doc.id),
+      region,
+    );
+  }
 
   function resetMessages() {
     setDiscoveryError(null);
@@ -119,7 +136,7 @@ export function RadarDiscovery({
         const next = directMode
           ? directPath(locale)
           : company
-            ? cataloguePath(locale, company, selectedCats, selectedDocIds)
+            ? resumePath(company)
             : null;
         setLogin(
           next
@@ -144,6 +161,7 @@ export function RadarDiscovery({
     setStep("loading");
     resetMessages();
     setOutcome(null);
+    setRegion("");
     setSelectedDocIds([]);
     setActivated([]);
     try {
@@ -185,11 +203,7 @@ export function RadarDiscovery({
   }
 
   async function activateSelectedDocuments() {
-    if (!selectedDocIds.length || activationBusy || outcome?.status !== "found")
-      return;
-    const docs = outcome.candidates.filter((d) =>
-      selectedDocIds.includes(d.id),
-    );
+    if (!docs.length || activationBusy || outcome?.status !== "found") return;
     const first = docs[0];
     if (role !== "user") {
       if (first?.verifiedBy === "user_supplied") {
@@ -208,12 +222,7 @@ export function RadarDiscovery({
       }
       window.location.assign(
         `/${locale}/login?next=${encodeURIComponent(
-          cataloguePath(
-            locale,
-            outcome.domain,
-            docs.map((d) => d.category),
-            docs.map((d) => d.id),
-          ),
+          resumePath(outcome.domain),
         )}`,
       );
       return;

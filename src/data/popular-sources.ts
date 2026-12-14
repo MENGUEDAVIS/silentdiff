@@ -17,6 +17,8 @@ type PopularDocument = readonly [
 interface PopularService {
   readonly name: string;
   readonly domain: string;
+  readonly locale?: string;
+  readonly iconDomain?: string;
   readonly aliases?: readonly string[];
   readonly documents: readonly PopularDocument[];
 }
@@ -666,10 +668,573 @@ const services: readonly PopularService[] = [
       ],
     ],
   },
+  // Country rankings from https://www.semrush.com/trending-websites/ (all,
+  // retail, telecom). The region below describes the document's audience.
+  {
+    name: "Glotelho Cameroun",
+    domain: "glotelho.cm",
+    locale: "fr",
+    aliases: ["Glotelho"],
+    documents: [
+      [
+        "tos",
+        "Conditions générales de vente",
+        "https://glotelho.cm/conditions-generales-de-vente",
+        "CM",
+      ],
+      [
+        "privacy",
+        "Politique de confidentialité",
+        "https://glotelho.cm/politique-de-confidentialite",
+        "CM",
+      ],
+    ],
+  },
+  {
+    name: "MTN Cameroon",
+    domain: "mtn.cm",
+    aliases: ["MTN Cameroun", "MTN CM"],
+    documents: [
+      [
+        "tos",
+        "Subscriber Terms and Conditions",
+        "https://mtn.cm/subscriber-terms-and-conditions/",
+        "CM",
+      ],
+      ["privacy", "Privacy Policy", "https://mtn.cm/privacy-policy/", "CM"],
+    ],
+  },
+  {
+    name: "Orange Cameroun",
+    domain: "orange.cm",
+    locale: "fr",
+    iconDomain: "orange.ma",
+    aliases: ["Orange Cameroon", "Orange CM"],
+    documents: [
+      [
+        "tos",
+        "Conditions générales de vente du service prépayé",
+        "https://www.orange.cm/fr/conditions-generales-de-vente-grand-public-service-prepaye.html",
+        "CM",
+      ],
+      [
+        "privacy",
+        "Protection des données personnelles",
+        "https://www.orange.cm/fr/assistance/politique-de-protection-des-donnes-personnelles.html",
+        "CM",
+      ],
+    ],
+  },
+  {
+    name: "Orange Côte d’Ivoire",
+    domain: "orange.ci",
+    locale: "fr",
+    iconDomain: "orange.ma",
+    aliases: ["Orange CI", "Orange Cote d'Ivoire", "Orange Côte d'Ivoire"],
+    documents: [
+      [
+        "tos",
+        "Conditions générales du service RCS",
+        "https://www.orange.ci/fr/conditions-generales-rcs.html",
+        "CI",
+      ],
+      [
+        "privacy",
+        "Politique de confidentialité de Max it",
+        "https://www.orange.ci/fr/max-it/politique-de-confidentialite.html",
+        "CI",
+      ],
+    ],
+  },
+  {
+    name: "Orange Sénégal",
+    domain: "orange.sn",
+    locale: "fr",
+    iconDomain: "orange.ma",
+    aliases: ["Orange Senegal", "Orange SN"],
+    documents: [
+      [
+        "tos",
+        "Conditions d’utilisation du forum d’assistance",
+        "https://user-assistance.orange.sn/pages/cgu",
+        "SN",
+      ],
+      [
+        "privacy",
+        "Politique de confidentialité",
+        "https://www.orange.sn/conditions-generales/politique-confidentialite",
+        "SN",
+      ],
+    ],
+  },
+  {
+    name: "Flutterwave",
+    domain: "flutterwave.com",
+    aliases: ["Flutterwave Nigeria"],
+    documents: [
+      [
+        "tos",
+        "Terms and Conditions for Nigeria",
+        "https://flutterwave.com/ng/terms",
+        "NG",
+      ],
+      [
+        "privacy",
+        "Privacy Notice for Nigeria",
+        "https://flutterwave.com/ng/privacy-notice",
+        "NG",
+      ],
+    ],
+  },
+  {
+    name: "MTN Ghana",
+    domain: "mtn.com.gh",
+    iconDomain: "mtn.cm",
+    aliases: ["MTN GH"],
+    documents: [
+      [
+        "tos",
+        "Pay As You Go Terms and Conditions",
+        "https://mtn.com.gh/terms-and-conditions-of-service-pay-as-you-go/",
+        "GH",
+      ],
+      [
+        "privacy",
+        "Data Protection and Privacy Statement",
+        "https://mtn.com.gh/data-protection-and-privacy-statement/",
+        "GH",
+      ],
+    ],
+  },
+  {
+    name: "Vodacom South Africa",
+    domain: "vodacom.co.za",
+    aliases: ["Vodacom", "Vodacom ZA"],
+    documents: [
+      [
+        "tos",
+        "Website Terms and Conditions",
+        "https://www.vodacom.co.za/vodacom/terms/website-terms-and-conditions",
+        "ZA",
+      ],
+      [
+        "privacy",
+        "Privacy and Data Protection Terms",
+        "https://www.vodacom.co.za/vodacom/terms/privacy-and-data-protection",
+        "ZA",
+      ],
+    ],
+  },
+  {
+    name: "Orange Maroc",
+    domain: "orange.ma",
+    locale: "fr",
+    aliases: ["Orange Morocco", "Orange MA"],
+    documents: [
+      [
+        "tos",
+        "Conditions générales d’utilisation",
+        "https://www.orange.ma/CGU",
+        "MA",
+      ],
+    ],
+  },
+  {
+    name: "Airtel Kenya",
+    domain: "airtelkenya.com",
+    aliases: ["Airtel KE"],
+    documents: [
+      [
+        "tos",
+        "Website Terms and Conditions",
+        "https://www.airtelkenya.com/ke/personal/terms-conditions-website",
+        "KE",
+      ],
+      [
+        "privacy",
+        "Copyright and Privacy",
+        "https://www.airtelkenya.com/ke/personal/copyright-and-privacy",
+        "KE",
+      ],
+    ],
+  },
+  {
+    name: "Carrefour Kenya",
+    domain: "carrefour.ke",
+    aliases: ["Carrefour KE"],
+    documents: [
+      [
+        "tos",
+        "Website Terms and Conditions",
+        "https://www.carrefour.ke/mafken/en/helpcenter/topics/228-get-started?articleId=5079",
+        "KE",
+      ],
+    ],
+  },
+  {
+    name: "BTech",
+    domain: "btech.com",
+    locale: "ar",
+    aliases: ["BTech Egypt", "بي تك"],
+    documents: [
+      [
+        "tos",
+        "الشروط والأحكام",
+        "https://btech.com/ar/terms-and-conditions",
+        "EG",
+      ],
+    ],
+  },
+  {
+    name: "Mobizil",
+    domain: "mobizil.com",
+    locale: "ar",
+    aliases: ["موبيزل"],
+    documents: [
+      [
+        "privacy",
+        "سياسة الخصوصية",
+        "https://mobizil.com/privacy-policy/",
+        "EG",
+      ],
+    ],
+  },
+  {
+    name: "nPerf",
+    domain: "nperf.com",
+    locale: "fr",
+    documents: [
+      [
+        "tos",
+        "Conditions générales d’utilisation",
+        "https://www.nperf.com/fr/terms-conditions",
+      ],
+      [
+        "privacy",
+        "Politique de confidentialité",
+        "https://www.nperf.com/fr/privacy-policy",
+      ],
+    ],
+  },
+  {
+    name: "Dailymotion",
+    domain: "dailymotion.com",
+    locale: "fr",
+    documents: [
+      [
+        "tos",
+        "Conditions générales d’utilisation",
+        "https://legal.dailymotion.com/fr/conditions-utilisation/",
+      ],
+      [
+        "privacy",
+        "Politique de confidentialité",
+        "https://legal.dailymotion.com/fr/politique-de-confidentialite",
+      ],
+    ],
+  },
+  {
+    name: "Marmiton",
+    domain: "marmiton.org",
+    locale: "fr",
+    documents: [
+      [
+        "tos",
+        "Conditions générales d’utilisation",
+        "https://www.marmiton.org/sp/aide/conditions-generales-utilisation.html",
+        "FR",
+      ],
+    ],
+  },
+  {
+    name: "idealo",
+    domain: "idealo.de",
+    locale: "de",
+    aliases: ["Idealo Deutschland"],
+    documents: [
+      [
+        "tos",
+        "Allgemeine Geschäftsbedingungen",
+        "https://www.idealo.de/legal/agb",
+        "DE",
+      ],
+      [
+        "privacy",
+        "Datenschutzerklärung",
+        "https://www.idealo.de/legal/datenschutz",
+        "DE",
+      ],
+    ],
+  },
+  {
+    name: "OTTO",
+    domain: "otto.de",
+    locale: "de",
+    documents: [
+      [
+        "tos",
+        "Allgemeine Geschäftsbedingungen",
+        "https://www.otto.de/service/agb/",
+        "DE",
+      ],
+      [
+        "privacy",
+        "Datenschutzerklärung",
+        "https://www.otto.de/service/datenschutz/",
+        "DE",
+      ],
+    ],
+  },
+  {
+    name: "BBC",
+    domain: "bbc.co.uk",
+    aliases: ["BBC UK"],
+    documents: [
+      [
+        "tos",
+        "Terms of Use for the BBC’s Digital Services",
+        "https://www.bbc.co.uk/usingthebbc/terms-of-use/",
+        "GB",
+      ],
+    ],
+  },
+  {
+    name: "Argos",
+    domain: "argos.co.uk",
+    documents: [
+      [
+        "tos",
+        "Terms and Conditions",
+        "https://help.argos.co.uk/help/terms-and-conditions",
+        "GB",
+      ],
+    ],
+  },
+  {
+    name: "El Corte Inglés",
+    domain: "elcorteingles.es",
+    locale: "es",
+    aliases: ["El Corte Ingles"],
+    documents: [
+      [
+        "privacy",
+        "Política de privacidad",
+        "https://www.elcorteingles.es/politica-de-privacidad/",
+        "ES",
+      ],
+    ],
+  },
+  {
+    name: "IKEA Italia",
+    domain: "ikea.com",
+    locale: "it",
+    aliases: ["IKEA Italy"],
+    documents: [
+      [
+        "privacy",
+        "Informativa sulla privacy",
+        "https://www.ikea.com/it/it/customer-service/privacy-policy/",
+        "IT",
+      ],
+    ],
+  },
+  {
+    name: "BikeWale",
+    domain: "bikewale.com",
+    aliases: ["Bike Wale"],
+    documents: [
+      [
+        "tos",
+        "Visitor Agreement",
+        "https://www.bikewale.com/Privacy/VisitorAgreement/",
+        "IN",
+      ],
+      [
+        "privacy",
+        "Privacy Policy",
+        "https://www.bikewale.com/privacy-policy/",
+        "IN",
+      ],
+    ],
+  },
+  {
+    name: "ASUS Indonesia",
+    domain: "asus.com",
+    locale: "id",
+    aliases: ["ASUS ID"],
+    documents: [
+      [
+        "privacy",
+        "Kebijakan Privasi",
+        "https://www.asus.com/id/terms_of_use_notice_privacy_policy/privacy_policy/",
+        "ID",
+      ],
+    ],
+  },
+  {
+    name: "LG Indonesia",
+    domain: "lg.com",
+    locale: "id",
+    aliases: ["LG ID"],
+    documents: [
+      [
+        "tos",
+        "Ketentuan Penggunaan Layanan LGE",
+        "https://www.lg.com/id/lge-terms/",
+        "ID",
+      ],
+      ["privacy", "Kebijakan Privasi", "https://www.lg.com/id/privacy/", "ID"],
+    ],
+  },
+  {
+    name: "Rakuten",
+    domain: "rakuten.co.jp",
+    locale: "ja",
+    aliases: ["楽天", "Rakuten Japan"],
+    documents: [
+      ["privacy", "個人情報保護方針", "https://privacy.rakuten.co.jp/", "JP"],
+    ],
+  },
+  {
+    name: "Mercari",
+    domain: "mercari.com",
+    locale: "ja",
+    aliases: ["メルカリ", "Mercari Japan"],
+    documents: [
+      ["tos", "メルカリ利用規約", "https://static.jp.mercari.com/tos", "JP"],
+      [
+        "privacy",
+        "プライバシーポリシー",
+        "https://static.jp.mercari.com/privacy",
+        "JP",
+      ],
+    ],
+  },
+  {
+    name: "Goodreads",
+    domain: "goodreads.com",
+    documents: [
+      ["tos", "Terms of Use", "https://www.goodreads.com/about/terms"],
+      ["privacy", "Privacy Policy", "https://www.goodreads.com/about/privacy"],
+    ],
+  },
+  {
+    name: "Globo",
+    domain: "globo.com",
+    locale: "pt",
+    documents: [
+      [
+        "privacy",
+        "Política de privacidade",
+        "https://privacidade.globo.com/privacy-policy/",
+        "BR",
+      ],
+    ],
+  },
+  {
+    name: "Mercado Livre Brasil",
+    domain: "mercadolivre.com.br",
+    locale: "pt",
+    aliases: ["Mercado Livre", "Mercado Livre BR"],
+    documents: [
+      [
+        "privacy",
+        "Resumo da declaração de privacidade",
+        "https://www.mercadolivre.com.br/privacidade/resumo",
+        "BR",
+      ],
+      [
+        "privacy",
+        "Anexo de privacidade para o Brasil",
+        "https://www.mercadolivre.com.br/privacidade/declaracao-privacidade/31199",
+        "BR",
+      ],
+    ],
+  },
+  {
+    name: "Mercado Libre México",
+    domain: "mercadolibre.com.mx",
+    locale: "es",
+    iconDomain: "mercadolivre.com.br",
+    aliases: ["Mercado Libre Mexico", "Mercado Libre MX"],
+    documents: [
+      [
+        "privacy",
+        "Resumen de la declaración de privacidad",
+        "https://www.mercadolibre.com.mx/privacidad/resumen",
+        "MX",
+      ],
+      [
+        "privacy",
+        "Anexo de privacidad para México",
+        "https://www.mercadolibre.com.mx/privacidad/declaracion-privacidad/31199",
+        "MX",
+      ],
+    ],
+  },
+  {
+    name: "Mercado Libre Argentina",
+    domain: "mercadolibre.com.ar",
+    locale: "es",
+    iconDomain: "mercadolivre.com.br",
+    aliases: ["Mercado Libre AR"],
+    documents: [
+      [
+        "privacy",
+        "Resumen de la declaración de privacidad",
+        "https://www.mercadolibre.com.ar/privacidad/resumen",
+        "AR",
+      ],
+      [
+        "privacy",
+        "Anexo de privacidad para Argentina",
+        "https://www.mercadolibre.com.ar/privacidad/declaracion-privacidad/31199",
+        "AR",
+      ],
+    ],
+  },
+  {
+    name: "Target",
+    domain: "target.com",
+    aliases: ["Target USA"],
+    documents: [
+      [
+        "tos",
+        "Terms and Conditions",
+        "https://www.target.com/c/terms-conditions/-/N-4sr7l",
+        "US",
+      ],
+      [
+        "privacy",
+        "Privacy Policy",
+        "https://www.target.com/c/target-privacy-policy/-/N-4sr7p",
+        "US",
+      ],
+    ],
+  },
+  {
+    name: "Canadian Tire",
+    domain: "canadiantire.ca",
+    aliases: ["Canadian Tire Canada"],
+    documents: [
+      [
+        "tos",
+        "Terms and Conditions",
+        "https://www.canadiantire.ca/en/customer-service/policies/termsandconditions.html",
+        "CA",
+      ],
+      [
+        "privacy",
+        "Canadian Tire Privacy Charter",
+        "https://triangle.canadiantire.ca/en/support/legal-and-privacy/privacy-charter.html",
+        "CA",
+      ],
+    ],
+  },
 ];
 
 export const POPULAR_SOURCES = Object.freeze(
-  services.flatMap(({ name, domain, documents }) =>
+  services.flatMap(({ name, domain, documents, locale = "en" }) =>
     documents.map(([category, documentTitle, sourceUrl, region = "Global"]) =>
       Object.freeze({
         companyName: name,
@@ -677,6 +1242,7 @@ export const POPULAR_SOURCES = Object.freeze(
         category,
         documentTitle,
         sourceUrl,
+        locale,
         region,
       }),
     ),
@@ -713,7 +1279,7 @@ export type CompanyIcon = Pick<
   "logoUrl" | "invertInDark"
 >;
 
-// Context.dev Brand icons are selected once per publisher. Only bundled
+// Context.dev Brand icons and official site icons are bundled once per brand. Only known
 // domains can produce asset paths, including when the input is an alias.
 const icons = new Map<string, CompanyIcon>();
 for (const {
@@ -727,12 +1293,12 @@ for (const {
   for (const doc of documents)
     icons.set(new URL(doc.officialUrl).hostname, icon);
 }
-for (const { domain, sourceUrl } of POPULAR_SOURCES) {
+for (const { domain, documents, iconDomain = domain } of services) {
   const icon =
     icons.get(domain) ??
-    Object.freeze({ logoUrl: `/logos/${domain}.png`, invertInDark: false });
+    Object.freeze({ logoUrl: `/logos/${iconDomain}.png`, invertInDark: false });
   icons.set(domain, icon);
-  icons.set(new URL(sourceUrl).hostname, icon);
+  for (const [, , url] of documents) icons.set(new URL(url).hostname, icon);
 }
 
 export function catalogueIcon(

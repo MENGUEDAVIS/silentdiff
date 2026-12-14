@@ -76,7 +76,7 @@ async function readCatalogue(
       category: page.category,
       officialUrl: page.sourceUrl,
       description: "",
-      locale: "en",
+      locale: page.locale,
       region: page.region,
       alreadyMonitored: false,
       verifiedBy: "curated_catalogue",

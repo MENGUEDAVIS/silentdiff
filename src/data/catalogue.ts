@@ -133,7 +133,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           description:
             "Team, Enterprise, Actions minutes, and Copilot billing.",
           locale: "en",
-          region: "USD",
+          region: "Global",
           alreadyMonitored: true,
           verifiedBy: "curated_catalogue",
         },

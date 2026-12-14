@@ -131,16 +131,25 @@ export function catalogueSelection(raw: unknown): string[] {
     : [];
 }
 
+export function catalogueRegion(raw: unknown): string {
+  return typeof raw === "string" &&
+    /^(?:[A-Z]{2}|Global|Other regions)$/.test(raw)
+    ? raw
+    : "";
+}
+
 export function cataloguePath(
   locale: "en" | "fr",
   company: string,
   categories: readonly DocumentCategory[],
   selected: readonly string[] = [],
+  region = "",
 ) {
   const query = new URLSearchParams({
     company,
     categories: [...new Set(categories)].join(","),
   });
   if (selected.length) query.set("selected", selected.join(","));
+  if (region) query.set("region", region);
   return `/${locale}?${query}#explore`;
 }

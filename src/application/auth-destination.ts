@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Locale } from "@/i18n/messages";
 import {
   cataloguePath,
+  catalogueRegion,
   catalogueSelection,
   discoveryCategories,
   directPath,
@@ -42,6 +43,7 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
         hostname,
         discoveryCategories(url.searchParams.get("categories"), 3),
         catalogueSelection(url.searchParams.get("selected")),
+        catalogueRegion(url.searchParams.get("region")),
       );
     } catch {
       return null;
