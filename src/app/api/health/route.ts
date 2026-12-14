@@ -1,10 +1,12 @@
+import { releaseRevision } from "@/config";
 import { NextResponse } from "next/server";
 
 /**
  * Public liveness healthcheck endpoint for container orchestrators and reverse proxies.
- * Never exposes secrets, configuration values, or internal diagnostics.
+ * Never exposes secrets or internal diagnostics.
  */
 export async function GET() {
+  const revision = releaseRevision();
   return NextResponse.json(
     {
       status: "ok",
@@ -15,6 +17,7 @@ export async function GET() {
       status: 200,
       headers: {
         "Cache-Control": "no-store",
+        ...(revision ? { "X-SilentDiff-Revision": revision } : {}),
       },
     },
   );

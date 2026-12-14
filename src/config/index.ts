@@ -18,7 +18,7 @@ export function literalFlag(
   raw: string | undefined,
   defaultValue = false,
 ): boolean {
-  if (raw === undefined || raw === "") {
+  if (raw === undefined) {
     return defaultValue;
   }
   if (raw === "true") {
@@ -28,7 +28,7 @@ export function literalFlag(
     return false;
   }
   throw new ConfigError(
-    `Invalid boolean flag ${name}: expected exact "true" or "false", received ${JSON.stringify(raw)}`,
+    `Invalid boolean flag ${name}: expected exact "true" or "false"`,
   );
 }
 
@@ -36,7 +36,6 @@ const RawEnvSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),
-  APP_BASE_URL: z.string().url().default("http://localhost:3000"),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -110,20 +109,32 @@ export interface PublicConfig {
   readonly appBaseUrl: string;
 }
 
-/**
- * Safe build-time / static metadata configuration (no runtime secrets required).
- */
+// Only a public origin may be used for links, redirects and search metadata.
 export function loadPublicConfig(
   env: Record<string, string | undefined> = process.env,
 ): PublicConfig {
-  const rawUrl = env.APP_BASE_URL || "http://localhost:3000";
-  const parsed = z.string().url().safeParse(rawUrl);
-  if (!parsed.success) {
-    throw new ConfigError(`Invalid APP_BASE_URL: ${JSON.stringify(rawUrl)}`);
+  const raw = env.APP_BASE_URL ?? "http://localhost:3000";
+  if (!URL.canParse(raw)) throw new ConfigError("Invalid APP_BASE_URL.");
+  const url = new URL(raw);
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/^\/+$/.test(url.pathname)
+  ) {
+    throw new ConfigError("APP_BASE_URL must be an HTTP or HTTPS origin.");
   }
-  return Object.freeze({
-    appBaseUrl: parsed.data.replace(/\/+$/, ""),
-  });
+  return Object.freeze({ appBaseUrl: url.origin });
+}
+
+// Only expose an exact public Git commit ID in deployment health responses.
+export function releaseRevision(
+  env: Record<string, string | undefined> = process.env,
+) {
+  const revision = env.SILENTDIFF_RELEASE;
+  return revision && /^[0-9a-f]{40}$/.test(revision) ? revision : undefined;
 }
 
 export function loadConfig(
@@ -181,7 +192,7 @@ export function loadConfig(
 
   return Object.freeze({
     nodeEnv: parsed.data.NODE_ENV,
-    appBaseUrl: parsed.data.APP_BASE_URL.replace(/\/+$/, ""),
+    appBaseUrl: loadPublicConfig(env).appBaseUrl,
     databaseUrl: parsed.data.DATABASE_URL,
     sessionSecret: parsed.data.SESSION_SECRET,
     adminAccessKey: parsed.data.ADMIN_ACCESS_KEY,

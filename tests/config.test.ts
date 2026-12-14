@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, literalFlag, loadConfig } from "@/config";
+import {
+  ConfigError,
+  literalFlag,
+  loadConfig,
+  loadPublicConfig,
+  releaseRevision,
+} from "@/config";
 
 describe("literalFlag & loadConfig", () => {
   it("parses exact true/false/undefined and rejects ambiguous strings", () => {
@@ -9,6 +15,7 @@ describe("literalFlag & loadConfig", () => {
     expect(literalFlag("TEST_FLAG", undefined, true)).toBe(true);
 
     for (const invalid of [
+      "",
       "1",
       "0",
       "yes",
@@ -23,6 +30,31 @@ describe("literalFlag & loadConfig", () => {
     }
   });
 
+  it("uses the same public origin for generated links and search metadata", () => {
+    const env = { APP_BASE_URL: "https://Example.org:443/" };
+    expect(loadConfig(env).appBaseUrl).toEqual("https://example.org");
+    expect(loadPublicConfig(env).appBaseUrl).toEqual(
+      loadConfig(env).appBaseUrl,
+    );
+    for (const raw of [
+      "https://demo@example.org",
+      "ftp://example.org/",
+      "https://example.org?key=example",
+      "https://example.org/app",
+    ]) {
+      expect(() => loadPublicConfig({ APP_BASE_URL: raw })).toThrow(
+        ConfigError,
+      );
+    }
+  });
+  it("omits malformed revision markers from public responses", () => {
+    expect(
+      releaseRevision({ SILENTDIFF_RELEASE: "private-value" }),
+    ).toBeUndefined();
+    expect(releaseRevision({ SILENTDIFF_RELEASE: "a".repeat(40) })).toEqual(
+      "a".repeat(40),
+    );
+  });
   it("loads deterministic demo configuration with zero external secrets", () => {
     const cfg = loadConfig({
       NODE_ENV: "test",
