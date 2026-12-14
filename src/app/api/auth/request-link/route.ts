@@ -1,3 +1,4 @@
+import { authDestination } from "@/application/auth-destination";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requestAccountMail } from "@/application/account-mail";
@@ -20,6 +21,15 @@ const UserAuthSchema = z.object({
 export async function POST(request: Request) {
   const form = await request.formData().catch(() => null);
   const locale = form?.get("locale") === "fr" ? "fr" : "en";
+  const next = authDestination(form?.get("next"), locale);
+  const failure = (code: string) => {
+    const url = buildPublicRedirectUrl(`/${locale}/login`);
+    url.searchParams.set("error", code);
+    if (next) url.searchParams.set("next", next);
+    if (form?.get("mode") === "register")
+      url.searchParams.set("mode", "register");
+    return NextResponse.redirect(url, 303);
+  };
   const parsed = UserAuthSchema.safeParse({
     email: String(form?.get("email") ?? ""),
     password: String(form?.get("password") ?? ""),
@@ -29,13 +39,9 @@ export async function POST(request: Request) {
       : undefined,
   });
 
-  if (!parsed.success) {
-    return NextResponse.redirect(
-      buildPublicRedirectUrl(`/${locale}/login?error=invalid_credentials`),
-      303,
-    );
-  }
-
+  if (!parsed.success) return failure("invalid_credentials");
+  if (parsed.data.mode === "register" && parsed.data.password.length > 128)
+    return failure("password_too_long");
   const authStore = getUserAuthStore();
   const result = await authStore.authenticateOrRegister({
     email: parsed.data.email,
@@ -45,15 +51,7 @@ export async function POST(request: Request) {
     locale,
   });
 
-  if (!result.ok) {
-    const code = result.error.toLowerCase();
-    return NextResponse.redirect(
-      buildPublicRedirectUrl(
-        `/${locale}/login?error=${encodeURIComponent(code)}`,
-      ),
-      303,
-    );
-  }
+  if (!result.ok) return failure(result.error.toLowerCase());
 
   const config = loadConfig();
   const delivery =
@@ -77,15 +75,7 @@ export async function POST(request: Request) {
     config.sessionSecret,
   );
 
-  const rawNext = form?.get("next");
-  const safeNext =
-    typeof rawNext === "string" &&
-    rawNext.startsWith("/api/auth/verify-email?") &&
-    !rawNext.includes("//")
-      ? rawNext
-      : `/${locale}/app`;
-
-  const destination = buildPublicRedirectUrl(safeNext);
+  const destination = buildPublicRedirectUrl(next ?? `/${locale}/app`);
   if (delivery && delivery !== "sent")
     destination.searchParams.set("verification", delivery);
   const response = NextResponse.redirect(destination, 303);

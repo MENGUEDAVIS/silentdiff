@@ -1015,6 +1015,52 @@ export class PostgresRepository {
     return row ? mapUser(row) : null;
   }
 
+  public async authenticateContextUser(input: {
+    subject: string;
+    email: string;
+    displayName: string;
+    locale: "fr" | "en";
+  }): Promise<UserRecord | null> {
+    const { subject, email, displayName, locale } = input;
+    return this.db.withTransaction(async (tx) => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        `context-account:${subject}`,
+      ]);
+      const existing = await tx.query<
+        UserRow & { context_user_id: string | null }
+      >(
+        `SELECT ${USER_SELECT_COLUMNS},context_user_id FROM users
+         WHERE context_user_id=$1 OR email_normalized=$2 FOR UPDATE`,
+        [subject, email],
+      );
+      const user = existing.rows[0];
+      if (user) {
+        if (
+          existing.rows.length !== 1 ||
+          user.status !== "active" ||
+          user.email_normalized !== email ||
+          !user.email_verified ||
+          !user.email_verified_at ||
+          (user.context_user_id && user.context_user_id !== subject)
+        )
+          return null;
+        if (!user.context_user_id)
+          await tx.query(
+            "UPDATE users SET context_user_id=$2,updated_at=NOW() WHERE id=$1",
+            [user.id, subject],
+          );
+        return mapUser(user);
+      }
+      const created = await tx.query<UserRow>(
+        `INSERT INTO users(email_normalized,display_name,context_user_id,preferred_locale,alert_language,email_verified,email_verified_at)
+         SELECT $1,$2,$3,$4,$4,TRUE,NOW() FROM instance_settings WHERE id=1 AND allow_public_signups
+         ON CONFLICT DO NOTHING RETURNING ${USER_SELECT_COLUMNS}`,
+        [email, displayName, subject, locale],
+      );
+      return created.rows[0] ? mapUser(created.rows[0]) : null;
+    });
+  }
+
   public async createUser(input: CreateUserInput): Promise<UserRecord> {
     const validated = parseOrThrow(CreateUserSchema, input);
     const normalizedEmail = validated.email.toLowerCase();

@@ -251,6 +251,7 @@ export function WorkspaceClient(props: {
           <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{profile.displayName}</div>
           <div style={{ marginBottom: 10 }}>{profile.email}</div>
           <form method="post" action="/api/auth/logout">
+            <input type="hidden" name="locale" value={props.locale} />
             <button type="submit" className="btn-pill btn-outline" style={{ padding: "5px 12px", fontSize: "0.75rem" }}>
               {isFr ? "Déconnexion" : "Sign out"}
             </button>

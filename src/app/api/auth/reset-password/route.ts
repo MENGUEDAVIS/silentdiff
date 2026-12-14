@@ -65,16 +65,18 @@ export async function POST(request: Request) {
   const raw = await parsePayload(request);
   const locale = raw.locale;
 
-  if (raw.password.length < 8) {
+  if (raw.password.length < 8 || raw.password.length > 128) {
+    const code =
+      raw.password.length > 128 ? "PASSWORD_TOO_LONG" : "PASSWORD_TOO_SHORT";
     if (wantsJson) {
       return NextResponse.json(
-        { ok: false, error: "PASSWORD_TOO_SHORT" },
+        { ok: false, error: code },
         { status: 400, headers: { "Cache-Control": "no-store" } },
       );
     }
     return NextResponse.redirect(
       buildPublicRedirectUrl(
-        `/${locale}/reset-password?token=${encodeURIComponent(raw.token)}&error=password_too_short`,
+        `/${locale}/reset-password?token=${encodeURIComponent(raw.token)}&error=${code.toLowerCase()}`,
       ),
       303,
     );

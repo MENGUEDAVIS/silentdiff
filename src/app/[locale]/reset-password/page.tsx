@@ -30,6 +30,10 @@ function getResetErrorMessage(
       return isFr
         ? "Ce lien de réinitialisation est invalide, expiré ou a déjà été utilisé."
         : "This password reset link is invalid, expired, or has already been used.";
+    case "password_too_long":
+      return isFr
+        ? "Le mot de passe ne peut pas dépasser 128 caractères."
+        : "Your password cannot exceed 128 characters.";
     case "password_too_short":
       return isFr
         ? "Le nouveau mot de passe doit contenir au moins 8 caractères."
@@ -57,10 +61,8 @@ export default async function ResetPasswordPage({
   const errorMessage = getResetErrorMessage(error, isFr);
 
   return (
-    <main className="auth-shell"
-    >
-      <section className="auth-intro"
-      >
+    <main className="auth-shell">
+      <section className="auth-intro">
         <div className="radar-backdrop" aria-hidden="true">
           <div className="radar-ring r1" />
           <div className="radar-ring r2" />
@@ -76,12 +78,26 @@ export default async function ResetPasswordPage({
           <span>SilentDiff</span>
         </Link>
 
-        <div style={{ position: "relative", zIndex: 1, maxWidth: 420, margin: "40px 0" }}>
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            maxWidth: 420,
+            margin: "40px 0",
+          }}
+        >
           <span className="eyebrow">
             <span className="signal-dot" aria-hidden="true" />
             {isFr ? "Sécurité du compte" : "Account security"}
           </span>
-          <h2 style={{ fontSize: "2rem", letterSpacing: "-0.03em", lineHeight: 1.15, margin: "0 0 14px" }}>
+          <h2
+            style={{
+              fontSize: "2rem",
+              letterSpacing: "-0.03em",
+              lineHeight: 1.15,
+              margin: "0 0 14px",
+            }}
+          >
             {isFr
               ? "Choisissez un nouveau mot de passe."
               : "Choose a new password."}
@@ -93,20 +109,38 @@ export default async function ResetPasswordPage({
           </p>
         </div>
 
-        <div style={{ position: "relative", zIndex: 1, fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            fontSize: "0.8125rem",
+            color: "var(--text-muted)",
+          }}
+        >
           {isFr
             ? "Hachage scrypt · Jeton à usage unique"
             : "scrypt hashing · Single-use token"}
         </div>
       </section>
 
-      <section className="auth-form"
-      >
+      <section className="auth-form">
         <div style={{ width: "100%", maxWidth: 400 }}>
-          <h1 style={{ margin: "0 0 8px", fontSize: "1.75rem", letterSpacing: "-0.025em" }}>
+          <h1
+            style={{
+              margin: "0 0 8px",
+              fontSize: "1.75rem",
+              letterSpacing: "-0.025em",
+            }}
+          >
             {isFr ? "Nouveau mot de passe" : "Set a new password"}
           </h1>
-          <p style={{ color: "var(--text-secondary)", margin: "0 0 24px", fontSize: "0.9375rem" }}>
+          <p
+            style={{
+              color: "var(--text-secondary)",
+              margin: "0 0 24px",
+              fontSize: "0.9375rem",
+            }}
+          >
             {isFr
               ? "Saisissez votre nouveau mot de passe ci-dessous."
               : "Enter your new password below."}
@@ -146,7 +180,10 @@ export default async function ResetPasswordPage({
                   ? "Aucun jeton de réinitialisation n'a été fourni dans ce lien."
                   : "No reset token was provided in this link."}
               </p>
-              <Link href={`/${safeLocale}/forgot-password`} style={{ fontWeight: 600 }}>
+              <Link
+                href={`/${safeLocale}/forgot-password`}
+                style={{ fontWeight: 600 }}
+              >
                 {isFr ? "Demander un nouveau lien" : "Request a new reset link"}
               </Link>
             </div>
@@ -157,7 +194,12 @@ export default async function ResetPasswordPage({
 
               <label
                 htmlFor="reset-password"
-                style={{ display: "block", fontWeight: 600, marginBottom: 6, fontSize: "0.875rem" }}
+                style={{
+                  display: "block",
+                  fontWeight: 600,
+                  marginBottom: 6,
+                  fontSize: "0.875rem",
+                }}
               >
                 {isFr ? "Nouveau mot de passe" : "New password"}
               </label>
@@ -167,6 +209,7 @@ export default async function ResetPasswordPage({
                 type="password"
                 required
                 minLength={8}
+                maxLength={128}
                 autoComplete="new-password"
                 placeholder="••••••••"
                 className="domain-input"
@@ -175,7 +218,12 @@ export default async function ResetPasswordPage({
 
               <label
                 htmlFor="reset-confirm-password"
-                style={{ display: "block", fontWeight: 600, marginBottom: 6, fontSize: "0.875rem" }}
+                style={{
+                  display: "block",
+                  fontWeight: 600,
+                  marginBottom: 6,
+                  fontSize: "0.875rem",
+                }}
               >
                 {isFr ? "Confirmer le mot de passe" : "Confirm password"}
               </label>
@@ -185,6 +233,7 @@ export default async function ResetPasswordPage({
                 type="password"
                 required
                 minLength={8}
+                maxLength={128}
                 autoComplete="new-password"
                 placeholder="••••••••"
                 className="domain-input"
@@ -201,7 +250,14 @@ export default async function ResetPasswordPage({
             </form>
           )}
 
-          <p style={{ marginTop: 20, fontSize: "0.875rem", color: "var(--text-secondary)", textAlign: "center" }}>
+          <p
+            style={{
+              marginTop: 20,
+              fontSize: "0.875rem",
+              color: "var(--text-secondary)",
+              textAlign: "center",
+            }}
+          >
             <Link href={`/${safeLocale}/login`} style={{ fontWeight: 600 }}>
               {isFr ? "Retour à la connexion" : "Back to sign in"}
             </Link>

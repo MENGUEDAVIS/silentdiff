@@ -486,4 +486,42 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       false,
     );
   });
+
+  it("binds only a verified identity and respects disabled signups", async () => {
+    const { unverified } = await setup();
+    const identity = {
+      subject: randomUUID(),
+      email: `${randomUUID()}@example.com`,
+      locale: "fr" as const,
+      displayName: "Example",
+    };
+    expect(
+      await repo.authenticateContextUser({
+        ...identity,
+        email: `${unverified}@example.com`,
+      }),
+    ).toBeNull();
+    const [first, second] = await Promise.all([
+      repo.authenticateContextUser(identity),
+      repo.authenticateContextUser(identity),
+    ]);
+    expect(first?.emailVerified).toBe(true);
+    expect(first?.id).toBe(second?.id);
+    expect(
+      await repo.authenticateContextUser({
+        ...identity,
+        subject: randomUUID(),
+      }),
+    ).toBeNull();
+    await repo.updateInstanceSettings({ allowPublicSignups: false });
+    expect(
+      await repo.authenticateContextUser({
+        ...identity,
+        subject: randomUUID(),
+        email: "closed@example.com",
+      }),
+    ).toBeNull();
+    expect((await repo.authenticateContextUser(identity))?.id).toBe(first?.id);
+    await repo.updateInstanceSettings({ allowPublicSignups: true });
+  });
 });

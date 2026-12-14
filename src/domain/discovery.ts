@@ -1,5 +1,4 @@
-export type DocumentCategory =
-  "tos" | "privacy" | "pricing" | "api" | "licenses" | "other";
+export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
 
 export interface VerifiedDocumentCandidate {
   readonly id: string;
@@ -54,4 +53,33 @@ export function buildDiscoveryOutcome(
     domain,
     candidates: Object.freeze([...candidates]),
   });
+}
+
+export const DOCUMENT_CATEGORIES = [
+  "tos",
+  "privacy",
+  "pricing",
+  "api",
+  "licenses",
+  "other",
+] as const;
+
+export function discoveryCategories(raw: unknown): DocumentCategory[] {
+  const categories = typeof raw === "string" ? raw.split(",") : [];
+  const valid = categories.filter((item): item is DocumentCategory =>
+    DOCUMENT_CATEGORIES.some((category) => category === item),
+  );
+  return valid.length ? [...new Set(valid)].slice(0, 2) : ["tos", "pricing"];
+}
+
+export function cataloguePath(
+  locale: "en" | "fr",
+  company: string,
+  categories: readonly DocumentCategory[],
+) {
+  const query = new URLSearchParams({
+    company,
+    categories: categories.join(","),
+  });
+  return `/${locale}?${query}#explore`;
 }

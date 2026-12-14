@@ -364,6 +364,7 @@ export function AdminConsoleClient(props: {
           <div style={{ fontWeight: 600 }}>{profile.displayName}</div>
           <div style={{ color: "var(--text-muted)", marginBottom: 10 }}>{profile.email}</div>
           <form method="post" action="/api/auth/logout">
+            <input type="hidden" name="locale" value={props.locale} />
             <button type="submit" className="btn-pill btn-outline" style={{ padding: "5px 12px", fontSize: "0.75rem" }}>
               {isFr ? "Déconnexion" : "Sign out"}
             </button>

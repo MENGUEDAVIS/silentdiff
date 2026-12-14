@@ -13,21 +13,15 @@ import {
   lookupVerifiedCatalogueCandidates,
 } from "@/data/catalogue";
 import { RepositoryError } from "@/db/repository";
-import type {
-  DocumentCategory,
-  VerifiedDocumentCandidate,
+import {
+  DOCUMENT_CATEGORIES,
+  type DocumentCategory,
+  type VerifiedDocumentCandidate,
 } from "@/domain/discovery";
 import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 
-const CategorySchema = z.enum([
-  "tos",
-  "privacy",
-  "pricing",
-  "api",
-  "licenses",
-  "other",
-]);
+const CategorySchema = z.enum(DOCUMENT_CATEGORIES);
 
 const DiscoveryRequestSchema = z.discriminatedUnion("mode", [
   z.object({

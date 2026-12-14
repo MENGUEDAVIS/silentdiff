@@ -96,12 +96,6 @@ export interface UserAuthStore {
           "INVALID_TOKEN" | "USER_NOT_FOUND" | "PASSWORD_TOO_SHORT";
       }
   >;
-  findOrCreateOAuthUser(params: {
-    readonly email: string;
-    readonly displayName: string;
-    readonly emailVerified: boolean;
-    readonly locale: "en" | "fr";
-  }): Promise<UserProfile | null>;
 }
 
 function toUserProfile(user: UserRecord): UserProfile {
@@ -208,10 +202,6 @@ class InMemoryUserAuthStore implements UserAuthStore {
     if (!consumed) return { ok: false, error: "INVALID_TOKEN" };
     return resetUserPasswordById(consumed.userId, newPassword);
   }
-
-  public async findOrCreateOAuthUser(): Promise<UserProfile | null> {
-    return null;
-  }
 }
 
 export class PostgresUserAuthStore implements UserAuthStore {
@@ -273,12 +263,12 @@ export class PostgresUserAuthStore implements UserAuthStore {
 
   public async findUserByEmail(email: string): Promise<UserProfile | null> {
     const user = await this.repository.findUserByEmail(email);
-    return user ? toUserProfile(user) : null;
+    return user?.status === "active" ? toUserProfile(user) : null;
   }
 
   public async getUserProfile(userId: string): Promise<UserProfile | null> {
     const user = await this.repository.findUserById(userId);
-    return user ? toUserProfile(user) : null;
+    return user?.status === "active" ? toUserProfile(user) : null;
   }
 
   public async updateUserProfile(params: {
@@ -323,7 +313,7 @@ export class PostgresUserAuthStore implements UserAuthStore {
     nowIso?: string,
   ): Promise<UserProfile | null> {
     const user = await this.repository.markUserEmailVerified(userId, nowIso);
-    return user ? toUserProfile(user) : null;
+    return user?.status === "active" ? toUserProfile(user) : null;
   }
 
   public async disableUserEmailAlerts(
@@ -333,7 +323,7 @@ export class PostgresUserAuthStore implements UserAuthStore {
       userId,
       emailAlertsEnabled: false,
     });
-    return user ? toUserProfile(user) : null;
+    return user?.status === "active" ? toUserProfile(user) : null;
   }
 
   public async issueToken(params: {
@@ -395,38 +385,6 @@ export class PostgresUserAuthStore implements UserAuthStore {
       new Date().toISOString(),
     );
     return user ? { ok: true } : { ok: false, error: "INVALID_TOKEN" };
-  }
-
-  public async findOrCreateOAuthUser(params: {
-    readonly email: string;
-    readonly displayName: string;
-    readonly emailVerified: boolean;
-    readonly locale: "en" | "fr";
-  }): Promise<UserProfile | null> {
-    const email = params.email.trim().toLowerCase();
-    const existing = await this.repository.findUserByEmail(email);
-    if (existing) {
-      return existing.status === "active" ? toUserProfile(existing) : null;
-    }
-
-    const settings = await this.repository.getInstanceSettings();
-    if (!settings.allowPublicSignups) return null;
-    try {
-      const user = await this.repository.createUser({
-        email,
-        displayName: params.displayName,
-        passwordHash: null,
-        preferredLocale: params.locale,
-        alertLanguage: params.locale,
-        emailAlertsEnabled: true,
-        emailVerified: params.emailVerified,
-      });
-      return toUserProfile(user);
-    } catch (error: unknown) {
-      if (!isUniqueViolation(error)) throw error;
-      const user = await this.repository.findUserByEmail(email);
-      return user?.status === "active" ? toUserProfile(user) : null;
-    }
   }
 }
 

@@ -1,3 +1,7 @@
+import { authDestination } from "@/application/auth-destination";
+import { POST as demoLogin } from "@/app/api/auth/demo-login/route";
+import { POST as logout } from "@/app/api/auth/logout/route";
+import { POST as resetPassword } from "@/app/api/auth/reset-password/route";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -48,9 +52,15 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
 
   it("enforces strictly separate admins and users tables with different credentials", () => {
     // Admin credentials work ONLY in admins table
-    expect(authenticateAdmin("admin@silentdiff.local", "Admin!SilentDiff2026")).toBeTruthy();
-    expect(authenticateAdmin("admin@silentdiff.local", "User!SilentDiff2026")).toBeNull();
-    expect(authenticateAdmin("user@silentdiff.local", "User!SilentDiff2026")).toBeNull();
+    expect(
+      authenticateAdmin("admin@silentdiff.local", "Admin!SilentDiff2026"),
+    ).toBeTruthy();
+    expect(
+      authenticateAdmin("admin@silentdiff.local", "User!SilentDiff2026"),
+    ).toBeNull();
+    expect(
+      authenticateAdmin("user@silentdiff.local", "User!SilentDiff2026"),
+    ).toBeNull();
 
     // User credentials work ONLY in users table
     const okUser = authenticateOrRegisterUser({
@@ -91,7 +101,9 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
 
     // Both users share the EXACT SAME canonical shared source monitor!
     expect(subA.sharedSourceId).toBe(subB.sharedSourceId);
-    const shared = listSharedSources().find((s) => s.id === subA.sharedSourceId);
+    const shared = listSharedSources().find(
+      (s) => s.id === subA.sharedSourceId,
+    );
     expect(shared?.subscriberCount).toBe(2);
   });
 
@@ -119,7 +131,9 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       "utf8",
     ).toString("base64url");
 
-    expect(verifySessionToken(`${forgedPayload}.${sig}`, secret, now)).toBeNull();
+    expect(
+      verifySessionToken(`${forgedPayload}.${sig}`, secret, now),
+    ).toBeNull();
   });
 
   it("authenticates admin via email+password route and blocks invalid credentials", async () => {
@@ -150,7 +164,9 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       }),
     );
     expect(goodRes.status).toBe(303);
-    expect(goodRes.headers.get("location")).toBe("http://localhost:3000/fr/admin");
+    expect(goodRes.headers.get("location")).toBe(
+      "http://localhost:3000/fr/admin",
+    );
     const setCookie = goodRes.headers.get("set-cookie") ?? "";
     const match = setCookie.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`));
     expect(match).toBeTruthy();
@@ -175,7 +191,9 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       }),
     );
     expect(blocked.status).toBe(303);
-    expect(blocked.headers.get("location")).toContain("error=invalid_credentials");
+    expect(blocked.headers.get("location")).toContain(
+      "error=invalid_credentials",
+    );
 
     const okForm = new FormData();
     okForm.set("locale", "fr");
@@ -202,6 +220,7 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
     expect(res.status).toBe(302);
     const authUrl = new URL(res.headers.get("location")!);
     expect(authUrl.origin).toBe("https://www.context.dev");
+    expect(authUrl.searchParams.get("scope")).toBe("profile");
     expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
 
     const setCookie = res.headers.get("set-cookie") ?? "";
@@ -214,5 +233,79 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       .update(pkce.codeVerifier, "utf8")
       .digest("base64url");
     expect(authUrl.searchParams.get("code_challenge")).toBe(expectedChallenge);
+  });
+
+  it("retains only validated actions across failed sign-in and preserves logout locale", async () => {
+    const next = "/api/auth/verify-email?token=token123&locale=fr";
+    const form = new FormData();
+    form.set("locale", "fr");
+    form.set("next", next);
+    form.set("email", "user@silentdiff.local");
+    form.set("password", "wrong-password");
+    const post = () =>
+      new Request("http://localhost:3000/api/auth/request-link", {
+        method: "POST",
+        body: form,
+      });
+    const invalid = await userLogin(post());
+    expect(
+      new URL(invalid.headers.get("location") ?? "").searchParams.get("next"),
+    ).toBe(next);
+    form.set("password", "User!SilentDiff2026");
+    expect((await userLogin(post())).headers.get("location")).toBe(
+      "http://localhost:3000" + next,
+    );
+    expect(authDestination("//example.com", "fr")).toBeNull();
+    expect(authDestination("/fr/app/changes/nope", "fr")).toBeNull();
+    expect(
+      authDestination("/fr?company=stripe.com&categories=pricing,api", "fr"),
+    ).toBe("/fr?company=stripe.com&categories=pricing%2Capi#explore");
+    expect((await logout(post())).headers.get("location")).toBe(
+      "http://localhost:3000/fr",
+    );
+  });
+
+  it("keeps the reset token on an overlong password", async () => {
+    const form = new FormData();
+    form.set("locale", "fr");
+    form.set("password", "a".repeat(129));
+    form.set("token", "reset-token");
+    const result = await resetPassword(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        body: form,
+      }),
+    );
+    expect(result.headers.get("location")).toBe(
+      "http://localhost:3000/fr/reset-password?token=reset-token&error=password_too_long",
+    );
+  });
+
+  it("uses the seeded account in demo and disables both demo roles in production", async () => {
+    const form = new FormData();
+    const request = () =>
+      new Request("http://localhost:3000/api/auth/demo-login", {
+        method: "POST",
+        body: form,
+      });
+    const response = await demoLogin(request());
+    const cookie = response.headers
+      .get("set-cookie")
+      ?.split(";")[0]
+      ?.split("=")[1];
+    expect(
+      verifySessionToken(
+        cookie,
+        process.env.SESSION_SECRET ?? "",
+        Math.floor(Date.now() / 1000),
+      )?.userId,
+    ).toBe("usr_local_1");
+    process.env.SILENTDIFF_DEMO_MODE = "false";
+    process.env.CONTEXT_DEV_API_KEY = "local-test";
+    process.env.DATABASE_URL = "postgres://localhost/silentdiff_test";
+    expect((await demoLogin(request())).status).toBe(403);
+    form.set("role", "instance_admin");
+    form.set("adminKey", process.env.ADMIN_ACCESS_KEY ?? "");
+    expect((await demoLogin(request())).status).toBe(403);
   });
 });

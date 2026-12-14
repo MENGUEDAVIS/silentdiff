@@ -6,6 +6,8 @@ import { loadConfig } from "@/config";
 
 export async function POST(request: Request) {
   const config = loadConfig();
+  if (!config.demoMode)
+    return NextResponse.json({ error: "DEMO_LOGIN_DISABLED" }, { status: 403 });
   const form = await request.formData().catch(() => null);
   const rawLocale = form?.get("locale");
   const rawRole = form?.get("role");
@@ -16,20 +18,21 @@ export async function POST(request: Request) {
   if (isAdmin) {
     const expected = Buffer.from(config.adminAccessKey, "utf8");
     const provided = Buffer.from(rawAdminKey, "utf8");
-    if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) {
+    if (
+      expected.length !== provided.length ||
+      !timingSafeEqual(expected, provided)
+    ) {
       return NextResponse.redirect(
         buildPublicRedirectUrl(`/${locale}/admin/login?error=invalid_key`),
         303,
       );
     }
-  } else if (!config.demoMode) {
-    return NextResponse.json({ error: "DEMO_LOGIN_DISABLED" }, { status: 403 });
   }
 
   const now = Math.floor(Date.now() / 1000);
   const token = signSessionToken(
     {
-      userId: isAdmin ? "usr_admin" : "usr_owner",
+      userId: isAdmin ? "adm_primary" : "usr_local_1",
       email: isAdmin ? "admin@silentdiff.local" : "user@silentdiff.local",
       role: isAdmin ? "instance_admin" : "user",
       exp: now + 60 * 60 * 12,
@@ -38,7 +41,10 @@ export async function POST(request: Request) {
   );
 
   const destination = isAdmin ? `/${locale}/admin` : `/${locale}/app`;
-  const response = NextResponse.redirect(buildPublicRedirectUrl(destination), 303);
+  const response = NextResponse.redirect(
+    buildPublicRedirectUrl(destination),
+    303,
+  );
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
