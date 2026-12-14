@@ -56,10 +56,12 @@ const CATEGORY_SEARCH_TERMS: Readonly<Record<DocumentCategory, string>> = {
 };
 
 const CATEGORY_PATTERNS: Readonly<Record<DocumentCategory, RegExp>> = {
-  tos: /terms?[-\s_/]*(of[-\s_/]*)?(service|use)|user[-\s_/]*agreement|conditions?[-\s_/]*(of[-\s_/]*)?use/i,
-  privacy: /privacy|data[-\s_/]*(protection|processing)|confidentiality/i,
-  pricing: /pricing|prices?|plans?|premium|billing|subscription|tariffs?/i,
-  api: /api|developer|documentation|docs/i,
+  tos: /terms?[-\s_/]*(of[-\s_/]*)?(service|use)|user[-\s_/]*agreement|conditions?[-\s_/]*(of[-\s_/]*)?use|conditions? (?:générales|d.utilisation)/i,
+  privacy:
+    /privacy|data[-\s_/]*(protection|processing)|confidentiality|confidentialité/i,
+  pricing:
+    /(?:^|[^a-z])(?:pricing|prices?|plans?|premium|billing|subscription|tariffs?|tarifs?|prix|abonnements?)(?:$|[^a-z])/i,
+  api: /(?:^|[^a-z])(?:api|developers?|documentation|docs)(?:$|[^a-z])/i,
   licenses: /licen[cs]e|acceptable[-\s_/]*use|legal[-\s_/]*polic/i,
   other: /policy|policies|legal/i,
 };
@@ -68,6 +70,7 @@ export interface ContextDevDiscoveryOptions {
   readonly apiKey: string;
   readonly baseUrl?: string;
   readonly fetchImpl?: typeof fetch;
+  readonly reserveRequest?: () => Promise<(credits: number) => Promise<void>>;
   readonly timeoutMs?: number;
 }
 
@@ -114,13 +117,7 @@ export class ContextDevDiscoveryProvider {
       creditsUsed += response.creditsUsed;
       for (const result of response.results) {
         for (const category of params.categories) {
-          const candidate = toCandidate(
-            result,
-            params.domain,
-            category,
-            false,
-            "provider_discovered",
-          );
+          const candidate = toCandidate(result, params.domain, category);
           if (candidate) candidates.set(candidate.officialUrl, candidate);
         }
       }
@@ -133,7 +130,7 @@ export class ContextDevDiscoveryProvider {
     readonly candidate: VerifiedDocumentCandidate | null;
     readonly creditsUsed: number;
   }> {
-    const url = new URL(rawUrl);
+    const url = new URL(validateAndNormalizePublicUrl(rawUrl).canonicalUrl);
     const response = await this.request("/web/scrape", {
       method: "POST",
       body: JSON.stringify({
@@ -160,7 +157,6 @@ export class ContextDevDiscoveryProvider {
         { url: url.toString(), title, description },
         domain,
         category,
-        true,
         "provider_verified",
       ),
       creditsUsed: response.creditsUsed,
@@ -228,6 +224,9 @@ export class ContextDevDiscoveryProvider {
     pathOrUrl: string,
     init: { readonly method: "GET" | "POST"; readonly body?: string },
   ): Promise<{ readonly body: unknown; readonly creditsUsed: number }> {
+    // Reserve before each independently billed request. Keep the reservation
+    // when an interrupted response leaves the cost unknown.
+    const settle = await this.options.reserveRequest?.();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -237,6 +236,7 @@ export class ContextDevDiscoveryProvider {
           : `${this.baseUrl}${pathOrUrl}`,
         {
           method: init.method,
+          redirect: "error",
           headers: {
             Authorization: `Bearer ${this.options.apiKey}`,
             Accept: "application/json",
@@ -247,6 +247,14 @@ export class ContextDevDiscoveryProvider {
         },
       );
       if (!response.ok) {
+        if (
+          response.headers.get("x-credits-used") === "0" ||
+          (!response.headers.has("x-credits-used") &&
+            (response.status >= 500 ||
+              [400, 401, 403, 408, 429].includes(response.status)))
+        ) {
+          await settle?.(0);
+        }
         throw new Error(
           `Context.dev discovery failed with HTTP ${response.status}.`,
         );
@@ -259,21 +267,26 @@ export class ContextDevDiscoveryProvider {
         typeof responseBody.key_metadata === "object" &&
         responseBody.key_metadata !== null &&
         "credits_consumed" in responseBody.key_metadata
-          ? Number(responseBody.key_metadata.credits_consumed)
+          ? responseBody.key_metadata.credits_consumed
           : null;
       const headerCredits = response.headers.get("x-credits-used");
       const creditsUsed =
-        headerCredits === null ? metadataCredits : Number(headerCredits);
+        headerCredits === null
+          ? metadataCredits
+          : /^\d+$/.test(headerCredits)
+            ? Number(headerCredits)
+            : null;
       if (
-        creditsUsed === null ||
-        !Number.isInteger(creditsUsed) ||
+        typeof creditsUsed !== "number" ||
+        !Number.isSafeInteger(creditsUsed) ||
         creditsUsed < 0 ||
-        creditsUsed > 3
+        (metadataCredits !== null && creditsUsed !== metadataCredits)
       ) {
         throw new Error(
           "Context.dev discovery usage metadata is unavailable or invalid.",
         );
       }
+      await settle?.(creditsUsed);
       return { body: responseBody, creditsUsed };
     } finally {
       clearTimeout(timer);
@@ -291,7 +304,6 @@ function toCandidate(
   result: SearchResult,
   domain: string,
   requestedCategory: DocumentCategory,
-  allowCategoryFallback = true,
   verifiedBy: VerifiedDocumentCandidate["verifiedBy"] = "provider_discovered",
 ): VerifiedDocumentCandidate | null {
   let parsedUrl: URL;
@@ -312,17 +324,13 @@ function toCandidate(
   }
 
   const identity = `${result.title} ${parsedUrl.pathname} ${result.description}`;
-  const detectedCategory = (
-    Object.keys(CATEGORY_PATTERNS) as DocumentCategory[]
-  ).find((key) => CATEGORY_PATTERNS[key].test(identity));
-  if (!detectedCategory && !allowCategoryFallback) return null;
-  const category = detectedCategory ?? requestedCategory;
   if (
-    !CATEGORY_PATTERNS[requestedCategory].test(identity) &&
-    category !== requestedCategory
+    verifiedBy !== "provider_verified" &&
+    !matchesDocumentCategory(requestedCategory, identity)
   ) {
     return null;
   }
+  const category = requestedCategory;
 
   const officialUrl = canonicalUrl;
   const title =
@@ -352,6 +360,13 @@ function humanizePath(pathname: string): string {
 function humanizeDomain(domain: string): string {
   const label = domain.split(".")[0] ?? domain;
   return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+export function matchesDocumentCategory(
+  category: DocumentCategory,
+  identity: string,
+): boolean {
+  return CATEGORY_PATTERNS[category].test(identity);
 }
 
 function inferCategory(identity: string): DocumentCategory {

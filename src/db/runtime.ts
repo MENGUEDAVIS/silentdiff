@@ -17,6 +17,7 @@ export function getRuntimePostgresRepository(): PostgresRepository {
   if (!globalThis.__silentdiffPostgresRepositoryV1) {
     globalThis.__silentdiffPostgresRepositoryV1 = new PostgresRepository(
       createDbPool(config.databaseUrl),
+      config.enforcedLimits,
     );
   }
   return globalThis.__silentdiffPostgresRepositoryV1;

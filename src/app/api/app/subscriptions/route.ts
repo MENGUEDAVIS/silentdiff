@@ -119,9 +119,8 @@ export async function POST(request: Request) {
           { status: 503 },
         );
       }
-      const icon = await resolveCompanyIcon(
+      const icon = resolveCompanyIcon(
         parsed.data.domain || parsed.data.sourceUrl,
-        config.contextDevApiKey,
       );
       const document: MonitorActivationDocument = {
         companyName: parsed.data.companyName,
@@ -175,9 +174,8 @@ export async function POST(request: Request) {
         { status: 201 },
       );
     }
-    const icon = await resolveCompanyIcon(
+    const icon = resolveCompanyIcon(
       parsed.data.domain || parsed.data.sourceUrl,
-      config.contextDevApiKey,
     );
     const created = addUserSubscription({
       userId: session.userId,

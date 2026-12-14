@@ -242,7 +242,10 @@ describe("PostgresRepository", () => {
         return { rowCount: 1, rows: [{ request_count: 0 }] };
       }
       if (text.includes("FROM instance_settings")) {
-        return { rowCount: 1, rows: [{ monthly_credit_cap: 10 }] };
+        return {
+          rowCount: 1,
+          rows: [{ monthly_credit_cap: 10, kill_switch_active: false }],
+        };
       }
       if (text.includes("AS used_credits")) {
         return { rowCount: 1, rows: [{ used_credits: 4 }] };
@@ -269,7 +272,7 @@ describe("PostgresRepository", () => {
       queries.some((query) =>
         query.values?.some(
           (value) =>
-            typeof value === "string" && value.startsWith("discovery-budget:"),
+            typeof value === "string" && value.startsWith("context-budget:"),
         ),
       ),
     ).toBe(true);

@@ -126,4 +126,64 @@ describe("Context.dev document discovery", () => {
       officialUrl: "https://www.linkedin.com/legal/user-agreement",
     });
   });
+
+  it("rejects off-topic hits and settles each exchange even when the fallback fails", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            results: [
+              {
+                title: "Our team",
+                url: "https://acme.example/jobs",
+                description: "Hiring now",
+              },
+            ],
+          },
+          1,
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const charged: number[] = [];
+    const reserveRequest = vi.fn(async () => async (credits: number) => {
+      charged.push(credits);
+    });
+    const provider = new ContextDevDiscoveryProvider({
+      apiKey: "test",
+      reserveRequest,
+      fetchImpl,
+    });
+    await expect(
+      provider.discover({ domain: "acme.example", categories: ["pricing"] }),
+    ).rejects.toThrow("503");
+    expect(reserveRequest).toHaveBeenCalledTimes(2);
+    expect(charged).toEqual([1, 0]);
+  });
+  it("does not call the provider without a reservation", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const provider = new ContextDevDiscoveryProvider({
+      apiKey: "test",
+      fetchImpl,
+      reserveRequest: async () => {
+        throw new Error("Cap reached");
+      },
+    });
+    await expect(
+      provider.discoverDirect("https://acme.example/terms"),
+    ).rejects.toThrow("Cap reached");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+  it("keeps the reservation when usage is unknown", async () => {
+    const settle = vi.fn();
+    const provider = new ContextDevDiscoveryProvider({
+      apiKey: "test",
+      fetchImpl: async () => Response.json({ results: [] }),
+      reserveRequest: async () => settle,
+    });
+    await expect(
+      provider.discover({ domain: "acme.example", categories: ["pricing"] }),
+    ).rejects.toThrow("usage metadata");
+    expect(settle).not.toHaveBeenCalled();
+  });
 });

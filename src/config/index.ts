@@ -33,7 +33,9 @@ export function literalFlag(
 }
 
 const RawEnvSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   APP_BASE_URL: z.string().url().default("http://localhost:3000"),
   DATABASE_URL: z
     .string()
@@ -80,13 +82,13 @@ export interface AppConfig {
   readonly cronSecret: string | undefined;
   readonly contextDevMonthlyCreditCap: number;
   readonly contextDevMaxActiveMonitors: number;
+  readonly enforcedLimits?: {
+    readonly monthlyCreditCap?: number;
+    readonly maxActiveMonitors?: number;
+    readonly killSwitchActive: boolean;
+  };
   readonly aiProvider:
-    | "disabled"
-    | "anthropic"
-    | "openai"
-    | "gemini"
-    | "grok"
-    | "bedrock";
+    "disabled" | "anthropic" | "openai" | "gemini" | "grok" | "bedrock";
   readonly aiModel: string | undefined;
   readonly anthropicApiKey: string | undefined;
   readonly openaiApiKey: string | undefined;
@@ -135,7 +137,11 @@ export function loadConfig(
     throw new ConfigError(`Configuration validation failed: ${details}`);
   }
 
-  const demoMode = literalFlag("SILENTDIFF_DEMO_MODE", env.SILENTDIFF_DEMO_MODE, true);
+  const demoMode = literalFlag(
+    "SILENTDIFF_DEMO_MODE",
+    env.SILENTDIFF_DEMO_MODE,
+    true,
+  );
   const enableAiExplainer = literalFlag(
     "ENABLE_AI_EXPLAINER",
     env.ENABLE_AI_EXPLAINER,
@@ -181,12 +187,25 @@ export function loadConfig(
     adminAccessKey: parsed.data.ADMIN_ACCESS_KEY,
     demoMode,
     contextDevApiKey: parsed.data.CONTEXT_DEV_API_KEY || undefined,
-    contextDevWebhookSecret: parsed.data.CONTEXT_DEV_WEBHOOK_SECRET || undefined,
+    contextDevWebhookSecret:
+      parsed.data.CONTEXT_DEV_WEBHOOK_SECRET || undefined,
     contextOAuthClientId: parsed.data.CONTEXT_OAUTH_CLIENT_ID || undefined,
-    contextOAuthClientSecret: parsed.data.CONTEXT_OAUTH_CLIENT_SECRET || undefined,
+    contextOAuthClientSecret:
+      parsed.data.CONTEXT_OAUTH_CLIENT_SECRET || undefined,
     cronSecret: parsed.data.CRON_SECRET || undefined,
     contextDevMonthlyCreditCap: parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,
     contextDevMaxActiveMonitors: parsed.data.CONTEXT_DEV_MAX_ACTIVE_MONITORS,
+    enforcedLimits: Object.freeze({
+      monthlyCreditCap:
+        env.CONTEXT_DEV_MONTHLY_CREDIT_CAP === undefined
+          ? undefined
+          : parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,
+      maxActiveMonitors:
+        env.CONTEXT_DEV_MAX_ACTIVE_MONITORS === undefined
+          ? undefined
+          : parsed.data.CONTEXT_DEV_MAX_ACTIVE_MONITORS,
+      killSwitchActive: enableGlobalKillSwitch,
+    }),
     aiProvider: parsed.data.AI_PROVIDER,
     aiModel: parsed.data.AI_MODEL || undefined,
     anthropicApiKey: parsed.data.ANTHROPIC_API_KEY || undefined,

@@ -1,4 +1,5 @@
 import { readAdminOverview } from "@/db/admin-overview";
+import type { AppConfig } from "@/config";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DocumentCategory } from "@/domain/discovery";
@@ -7,6 +8,7 @@ import type { DbPool, DbQueryClient } from "@/db/pool";
 
 export type RepositoryErrorCode =
   | "INVALID_INPUT"
+  | "EMAIL_VERIFICATION_REQUIRED"
   | "KILL_SWITCH_ACTIVE"
   | "BUDGET_EXCEEDED"
   | "RATE_LIMITED"
@@ -244,8 +246,8 @@ const LocaleSchema = z.enum(["en", "fr"]);
 const IsoTimestampSchema = z.string().datetime({ offset: true });
 
 export const UpdateInstanceSettingsSchema = z.object({
-  monthlyCreditCap: z.number().int().min(0).optional(),
-  maxActiveMonitors: z.number().int().min(1).optional(),
+  monthlyCreditCap: z.number().int().min(0).max(2147483647).optional(),
+  maxActiveMonitors: z.number().int().min(1).max(2147483647).optional(),
   defaultWindowDays: z.number().int().min(7).max(90).optional(),
   allowPublicSignups: z.boolean().optional(),
   killSwitchActive: z.boolean().optional(),
@@ -810,10 +812,40 @@ const SHARED_SOURCE_SELECT_COLUMNS = `
 `;
 
 export class PostgresRepository {
-  private readonly db: DbPool;
+  constructor(
+    private readonly db: DbPool,
+    private readonly limits?: AppConfig["enforcedLimits"],
+  ) {}
 
-  constructor(db: DbPool) {
-    this.db = db;
+  private effectiveSettings(row: InstanceSettingsRow): InstanceSettingsRecord {
+    const settings = mapInstanceSettings(row);
+    return {
+      ...settings,
+      monthlyCreditCap: Math.min(
+        settings.monthlyCreditCap,
+        this.limits?.monthlyCreditCap ?? Infinity,
+      ),
+      maxActiveMonitors: Math.min(
+        settings.maxActiveMonitors,
+        this.limits?.maxActiveMonitors ?? Infinity,
+      ),
+      killSwitchActive:
+        settings.killSwitchActive || Boolean(this.limits?.killSwitchActive),
+    };
+  }
+
+  public async assertVerifiedUser(userId: string): Promise<void> {
+    const user = await this.findUserById(userId);
+    if (
+      !user?.emailVerifiedAt ||
+      !user.emailVerified ||
+      user.status !== "active"
+    ) {
+      throw new RepositoryError(
+        "EMAIL_VERIFICATION_REQUIRED",
+        "A confirmed email address is required.",
+      );
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -834,7 +866,7 @@ export class PostgresRepository {
         "Singleton instance_settings row (id = 1) is missing. Run database migrations first.",
       );
     }
-    return mapInstanceSettings(row);
+    return this.effectiveSettings(row);
   }
 
   public async updateInstanceSettings(
@@ -867,7 +899,7 @@ export class PostgresRepository {
         "Singleton instance_settings row (id = 1) not found.",
       );
     }
-    return mapInstanceSettings(row);
+    return this.effectiveSettings(row);
   }
 
   // -------------------------------------------------------------------------
@@ -1330,7 +1362,7 @@ export class PostgresRepository {
         "Instance monitoring limits are unavailable.",
       );
     }
-    if (settings.kill_switch_active) {
+    if (settings.kill_switch_active || this.limits?.killSwitchActive) {
       throw new RepositoryError(
         "KILL_SWITCH_ACTIVE",
         "Global kill switch is active. New monitors are blocked.",
@@ -1345,7 +1377,11 @@ export class PostgresRepository {
     const used = Number(usedResult.rows[0]?.monitor_count ?? Number.NaN);
     if (
       !Number.isInteger(used) ||
-      used + additional > settings.max_active_monitors
+      used + additional >
+        Math.min(
+          settings.max_active_monitors,
+          this.limits?.maxActiveMonitors ?? Infinity,
+        )
     ) {
       throw new RepositoryError(
         "BUDGET_EXCEEDED",
@@ -1609,91 +1645,125 @@ export class PostgresRepository {
     return result.rows.map(mapDiscoveredDocument);
   }
 
-  public async reserveDiscoveryCredits(
-    credits: number,
-    userId: string,
-  ): Promise<{ readonly reservationId: string }> {
-    const validatedCredits = parseOrThrow(
-      z.number().int().min(1).max(3),
-      credits,
-    );
-    const validatedUserId = parseOrThrow(z.string().trim().min(1), userId);
-    const periodMonth = new Date().toISOString().slice(0, 7);
+  // Discovery calls and scheduled checks compete for the same UTC monthly allowance.
+  private async reserveCredits(input: {
+    operation: "discovery" | "monitor";
+    credits: number;
+    periodMonth: string;
+    requestUserId?: string;
+    referenceId?: string;
+  }): Promise<{ readonly reservationId: string }> {
+    const { operation, credits, periodMonth, requestUserId, referenceId } =
+      input;
     return this.db.withTransaction(async (tx) => {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        `discovery-budget:${periodMonth}`,
+        `context-budget:${periodMonth}`,
       ]);
-      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        `discovery:${validatedUserId}`,
-      ]);
-      const requestCount = await tx.query<{
-        request_count: number | string;
-      }>(
-        `SELECT COUNT(*) AS request_count
-         FROM discovery_requests
-         WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '1 hour'`,
-        [validatedUserId],
-      );
-      if (Number(requestCount.rows[0]?.request_count ?? 0) >= 5) {
-        throw new RepositoryError(
-          "RATE_LIMITED",
-          "Discovery request limit reached. Try again later.",
+      if (requestUserId) {
+        const count = await tx.query<{ request_count: number | string }>(
+          `SELECT COUNT(*) AS request_count FROM discovery_requests
+           WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '1 hour'`,
+          [requestUserId],
         );
+        const requests = Number(count.rows[0]?.request_count);
+        if (!Number.isSafeInteger(requests) || requests >= 5) {
+          throw new RepositoryError(
+            "RATE_LIMITED",
+            "Discovery request limit reached.",
+          );
+        }
+        await tx.query("INSERT INTO discovery_requests (user_id) VALUES ($1)", [
+          requestUserId,
+        ]);
       }
-
-      const settings = await tx.query<
-        Pick<InstanceSettingsRow, "monthly_credit_cap">
-      >(`SELECT monthly_credit_cap FROM instance_settings WHERE id = 1`);
-      const monthlyCap = settings.rows[0]?.monthly_credit_cap;
-      if (monthlyCap === undefined) {
-        throw new RepositoryError(
-          "NOT_FOUND",
-          "Instance settings are unavailable; discovery budget cannot be verified.",
-        );
-      }
-
-      const usage = await tx.query<{ used_credits: number | string | null }>(
-        `SELECT COALESCE(
-           SUM(CASE
-             WHEN status = 'reserved' THEN credits_reserved
-             ELSE COALESCE(credits_actual, credits_reserved)
-           END),
-           0
-         ) AS used_credits
-         FROM budget_ledger
-         WHERE period_month = $1 AND status <> 'refunded'`,
-        [periodMonth],
+      const settings = await tx.query<InstanceSettingsRow>(
+        "SELECT monthly_credit_cap, kill_switch_active FROM instance_settings WHERE id = 1 FOR SHARE",
       );
-      const usedCredits = Number(usage.rows[0]?.used_credits ?? 0);
+      const row = settings.rows[0];
       if (
-        !Number.isFinite(usedCredits) ||
-        usedCredits + validatedCredits > monthlyCap
+        !row ||
+        typeof row.kill_switch_active !== "boolean" ||
+        !Number.isSafeInteger(row.monthly_credit_cap)
+      ) {
+        throw new RepositoryError(
+          "INTERNAL_ERROR",
+          "Credit limits are unavailable.",
+        );
+      }
+      if (row.kill_switch_active || this.limits?.killSwitchActive) {
+        throw new RepositoryError(
+          "KILL_SWITCH_ACTIVE",
+          "Monitoring is paused.",
+        );
+      }
+      const cap = Math.min(
+        row.monthly_credit_cap,
+        this.limits?.monthlyCreditCap ?? Infinity,
+      );
+      const usage = await tx.query<{
+        used_credits: number | string;
+        existing: string | null;
+      }>(
+        `SELECT COALESCE(SUM(CASE WHEN status = 'reserved' THEN credits_reserved
+                 ELSE COALESCE(credits_actual, credits_reserved) END), 0) AS used_credits,
+                MAX(id::text) FILTER (WHERE operation = 'monitor' AND reference_id = $2 AND status = 'reserved') AS existing
+         FROM budget_ledger WHERE period_month = $1 AND status <> 'refunded'`,
+        [periodMonth, referenceId ?? null],
+      );
+      const used = Number(usage.rows[0]?.used_credits);
+      const existing = usage.rows[0]?.existing;
+      if (
+        !Number.isSafeInteger(used) ||
+        used < 0 ||
+        cap <= 0 ||
+        used + (existing ? 0 : credits) > cap
       ) {
         throw new RepositoryError(
           "BUDGET_EXCEEDED",
-          "The monthly Context.dev discovery credit cap would be exceeded.",
+          "Monthly credit limit reached.",
         );
       }
-
-      await tx.query(`INSERT INTO discovery_requests (user_id) VALUES ($1)`, [
-        validatedUserId,
-      ]);
+      if (existing) return { reservationId: existing };
       const reservation = await tx.query<{ id: string }>(
-        `INSERT INTO budget_ledger (
-           period_month, operation, credits_reserved, status
-         )
-         VALUES ($1, 'discovery', $2, 'reserved')
-         RETURNING id`,
-        [periodMonth, validatedCredits],
+        `INSERT INTO budget_ledger (period_month, operation, credits_reserved, status, reference_id)
+         VALUES ($1, $2, $3, 'reserved', $4) RETURNING id`,
+        [periodMonth, operation, credits, referenceId ?? null],
       );
-      const row = reservation.rows[0];
-      if (!row) {
+      const record = reservation.rows[0];
+      if (!record)
         throw new RepositoryError(
           "INTERNAL_ERROR",
-          "Failed to reserve discovery credits.",
+          "Could not reserve credits.",
         );
-      }
-      return { reservationId: row.id };
+      return { reservationId: record.id };
+    });
+  }
+
+  public reserveDiscoveryCredits(
+    credits: number,
+    userId: string,
+    firstCall = true,
+  ) {
+    return this.reserveCredits({
+      operation: "discovery",
+      credits: parseOrThrow(z.number().int().min(1).max(3), credits),
+      periodMonth: new Date().toISOString().slice(0, 7),
+      requestUserId: firstCall
+        ? parseOrThrow(z.string().trim().min(1), userId)
+        : undefined,
+    });
+  }
+
+  // One exact page check per UTC day, including the first run. No URL in the ledger.
+  public reserveMonitorCredits(sourceUrl: string, now: Date) {
+    const lastDay = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0),
+    );
+    return this.reserveCredits({
+      operation: "monitor",
+      credits: lastDay.getUTCDate() - now.getUTCDate() + 1,
+      periodMonth: now.toISOString().slice(0, 7),
+      referenceId: validateAndNormalizePublicUrl(sourceUrl).configFingerprint,
     });
   }
 
@@ -1701,31 +1771,19 @@ export class PostgresRepository {
     reservationId: string,
     actualCredits: number,
   ): Promise<void> {
-    const validatedCredits = parseOrThrow(
-      z.number().int().min(0).max(3),
-      actualCredits,
-    );
+    const amount = parseOrThrow(z.number().int().min(0), actualCredits);
     const result = await this.db.query(
-      `UPDATE budget_ledger
-       SET credits_actual = $2, status = 'settled'
-       WHERE id = $1 AND operation = 'discovery' AND status = 'reserved'`,
-      [reservationId, validatedCredits],
+      `UPDATE budget_ledger SET credits_actual = $2, status = 'settled'
+       WHERE id = $1 AND operation = 'discovery' AND status = 'reserved'
+         AND $2 <= credits_reserved`,
+      [reservationId, amount],
     );
     if (result.rowCount !== 1) {
       throw new RepositoryError(
-        "NOT_FOUND",
-        "Discovery credit reservation could not be settled.",
+        "BUDGET_EXCEEDED",
+        "Usage exceeds the available reservation.",
       );
     }
-  }
-
-  public async refundDiscoveryCredits(reservationId: string): Promise<void> {
-    await this.db.query(
-      `UPDATE budget_ledger
-       SET status = 'refunded'
-       WHERE id = $1 AND operation = 'discovery' AND status = 'reserved'`,
-      [reservationId],
-    );
   }
 
   public async updateSharedSourceBaseline(
@@ -1808,7 +1866,7 @@ export class PostgresRepository {
           "Singleton instance_settings row (id = 1) is missing.",
         );
       }
-      if (settingsRow.kill_switch_active) {
+      if (settingsRow.kill_switch_active || this.limits?.killSwitchActive) {
         throw new RepositoryError(
           "KILL_SWITCH_ACTIVE",
           "Global kill switch is active. New subscriptions are temporarily paused.",

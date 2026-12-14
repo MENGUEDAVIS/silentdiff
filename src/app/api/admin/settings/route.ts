@@ -101,9 +101,8 @@ export async function POST(request: Request) {
   const addParsed = AddSourceSchema.safeParse(body);
   if (addParsed.success) {
     try {
-      const icon = await resolveCompanyIcon(
+      const icon = resolveCompanyIcon(
         addParsed.data.domain || addParsed.data.sourceUrl,
-        auth.config.contextDevApiKey,
       );
       const source = addCatalogueSource({
         ...addParsed.data,

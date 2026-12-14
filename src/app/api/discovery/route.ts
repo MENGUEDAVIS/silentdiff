@@ -3,17 +3,20 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ContextDevDiscoveryProvider,
-  type ContextDevDiscoveryResult,
+  matchesDocumentCategory,
 } from "@/adapters/discovery-context-dev";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { loadConfig } from "@/config";
-import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
+import {
+  PUBLIC_CATALOGUE_COMPANIES,
+  lookupVerifiedCatalogueCandidates,
+} from "@/data/catalogue";
 import { RepositoryError } from "@/db/repository";
 import type {
   DocumentCategory,
   VerifiedDocumentCandidate,
 } from "@/domain/discovery";
-import { validateAndNormalizePublicUrl } from "@/domain/url";
+import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 
 const CategorySchema = z.enum([
@@ -38,6 +41,10 @@ const DiscoveryRequestSchema = z.discriminatedUnion("mode", [
 ]);
 
 function normalizeDomain(rawDomain: string): string {
+  const known = PUBLIC_CATALOGUE_COMPANIES.find(
+    (c) => c.name.toLowerCase() === rawDomain.toLowerCase(),
+  );
+  if (known) return known.domain;
   const withProtocol = /^https?:\/\//i.test(rawDomain)
     ? rawDomain
     : `https://${rawDomain}`;
@@ -71,14 +78,30 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
-    const provider = config.contextDevApiKey
-      ? new ContextDevDiscoveryProvider({
-          apiKey: config.contextDevApiKey,
-        })
-      : null;
+    const repository = config.demoMode ? null : getRuntimePostgresRepository();
+    let firstCall = true;
+    const provider =
+      repository && config.contextDevApiKey
+        ? new ContextDevDiscoveryProvider({
+            apiKey: config.contextDevApiKey,
+            reserveRequest: async () => {
+              if (firstCall)
+                await repository.assertVerifiedUser(session.userId);
+              const { reservationId } =
+                await repository.reserveDiscoveryCredits(
+                  1,
+                  session.userId,
+                  firstCall,
+                );
+              firstCall = false;
+              return (used) =>
+                repository.settleDiscoveryCredits(reservationId, used);
+            },
+          })
+        : null;
 
     if (parsed.data.mode === "direct") {
-      if (config.demoMode) {
+      if (!repository) {
         return NextResponse.json(
           { error: "DISCOVERY_DISABLED_IN_DEMO" },
           { status: 503 },
@@ -90,33 +113,8 @@ export async function POST(request: Request): Promise<NextResponse> {
           { status: 503 },
         );
       }
-      let normalized: ReturnType<typeof validateAndNormalizePublicUrl>;
-      try {
-        normalized = validateAndNormalizePublicUrl(parsed.data.url);
-      } catch {
-        return NextResponse.json({ error: "INVALID_URL" }, { status: 400 });
-      }
-      const repository = config.demoMode
-        ? null
-        : getRuntimePostgresRepository();
-      const reservation = repository
-        ? await repository.reserveDiscoveryCredits(1, session.userId)
-        : null;
-      let discovery: Awaited<ReturnType<typeof provider.discoverDirect>>;
-      try {
-        discovery = await provider.discoverDirect(normalized.canonicalUrl);
-        if (repository && reservation) {
-          await repository.settleDiscoveryCredits(
-            reservation.reservationId,
-            discovery.creditsUsed,
-          );
-        }
-      } catch (error) {
-        if (repository && reservation) {
-          await repository.refundDiscoveryCredits(reservation.reservationId);
-        }
-        throw error;
-      }
+      const normalized = validateAndNormalizePublicUrl(parsed.data.url);
+      const discovery = await provider.discoverDirect(normalized.canonicalUrl);
       const candidate = discovery.candidate;
       if (!candidate) {
         return NextResponse.json({
@@ -125,20 +123,18 @@ export async function POST(request: Request): Promise<NextResponse> {
         });
       }
       const domain = normalized.hostname.replace(/^www\./, "");
-      const records = repository
-        ? await repository.upsertDiscoveredDocuments([
-            {
-              companyName: companyNameFromDomain(domain),
-              domain,
-              documentTitle: candidate.title,
-              category: candidate.category,
-              sourceUrl: candidate.officialUrl,
-              description: candidate.description,
-              locale: candidate.locale,
-              region: candidate.region,
-            },
-          ])
-        : [];
+      const records = await repository.upsertDiscoveredDocuments([
+        {
+          companyName: companyNameFromDomain(domain),
+          domain,
+          documentTitle: candidate.title,
+          category: candidate.category,
+          sourceUrl: candidate.officialUrl,
+          description: candidate.description,
+          locale: candidate.locale,
+          region: candidate.region,
+        },
+      ]);
       return NextResponse.json({
         domain,
         candidates: [
@@ -156,18 +152,22 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const domain = normalizeDomain(parsed.data.domain);
-    const categories: readonly DocumentCategory[] = parsed.data.categories;
-    const repository = config.demoMode ? null : getRuntimePostgresRepository();
-    const staticDocuments = PUBLIC_CATALOGUE_COMPANIES.filter(
-      (company) => company.domain === domain,
-    )
-      .flatMap((company) => company.documents)
-      .filter((document) => categories.includes(document.category));
+    const categories: readonly DocumentCategory[] = [
+      ...new Set(parsed.data.categories),
+    ];
+    const staticDocuments = lookupVerifiedCatalogueCandidates(
+      domain,
+      categories,
+    );
     const persistedExisting = repository
-      ? await repository.listDiscoveredDocuments({
-          domain,
-          categories,
-        })
+      ? (
+          await repository.listDiscoveredDocuments({ domain, categories })
+        ).filter((document) =>
+          matchesDocumentCategory(
+            document.category,
+            `${document.documentTitle} ${new URL(document.canonicalUrl).pathname} ${document.description}`,
+          ),
+        )
       : [];
     const existingCategories = new Set(
       persistedExisting.map((document) => document.category),
@@ -177,41 +177,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         !existingCategories.has(category) &&
         !staticDocuments.some((document) => document.category === category),
     );
-    let newlyDiscovered: ContextDevDiscoveryResult = {
-      candidates: [],
-      creditsUsed: 0,
-    };
-    const reservation =
-      repository && missingCategories.length > 0
-        ? await repository.reserveDiscoveryCredits(
-            Math.min(3, missingCategories.length + 1),
-            session.userId,
-          )
-        : null;
-    try {
-      if (missingCategories.length > 0 && provider && repository) {
-        newlyDiscovered = await provider.discover({
-          domain,
-          categories: missingCategories,
-        });
-        if (reservation) {
-          await repository.settleDiscoveryCredits(
-            reservation.reservationId,
-            newlyDiscovered.creditsUsed,
-          );
-        }
-      } else if (missingCategories.length > 0 && !config.demoMode) {
-        throw new RepositoryError(
-          "NOT_FOUND",
-          "Context.dev is not configured for live discovery.",
-        );
-      }
-    } catch (error) {
-      if (repository && reservation) {
-        await repository.refundDiscoveryCredits(reservation.reservationId);
-      }
-      throw error;
-    }
+    const newlyDiscovered =
+      missingCategories.length > 0 && provider
+        ? await provider.discover({ domain, categories: missingCategories })
+        : { candidates: [] };
     const records = repository
       ? await repository.upsertDiscoveredDocuments(
           newlyDiscovered.candidates.map((candidate) => ({
@@ -226,21 +195,7 @@ export async function POST(request: Request): Promise<NextResponse> {
           })),
         )
       : [];
-    const discovered =
-      repository === null
-        ? newlyDiscovered.candidates
-        : records.map((document) => ({
-            id: document.id,
-            title: document.documentTitle,
-            category: document.category,
-            officialUrl: document.canonicalUrl,
-            description: document.description,
-            locale: document.locale,
-            region: document.region,
-            alreadyMonitored: false,
-            verifiedBy: "provider_discovered" as const,
-          }));
-    const existingCandidates = persistedExisting.map((document) => ({
+    const discovered = [...persistedExisting, ...records].map((document) => ({
       id: document.id,
       title: document.documentTitle,
       category: document.category,
@@ -253,7 +208,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     }));
     const candidates: VerifiedDocumentCandidate[] = [
       ...staticDocuments,
-      ...existingCandidates,
       ...discovered,
     ];
     return NextResponse.json({
@@ -263,18 +217,31 @@ export async function POST(request: Request): Promise<NextResponse> {
           candidates.map((candidate) => [candidate.officialUrl, candidate]),
         ).values(),
       ].slice(0, 6),
-      source: persistedExisting.length > 0 ? "catalogue" : "context_dev",
+      source: firstCall ? "catalogue" : "context_dev",
     });
   } catch (error) {
+    if (error instanceof UnsafeUrlError) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.data.mode === "domain" ? "INVALID_DOMAIN" : "INVALID_URL",
+        },
+        { status: 400 },
+      );
+    }
     if (error instanceof RepositoryError) {
       const status =
-        error.code === "RATE_LIMITED"
-          ? 429
-          : error.code === "BUDGET_EXCEEDED"
-            ? 402
-            : error.code === "NOT_FOUND"
-              ? 503
-              : 500;
+        error.code === "KILL_SWITCH_ACTIVE"
+          ? 423
+          : error.code === "EMAIL_VERIFICATION_REQUIRED"
+            ? 403
+            : error.code === "RATE_LIMITED"
+              ? 429
+              : error.code === "BUDGET_EXCEEDED"
+                ? 402
+                : error.code === "NOT_FOUND"
+                  ? 503
+                  : 500;
       return NextResponse.json({ error: error.code }, { status });
     }
     console.error("Document discovery failed.", error);
