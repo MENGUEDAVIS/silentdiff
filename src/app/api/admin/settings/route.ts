@@ -1,11 +1,10 @@
-import { cookies } from "next/headers";
+import { requireAdmin, loadAdminPanel } from "@/application/admin";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import { IdempotentEmailDispatcher } from "@/adapters/email";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import {
   InMemoryBaselineStore,
   createEmailProviderFromConfig,
@@ -14,37 +13,15 @@ import {
 import {
   addCatalogueSource,
   getAdminAnalytics,
-  getAdminSettings,
   listSharedSources,
   toggleSharedSourceStatus,
   updateAdminSettings,
 } from "@/application/runtime-state";
-import { loadConfig } from "@/config";
+import { UpdateInstanceSettingsSchema } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
 import { runScheduledMonitorCycle } from "@/worker/run-monitors";
-
-async function requireAdmin() {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-  if (!session || session.role !== "instance_admin") return null;
-  return { session, config };
-}
-
-const UpdateSettingsSchema = z.object({
-  monthlyCreditCap: z.number().int().min(0).optional(),
-  maxActiveMonitors: z.number().int().min(1).optional(),
-  defaultWindowDays: z.number().int().min(7).max(90).optional(),
-  allowPublicSignups: z.boolean().optional(),
-  killSwitchActive: z.boolean().optional(),
-});
 
 const AddSourceSchema = z.object({
   action: z.literal("add_source"),
@@ -61,7 +38,12 @@ const ToggleSourceSchema = z.object({
 });
 
 const ProbeSchema = z.object({
-  action: z.enum(["probe_context", "probe_bedrock", "probe_resend", "run_monitor_cycle"]),
+  action: z.enum([
+    "probe_context",
+    "probe_bedrock",
+    "probe_resend",
+    "run_monitor_cycle",
+  ]),
 });
 
 export async function GET() {
@@ -69,18 +51,7 @@ export async function GET() {
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  const settings = auth.config.demoMode
-    ? getAdminSettings()
-    : updateAdminSettings({
-        allowPublicSignups: (
-          await getRuntimePostgresRepository().getInstanceSettings()
-        ).allowPublicSignups,
-      });
-  return NextResponse.json({
-    settings,
-    sharedSources: listSharedSources(),
-    analytics: getAdminAnalytics(),
-  });
+  return NextResponse.json(await loadAdminPanel(auth.config));
 }
 
 export async function PATCH(request: Request) {
@@ -89,31 +60,21 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
   const body: unknown = await request.json().catch(() => null);
-  const parsed = UpdateSettingsSchema.safeParse(body);
+  const parsed = UpdateInstanceSettingsSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
-  let persistedAllowPublicSignups: boolean | undefined;
-  if (!auth.config.demoMode) {
-    const repository = getRuntimePostgresRepository();
-    persistedAllowPublicSignups =
-      parsed.data.allowPublicSignups === undefined
-        ? (await repository.getInstanceSettings()).allowPublicSignups
-        : (
-            await repository.updateInstanceSettings({
-              allowPublicSignups: parsed.data.allowPublicSignups,
-            })
-          ).allowPublicSignups;
+  if (auth.config.demoMode) {
+    return NextResponse.json({
+      settings: updateAdminSettings(parsed.data),
+      analytics: getAdminAnalytics(),
+    });
   }
-  const updatedSettings = updateAdminSettings({
-    ...parsed.data,
-    ...(persistedAllowPublicSignups === undefined
-      ? {}
-      : { allowPublicSignups: persistedAllowPublicSignups }),
-  });
+  const repository = getRuntimePostgresRepository();
+  const settings = await repository.updateInstanceSettings(parsed.data);
   return NextResponse.json({
-    settings: updatedSettings,
-    analytics: getAdminAnalytics(),
+    settings,
+    ...(await repository.getAdminOverview()),
   });
 }
 
@@ -169,7 +130,10 @@ export async function POST(request: Request) {
   if (probeParsed.success) {
     if (probeParsed.data.action === "probe_context") {
       if (!auth.config.contextDevApiKey) {
-        return NextResponse.json({ ok: false, message: "CONTEXT_DEV_API_KEY not configured." });
+        return NextResponse.json({
+          ok: false,
+          message: "CONTEXT_DEV_API_KEY not configured.",
+        });
       }
       const provider = new ContextDevMonitorProvider({
         apiKey: auth.config.contextDevApiKey,
@@ -183,7 +147,10 @@ export async function POST(request: Request) {
 
     if (probeParsed.data.action === "probe_bedrock") {
       if (!auth.config.awsBearerTokenBedrock) {
-        return NextResponse.json({ ok: false, message: "AWS_BEARER_TOKEN_BEDROCK not configured." });
+        return NextResponse.json({
+          ok: false,
+          message: "AWS_BEARER_TOKEN_BEDROCK not configured.",
+        });
       }
       const v1 = loadVerifiedFixture("northstar-pricing-v1");
       const v2 = loadVerifiedFixture("northstar-pricing-v2");
@@ -215,7 +182,8 @@ export async function POST(request: Request) {
           message: "RESEND_API_KEY not configured.",
         });
       }
-      const fromDomain = auth.config.emailFrom.split("@")[1]?.toLowerCase() ?? "";
+      const fromDomain =
+        auth.config.emailFrom.split("@")[1]?.toLowerCase() ?? "";
       const domainsRes = await fetch("https://api.resend.com/domains", {
         headers: { Authorization: `Bearer ${auth.config.resendApiKey}` },
       });

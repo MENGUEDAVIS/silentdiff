@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
-import { authenticateAdmin } from "@/application/runtime-state";
+import { authenticateOperator } from "@/application/admin";
 import { loadConfig } from "@/config";
 
 const AdminLoginSchema = z.object({
@@ -24,20 +24,28 @@ export async function POST(request: Request) {
 
   if (!parsed.success) {
     return NextResponse.redirect(
-      buildPublicRedirectUrl(`/${locale}/admin/login?error=invalid_credentials`),
-      303,
-    );
-  }
-
-  const admin = authenticateAdmin(parsed.data.email, parsed.data.password);
-  if (!admin) {
-    return NextResponse.redirect(
-      buildPublicRedirectUrl(`/${locale}/admin/login?error=invalid_credentials`),
+      buildPublicRedirectUrl(
+        `/${locale}/admin/login?error=invalid_credentials`,
+      ),
       303,
     );
   }
 
   const config = loadConfig();
+  const admin = await authenticateOperator(
+    config,
+    parsed.data.email,
+    parsed.data.password,
+  );
+  if (!admin) {
+    return NextResponse.redirect(
+      buildPublicRedirectUrl(
+        `/${locale}/admin/login?error=invalid_credentials`,
+      ),
+      303,
+    );
+  }
+
   const now = Math.floor(Date.now() / 1000);
   const token = signSessionToken(
     {
@@ -49,7 +57,10 @@ export async function POST(request: Request) {
     config.sessionSecret,
   );
 
-  const response = NextResponse.redirect(buildPublicRedirectUrl(`/${locale}/admin`), 303);
+  const response = NextResponse.redirect(
+    buildPublicRedirectUrl(`/${locale}/admin`),
+    303,
+  );
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",

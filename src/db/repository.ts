@@ -1,3 +1,4 @@
+import { readAdminOverview } from "@/db/admin-overview";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DocumentCategory } from "@/domain/discovery";
@@ -872,6 +873,10 @@ export class PostgresRepository {
   // -------------------------------------------------------------------------
   // Admins (strictly separate admins table)
   // -------------------------------------------------------------------------
+
+  public getAdminOverview() {
+    return readAdminOverview(this.db);
+  }
 
   public async findAdminByEmail(email: string): Promise<AdminRecord | null> {
     const normalized = parseOrThrow(

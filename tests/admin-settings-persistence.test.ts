@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hashPassword } from "@/application/passwords";
+import { POST as login } from "@/app/api/auth/admin-login/route";
+import { GET as profile } from "@/app/api/admin/profile/route";
 import { signSessionToken } from "@/application/auth";
 
 const mocks = vi.hoisted(() => ({
   cookieValue: "",
+  findAdminByEmail: vi.fn(),
+  getAdminOverview: vi.fn(),
   getInstanceSettings: vi.fn(),
   updateInstanceSettings: vi.fn(),
 }));
@@ -15,6 +20,8 @@ vi.mock("next/headers", () => ({
 
 vi.mock("@/db/runtime", () => ({
   getRuntimePostgresRepository: () => ({
+    findAdminByEmail: mocks.findAdminByEmail,
+    getAdminOverview: mocks.getAdminOverview,
     getInstanceSettings: mocks.getInstanceSettings,
     updateInstanceSettings: mocks.updateInstanceSettings,
   }),
@@ -25,7 +32,7 @@ import {
   PATCH as patchAdminSettings,
 } from "@/app/api/admin/settings/route";
 
-describe("production admin signup setting persistence", () => {
+describe("production operator access and settings", () => {
   const originalEnv = { ...process.env };
   const sessionSecret = "settings-test-session-secret-with-more-than-32-chars";
 
@@ -48,6 +55,17 @@ describe("production admin signup setting persistence", () => {
       },
       sessionSecret,
     );
+    mocks.findAdminByEmail.mockResolvedValue({
+      id: "admin-test",
+      email: "admin@example.com",
+      passwordHash: hashPassword("test passphrase"),
+      displayName: "Operator",
+      createdAt: "2026-12-08T12:00:00Z",
+    });
+    mocks.getAdminOverview.mockResolvedValue({
+      sharedSources: [],
+      analytics: { totalUsers: 3 },
+    });
     mocks.getInstanceSettings.mockResolvedValue({
       id: 1,
       monthlyCreditCap: 10_000,
@@ -98,6 +116,57 @@ describe("production admin signup setting persistence", () => {
     expect(mocks.getInstanceSettings).toHaveBeenCalledOnce();
     await expect(response.json()).resolves.toMatchObject({
       settings: { allowPublicSignups: false },
+    });
+  });
+
+  it("accepts the persisted password and never returns the hash", async () => {
+    const body = new FormData();
+    body.set("email", "admin@example.com");
+    body.set("password", "test passphrase");
+    const response = await login(
+      new Request("https://app.example/api/auth/admin-login", {
+        method: "POST",
+        body,
+      }),
+    );
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/en/admin",
+    );
+    expect(response.headers.get("set-cookie")).toBeTruthy();
+    await expect((await profile()).json()).resolves.toEqual({
+      profile: {
+        id: "admin-test",
+        email: "admin@example.com",
+        displayName: "Operator",
+        createdAt: "2026-12-08T12:00:00Z",
+      },
+    });
+  });
+
+  it("rejects stale administrator sessions", async () => {
+    mocks.findAdminByEmail.mockResolvedValueOnce(null);
+    expect((await getAdminSettings()).status).toBe(403);
+  });
+
+  it("sends the whole patch to the database and reads the live overview", async () => {
+    const patch = {
+      killSwitchActive: true,
+      monthlyCreditCap: 0,
+      maxActiveMonitors: 1,
+      defaultWindowDays: 7,
+    };
+    mocks.updateInstanceSettings.mockResolvedValueOnce(patch);
+    const response = await patchAdminSettings(
+      new Request("https://app.example/api/admin/settings", {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      }),
+    );
+    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith(patch);
+    await expect(response.json()).resolves.toMatchObject({
+      settings: patch,
+      sharedSources: [],
+      analytics: { totalUsers: 3 },
     });
   });
 });
