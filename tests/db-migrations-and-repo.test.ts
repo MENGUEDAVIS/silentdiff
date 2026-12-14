@@ -202,7 +202,7 @@ describe("PostgresRepository", () => {
           rows: [{ max_active_monitors: 3, kill_switch_active: false }],
         };
       }
-      if (text.includes("COUNT(*) AS monitor_count")) {
+      if (text.includes("AS monitor_count")) {
         return { rowCount: 1, rows: [{ monitor_count: 2 }] };
       }
       return { rowCount: 1, rows: [] };

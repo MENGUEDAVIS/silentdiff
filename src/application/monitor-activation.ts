@@ -1,9 +1,14 @@
+import { ProviderError } from "@/application/ports";
 import type { AppConfig } from "@/config";
 import { resolvePublicDocument } from "@/adapters/public-document";
 import { initializeActivatedMonitorBaseline } from "@/application/monitor-initialization";
 import { PostgresMonitorState } from "@/application/postgres-monitor-state";
 import { randomBytes } from "node:crypto";
-import type { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
+import {
+  creationTag,
+  monitorWebhookUrl,
+  type ContextDevMonitorProvider,
+} from "@/adapters/monitor-context-dev";
 import { encryptMonitorWebhookSecret } from "@/application/monitor-secrets";
 import {
   RepositoryError,
@@ -39,6 +44,7 @@ export interface MonitorActivationFailure {
 export type MonitorActivationRepository = Pick<
   PostgresRepository,
   | "reserveMonitorCredits"
+  | "endUnboundCreation"
   | "getContextMonitorBinding"
   | "assertContextMonitorCapacity"
   | "subscribeUserToSource"
@@ -105,10 +111,11 @@ export async function activateMonitorsForUser(params: {
   const activated: MonitorActivationSuccess[] = [];
   const failed: MonitorActivationFailure[] = [];
   for (const { document, binding } of bindings) {
+    let creation: { watchToken: string; newlyReserved: boolean } | undefined;
     let providerMonitorId: string | undefined;
     let resumedMonitorId: string | undefined;
     try {
-      if (!binding.monitorId || binding.state === "paused") {
+      if (binding.monitorId && binding.state === "paused") {
         await params.repository.reserveMonitorCredits(
           document.sourceUrl,
           new Date(),
@@ -137,8 +144,8 @@ export async function activateMonitorsForUser(params: {
               "Stored Context.dev monitor has no local source.",
             );
           }
-          await params.provider.resumeMonitor(contextMonitorId);
           resumedMonitorId = contextMonitorId;
+          await params.provider.resumeMonitor(contextMonitorId);
           await params.repository.setContextMonitorState(
             binding.sourceId,
             "active",
@@ -146,12 +153,25 @@ export async function activateMonitorsForUser(params: {
         }
       } else {
         watchToken = `watch_${randomBytes(24).toString("hex")}`;
+        const reservation = await params.repository.reserveMonitorCredits(
+          document.sourceUrl,
+          new Date(),
+          watchToken,
+        );
+        creation = {
+          watchToken,
+          newlyReserved: reservation.newlyReserved === true,
+        };
         const monitor = await params.provider.createMonitor({
           name: `${document.companyName} · ${document.documentTitle}`,
           canonicalUrl: document.sourceUrl,
-          webhookUrl: `${params.appBaseUrl.replace(/\/+$/, "")}/api/webhooks/context/${watchToken}`,
+          webhookUrl: monitorWebhookUrl(params.appBaseUrl, watchToken),
           intervalDays: 1,
-          tags: ["silentdiff", document.category],
+          tags: [
+            "silentdiff",
+            document.category,
+            creationTag(reservation.reservationId),
+          ],
         });
         providerMonitorId = monitor.providerMonitorId;
         if (monitor.status !== "active") {
@@ -190,15 +210,31 @@ export async function activateMonitorsForUser(params: {
         monitorCreated,
       });
     } catch (error) {
-      if (providerMonitorId) {
-        try {
-          await params.provider.deleteMonitor(providerMonitorId);
-        } catch (cleanupError) {
-          console.error(
-            "Failed to clean up an unbound Context.dev monitor.",
-            cleanupError,
-          );
+      if (creation && providerMonitorId) {
+        // A lost COMMIT response may hide a successful binding. Check it before cleanup.
+        const persisted = await params.repository.getContextMonitorBinding(
+          document.sourceUrl,
+        );
+        if (persisted.monitorId !== providerMonitorId) {
+          try {
+            await params.provider.deleteMonitor(providerMonitorId);
+            await params.repository.endUnboundCreation(
+              creation.watchToken,
+              "uncertain",
+            );
+          } catch {
+            console.error("Unconfirmed monitor retained for reconciliation.");
+          }
         }
+      } else if (
+        creation &&
+        error instanceof ProviderError &&
+        [400, 401, 402, 403, 422].includes(error.statusCode ?? 0)
+      ) {
+        await params.repository.endUnboundCreation(
+          creation.watchToken,
+          creation.newlyReserved ? "refused" : "reused",
+        );
       } else if (resumedMonitorId && binding.sourceId) {
         try {
           await params.provider.pauseMonitor(resumedMonitorId);
@@ -206,10 +242,10 @@ export async function activateMonitorsForUser(params: {
             binding.sourceId,
             "paused",
           );
-        } catch (cleanupError) {
-          console.error(
-            "Failed to restore a paused Context.dev monitor.",
-            cleanupError,
+        } catch {
+          await params.repository.setContextMonitorState(
+            binding.sourceId,
+            "failed",
           );
         }
       }

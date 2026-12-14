@@ -23,6 +23,7 @@ export type RepositoryErrorCode =
   | "BUDGET_EXCEEDED"
   | "SUBSCRIPTION_LIMIT"
   | "ACTIVE_MONITORS_EXCEED_LIMIT"
+  | "MONITOR_CONFIRMATION_PENDING"
   | "RATE_LIMITED"
   | "NOT_FOUND"
   | "INTERNAL_ERROR";
@@ -1541,7 +1542,7 @@ export class PostgresRepository {
       );
     }
     const usedResult = await this.db.query<{ monitor_count: number | string }>(
-      `SELECT COUNT(*) AS monitor_count
+      `SELECT COUNT(*) + (SELECT COUNT(*) FROM pending_monitor_creations) AS monitor_count
        FROM shared_sources
        WHERE context_monitor_id IS NOT NULL
          AND context_monitor_state = 'active'`,
@@ -1844,7 +1845,11 @@ export class PostgresRepository {
     periodMonth: string;
     requestUserId?: string;
     referenceId?: string;
-  }): Promise<{ readonly reservationId: string }> {
+    watchToken?: string;
+  }): Promise<{
+    readonly reservationId: string;
+    readonly newlyReserved?: boolean;
+  }> {
     const { operation, credits, periodMonth, requestUserId, referenceId } =
       input;
     return this.db.withTransaction(async (tx) => {
@@ -1915,19 +1920,34 @@ export class PostgresRepository {
           "Monthly credit limit reached.",
         );
       }
-      if (existing) return { reservationId: existing };
-      const reservation = await tx.query<{ id: string }>(
-        `INSERT INTO budget_ledger (period_month, operation, credits_reserved, status, reference_id)
-         VALUES ($1, $2, $3, 'reserved', $4) RETURNING id`,
-        [periodMonth, operation, credits, referenceId ?? null],
-      );
-      const record = reservation.rows[0];
-      if (!record)
-        throw new RepositoryError(
-          "INTERNAL_ERROR",
-          "Could not reserve credits.",
+      let reservationId = existing;
+      if (!reservationId) {
+        const reservation = await tx.query<{ id: string }>(
+          `INSERT INTO budget_ledger(period_month,operation,credits_reserved,status,reference_id)
+           VALUES ($1,$2,$3,'reserved',$4) RETURNING id`,
+          [periodMonth, operation, credits, referenceId ?? null],
         );
-      return { reservationId: record.id };
+        reservationId = reservation.rows[0]?.id ?? null;
+        if (!reservationId)
+          throw new RepositoryError(
+            "INTERNAL_ERROR",
+            "Could not reserve credits.",
+          );
+      }
+      if (input.watchToken) {
+        const pending = await tx.query(
+          `INSERT INTO pending_monitor_creations(source_hash,reservation_id,watch_token)
+           VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,
+          [referenceId, reservationId, input.watchToken],
+        );
+        if (pending.rowCount !== 1)
+          throw new RepositoryError(
+            "MONITOR_CONFIRMATION_PENDING",
+            "An earlier creation is awaiting confirmation.",
+          );
+        return { reservationId, newlyReserved: !existing };
+      }
+      return { reservationId };
     });
   }
 
@@ -1947,16 +1967,56 @@ export class PostgresRepository {
   }
 
   // One exact page check per UTC day, including the first run. No URL in the ledger.
-  public reserveMonitorCredits(sourceUrl: string, now: Date) {
+  public reserveMonitorCredits(
+    sourceUrl: string,
+    now: Date,
+    watchToken?: string,
+  ) {
     const lastDay = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0),
     );
     return this.reserveCredits({
       operation: "monitor",
+      watchToken,
       credits: lastDay.getUTCDate() - now.getUTCDate() + 1,
       periodMonth: now.toISOString().slice(0, 7),
       referenceId: validateAndNormalizePublicUrl(sourceUrl).configFingerprint,
     });
+  }
+
+  public async unconfirmedCreationCount() {
+    const { rows } = await this.db.query<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM pending_monitor_creations",
+    );
+    return rows[0]?.total ?? 0;
+  }
+
+  public async claimUnconfirmedCreations() {
+    const { rows } = await this.db.query<{
+      reservationId: string;
+      watchToken: string;
+      sourceHash: string;
+    }>(
+      `UPDATE pending_monitor_creations SET attempts=attempts+1, next_attempt_at=NOW()+INTERVAL '5 minutes'
+       WHERE source_hash IN (SELECT source_hash FROM pending_monitor_creations
+         WHERE attempts<5 AND next_attempt_at<=NOW() ORDER BY created_at LIMIT 10)
+       RETURNING reservation_id AS "reservationId",watch_token AS "watchToken",source_hash AS "sourceHash"`,
+    );
+    return rows;
+  }
+
+  public async endUnboundCreation(
+    watchToken: string,
+    outcome: "refused" | "uncertain" | "reused",
+  ) {
+    await this.db.query(
+      `WITH ended AS (DELETE FROM pending_monitor_creations WHERE watch_token=$1 RETURNING reservation_id)
+       UPDATE budget_ledger SET
+         status=CASE WHEN $2='refused' THEN 'refunded' ELSE status END,
+         reference_id=CASE WHEN $2='uncertain' THEN NULL ELSE reference_id END
+       WHERE id IN (SELECT reservation_id FROM ended) AND operation='monitor' AND status='reserved'`,
+      [watchToken, outcome],
+    );
   }
 
   public async settleDiscoveryCredits(
@@ -2111,6 +2171,12 @@ export class PostgresRepository {
         );
       }
 
+      if (validated.contextWatchToken) {
+        await tx.query(
+          "DELETE FROM pending_monitor_creations WHERE watch_token=$1",
+          [validated.contextWatchToken],
+        );
+      }
       return {
         sharedSource: upsertedSource.source,
         subscription: mapUserSubscription(subRow),

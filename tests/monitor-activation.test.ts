@@ -35,7 +35,11 @@ function makeRepository(
   overrides: Partial<MonitorActivationRepository> = {},
 ): MonitorActivationRepository {
   return {
-    reserveMonitorCredits: async () => ({ reservationId: "reservation-1" }),
+    reserveMonitorCredits: async () => ({
+      reservationId: "reservation-1",
+      newlyReserved: true,
+    }),
+    endUnboundCreation: async () => {},
     getContextMonitorBinding: async () => ({
       pausedByAdmin: false,
       sourceId: null,

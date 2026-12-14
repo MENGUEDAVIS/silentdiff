@@ -1,4 +1,13 @@
 import { z } from "zod";
+import { validateAndNormalizePublicUrl } from "@/domain/url";
+
+export function creationTag(reservationId: string) {
+  return `sd-${reservationId}`;
+}
+
+export function monitorWebhookUrl(appBaseUrl: string, watchToken: string) {
+  return `${appBaseUrl.replace(/\/+$/, "")}/api/webhooks/context/${watchToken}`;
+}
 import {
   ProviderError,
   type CreateMonitorInput,
@@ -162,6 +171,57 @@ export class ContextDevMonitorProvider implements MonitorProvider {
       status: parsed.data.status,
       initialRunId: parsed.data.initial_run_id,
     };
+  }
+
+  // A lost create response also loses the one-time signing secret. Only a
+  // unique match on all three fields can be paused safely.
+  public async findPendingMonitor(input: {
+    reservationId: string;
+    watchToken: string;
+    sourceHash: string;
+    appBaseUrl: string;
+  }) {
+    const tag = creationTag(input.reservationId);
+    const raw = await this.requestJson(
+      "GET",
+      `/monitors?tags=${encodeURIComponent(tag)}&limit=2`,
+    );
+    const page = z
+      .object({
+        data: z
+          .array(
+            z.object({
+              id: z.string().min(1),
+              status: z.enum(["active", "paused"]),
+              tags: z.array(z.string()),
+              webhook: z.object({ url: z.string() }),
+              target: z.object({ url: z.string() }),
+            }),
+          )
+          .max(1),
+        next_cursor: z.null().optional(),
+      })
+      .safeParse(raw);
+    if (!page.success)
+      throw new ProviderError(
+        "INVALID_PROVIDER_RESPONSE",
+        "Ambiguous monitor listing.",
+      );
+    const monitor = page.data.data[0];
+    if (!monitor) return null;
+    if (
+      !monitor.tags.includes(tag) ||
+      monitor.webhook.url !==
+        monitorWebhookUrl(input.appBaseUrl, input.watchToken) ||
+      validateAndNormalizePublicUrl(monitor.target.url).configFingerprint !==
+        input.sourceHash
+    ) {
+      throw new ProviderError(
+        "INVALID_PROVIDER_RESPONSE",
+        "Unexpected monitor binding.",
+      );
+    }
+    return { id: monitor.id, status: monitor.status };
   }
 
   public async pauseMonitor(providerMonitorId: string): Promise<void> {

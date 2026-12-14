@@ -12,7 +12,8 @@ import type { SubscriptionAction } from "@/domain/subscription";
 export type LifecycleProvider = Pick<
   ContextDevMonitorProvider,
   "getActiveMonitorCount" | "pauseMonitor" | "resumeMonitor"
->;
+> &
+  Partial<Pick<ContextDevMonitorProvider, "findPendingMonitor">>;
 
 export function monitorProvider(config: AppConfig) {
   return config.contextDevApiKey

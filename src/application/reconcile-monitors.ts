@@ -81,6 +81,33 @@ export async function reconcileMonitors(
   options: { now?: Date; provider?: LifecycleProvider } = {},
 ) {
   const pending: string[] = [];
+  // Creation holds this same lock until its binding is committed. Never
+  // reconcile a request still in flight, or retry a paid POST.
+  if (await repository.unconfirmedCreationCount()) {
+    const provider = options.provider ?? monitorProvider(config);
+    if (provider?.findPendingMonitor) {
+      const find = provider.findPendingMonitor.bind(provider);
+      await repository.withContextMonitorLocks([], async (locked) => {
+        for (const item of await locked.claimUnconfirmedCreations()) {
+          try {
+            const remote = await find({
+              ...item,
+              appBaseUrl: config.appBaseUrl,
+            });
+            if (remote?.status === "active")
+              await provider.pauseMonitor(remote.id);
+            await locked.endUnboundCreation(item.watchToken, "uncertain");
+          } catch {
+            console.error(
+              "Monitor creation still unconfirmed. Reservation retained.",
+            );
+          }
+        }
+      });
+    }
+    const count = await repository.unconfirmedCreationCount();
+    for (let index = 0; index < count; index++) pending.push("unconfirmed");
+  }
   const targets = await repository.listMonitorTargets();
   for (const target of targets) {
     if (!target.bound) continue;

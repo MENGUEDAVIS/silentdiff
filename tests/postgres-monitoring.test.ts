@@ -4,7 +4,11 @@ import {
   requestAccountMail,
 } from "@/application/account-mail";
 import { runPersistentMonitorCycle } from "@/worker/persistent-cycle";
-import { reconcileMonitor } from "@/application/reconcile-monitors";
+import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
+import {
+  reconcileMonitor,
+  reconcileMonitors,
+} from "@/application/reconcile-monitors";
 import { updateSubscription } from "@/application/monitor-lifecycle";
 import type { SubscriptionAction } from "@/domain/subscription";
 import { checkSource } from "@/application/check-source";
@@ -94,6 +98,69 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect((await capture(v1.content)).status).toBe("initialized_baseline");
     return { sourceId, userId, other, unverified, baselineStore, capture };
   }
+
+  it("keeps ambiguous creation charges and pauses only the provider match after a lost response", async () => {
+    const url = `https://example.com/${randomUUID()}`;
+    const now = new Date();
+    const first = await repo.reserveMonitorCredits(url, now, "refused");
+    await repo.endUnboundCreation("refused", "refused");
+    const second = await repo.reserveMonitorCredits(url, now, "waiting");
+    expect(second.reservationId).not.toEqual(first.reservationId);
+    await expect(
+      repo.reserveMonitorCredits(url, now, "duplicate"),
+    ).rejects.toMatchObject({ code: "MONITOR_CONFIRMATION_PENDING" });
+    const paused: string[] = [];
+    let webhook = "unknown";
+    const provider = new ContextDevMonitorProvider({
+      apiKey: "local",
+      fetchImpl: async (input, init) => {
+        const request = new URL(String(input));
+        if (init?.method === "PATCH") {
+          paused.push(request.pathname);
+          return Response.json({});
+        }
+        const tag = `sd-${second.reservationId}`;
+        if (request.searchParams.get("tags") !== tag)
+          throw new Error("Missing creation filter.");
+        return Response.json({
+          data: [
+            {
+              id: "mon_lost",
+              tags: [tag],
+              status: "active",
+              target: { url },
+              webhook: {
+                url: `${config.appBaseUrl}/api/webhooks/context/${webhook}`,
+              },
+            },
+          ],
+          next_cursor: null,
+        });
+      },
+    });
+    const due = () =>
+      pool.query("UPDATE pending_monitor_creations SET next_attempt_at=NOW()");
+    await due();
+    expect(await reconcileMonitors(repo, config, { provider })).toContain(
+      "unconfirmed",
+    );
+    expect(paused).toEqual([]);
+    webhook = "waiting";
+    await due();
+    expect(await reconcileMonitors(repo, config, { provider })).toEqual([]);
+    expect(paused).toEqual(["/v1/monitors/mon_lost"]);
+    expect(
+      (
+        await pool.query(
+          "SELECT status,reference_id FROM budget_ledger WHERE id=$1",
+          [second.reservationId],
+        )
+      ).rows[0],
+    ).toMatchObject({ status: "reserved", reference_id: null });
+    expect(
+      (await repo.reserveMonitorCredits(url, now)).reservationId,
+    ).not.toEqual(second.reservationId);
+  });
 
   it("rolls back a failed enqueue and retains both documents for the right subscribers after restart", async () => {
     const { sourceId, userId, other, unverified, baselineStore, capture } =

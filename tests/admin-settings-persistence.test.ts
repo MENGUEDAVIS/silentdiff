@@ -22,6 +22,7 @@ vi.mock("@/db/runtime", () => ({
   getRuntimePostgresRepository: () => ({
     findAdminByEmail: mocks.findAdminByEmail,
     getAdminOverview: mocks.getAdminOverview,
+    unconfirmedCreationCount: async () => 0,
     listMonitorTargets: async () => [],
     getInstanceSettings: mocks.getInstanceSettings,
     updateInstanceSettings: mocks.updateInstanceSettings,
