@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DocumentCategory } from "@/domain/discovery";
 import { validateAndNormalizePublicUrl } from "@/domain/url";
-import type { DbPool, DbQueryClient } from "@/db/pool";
+import { runTransaction, type DbPool, type DbQueryClient } from "@/db/pool";
 
 export type RepositoryErrorCode =
   | "INVALID_INPUT"
@@ -813,8 +813,9 @@ const SHARED_SOURCE_SELECT_COLUMNS = `
 
 export class PostgresRepository {
   constructor(
-    private readonly db: DbPool,
+    private readonly pool: DbPool,
     private readonly limits?: AppConfig["enforcedLimits"],
+    private readonly db: Pick<DbPool, "query" | "withTransaction"> = pool,
   ) {}
 
   private effectiveSettings(row: InstanceSettingsRow): InstanceSettingsRecord {
@@ -1269,7 +1270,7 @@ export class PostgresRepository {
 
   public async withContextMonitorLocks<T>(
     sourceUrls: readonly string[],
-    callback: () => Promise<T>,
+    callback: (locked: PostgresRepository) => Promise<T>,
     options: { readonly reserveCapacityLock?: boolean } = {},
   ): Promise<T> {
     const canonicalUrls = [
@@ -1285,59 +1286,46 @@ export class PostgresRepository {
         : ["context-monitor-capacity"]),
       ...canonicalUrls.map((url) => `context-monitor:${url}`),
     ];
+    if (this.db !== this.pool) {
+      throw new Error("Cannot nest monitor locks.");
+    }
     const deadline = Date.now() + 30_000;
-
-    while (true) {
-      const client = await this.db.connect();
-      let transactionStarted = false;
-      let clientReleased = false;
+    do {
+      const client = await this.pool.connect();
+      let acquired = 0;
       try {
-        await client.query("BEGIN");
-        transactionStarted = true;
-        let acquiredAll = true;
         for (const key of lockKeys) {
           const result = await client.query<{ locked: boolean }>(
-            "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS locked",
+            "SELECT pg_try_advisory_lock(hashtext($1)) AS locked",
             [key],
           );
-          if (!result.rows[0]?.locked) {
-            acquiredAll = false;
-            break;
-          }
+          if (!result.rows[0]?.locked) break;
+          acquired++;
         }
-        if (!acquiredAll) {
-          await client.query("ROLLBACK");
-          transactionStarted = false;
-          client.release();
-          clientReleased = true;
-          if (Date.now() >= deadline) {
-            throw new RepositoryError(
-              "RATE_LIMITED",
-              "Monitor activation is busy. Retry shortly.",
-            );
-          }
-          await new Promise((resolve) => setTimeout(resolve, 50));
-          continue;
+        if (acquired === lockKeys.length) {
+          // Session locks span provider calls without holding an open transaction.
+          // All nested queries and short transactions reuse this one connection.
+          const locked = new PostgresRepository(this.pool, this.limits, {
+            query: client.query,
+            withTransaction: (fn) => runTransaction(client, fn),
+          });
+          return await callback(locked);
         }
-
-        const result = await callback();
-        await client.query("COMMIT");
-        transactionStarted = false;
-        client.release();
-        clientReleased = true;
-        return result;
-      } catch (error) {
-        if (transactionStarted) {
-          try {
-            await client.query("ROLLBACK");
-          } catch {
-            // Keep the original operation error when the connection is unavailable.
-          }
+      } finally {
+        let discarded = true;
+        try {
+          await client.query("SELECT pg_advisory_unlock_all()");
+          discarded = false;
+        } finally {
+          client.release(discarded);
         }
-        if (!clientReleased) client.release();
-        throw error;
       }
-    }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } while (Date.now() < deadline);
+    throw new RepositoryError(
+      "RATE_LIMITED",
+      "Monitor operation is busy. Retry shortly.",
+    );
   }
 
   public async assertContextMonitorCapacity(

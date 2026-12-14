@@ -72,7 +72,14 @@ export async function POST(
         if (source.status === "active") {
           await repository.withContextMonitorLocks(
             [source.canonicalUrl],
-            async () => {
+            async (locked) => {
+              const state = new PostgresMonitorState(
+                locked,
+                config.sessionSecret,
+              );
+              if ((await locked.getInstanceSettings()).killSwitchActive) {
+                throw new Error("Monitoring suspended.");
+              }
               const snapshot = await fetchPublicDocumentSafely(
                 source.canonicalUrl,
               );

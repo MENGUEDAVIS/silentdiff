@@ -4,7 +4,7 @@ import { z } from "zod";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import {
-  activateMonitorsForUser,
+  activateSelectedDocuments,
   type MonitorActivationDocument,
 } from "@/application/monitor-activation";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
@@ -14,10 +14,7 @@ import {
   listUserSubscriptions,
   mutateUserSubscription,
 } from "@/application/runtime-state";
-import {
-  initializeActivatedMonitorBaseline,
-  initializeContextMonitorBaseline,
-} from "@/application/monitor-initialization";
+import { initializeContextMonitorBaseline } from "@/application/monitor-initialization";
 import { PostgresMonitorState } from "@/application/postgres-monitor-state";
 import { loadConfig } from "@/config";
 import { RepositoryError } from "@/db/repository";
@@ -135,12 +132,11 @@ export async function POST(request: Request) {
         apiKey: config.contextDevApiKey,
       });
       const repository = getRuntimePostgresRepository();
-      const result = await activateMonitorsForUser({
+      const result = await activateSelectedDocuments({
         repository,
         provider,
         userId: session.userId,
-        appBaseUrl: config.appBaseUrl,
-        applicationSecret: config.sessionSecret,
+        config,
         documents: [document],
       });
       const activated = result.activated[0];
@@ -150,14 +146,6 @@ export async function POST(request: Request) {
           { status: 502 },
         );
       }
-      await initializeActivatedMonitorBaseline({
-        repository,
-        state: new PostgresMonitorState(repository, config.sessionSecret),
-        provider,
-        activation: activated,
-        userId: session.userId,
-        config,
-      });
       const subscription = await getRuntimePostgresRepository()
         .listUserSubscriptions(session.userId)
         .then((items) =>
@@ -191,13 +179,15 @@ export async function POST(request: Request) {
   } catch (err) {
     if (err instanceof RepositoryError) {
       const status =
-        err.code === "KILL_SWITCH_ACTIVE"
-          ? 423
-          : err.code === "BUDGET_EXCEEDED"
-            ? 402
-            : err.code === "INVALID_INPUT"
-              ? 400
-              : 503;
+        err.code === "EMAIL_VERIFICATION_REQUIRED"
+          ? 403
+          : err.code === "KILL_SWITCH_ACTIVE"
+            ? 423
+            : err.code === "BUDGET_EXCEEDED"
+              ? 402
+              : err.code === "INVALID_INPUT"
+                ? 400
+                : 503;
       return NextResponse.json({ error: err.code }, { status });
     }
     return NextResponse.json(
@@ -232,7 +222,7 @@ export async function PATCH(request: Request) {
       }
       const updated = await repository.withContextMonitorLocks(
         [current.sourceUrl],
-        async () => {
+        async (repository) => {
           const binding = await repository.getContextMonitorBinding(
             current.sourceUrl,
           );
@@ -310,7 +300,12 @@ export async function PATCH(request: Request) {
               provider = new ContextDevMonitorProvider({
                 apiKey: config.contextDevApiKey,
               });
+              await repository.assertVerifiedUser(session.userId);
               await repository.assertContextMonitorCapacity(1);
+              await repository.reserveMonitorCredits(
+                current.sourceUrl,
+                new Date(),
+              );
               const limits = await provider.getActiveMonitorCount();
               if (limits.used >= limits.limit) {
                 throw new RepositoryError(

@@ -69,10 +69,6 @@ describe("Context.dev monitor baseline initialization", () => {
       listSubscribersForSource: vi.fn(async () => []),
     };
     const repository = {
-      withContextMonitorLocks: async <T>(
-        _urls: readonly string[],
-        callback: () => Promise<T>,
-      ): Promise<T> => callback(),
       getSharedSource: async () => source,
       getSharedSourceBaseline: async () => null,
       setContextMonitorState,

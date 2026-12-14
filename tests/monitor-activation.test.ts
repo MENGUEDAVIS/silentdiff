@@ -9,7 +9,7 @@ import {
   decryptMonitorWebhookSecret,
   encryptMonitorWebhookSecret,
 } from "@/application/monitor-secrets";
-import type { UserSubscriptionRecord } from "@/db/repository";
+import { RepositoryError, type UserSubscriptionRecord } from "@/db/repository";
 
 const DOCUMENT: MonitorActivationDocument = {
   companyName: "LinkedIn",
@@ -35,7 +35,7 @@ function makeRepository(
   overrides: Partial<MonitorActivationRepository> = {},
 ): MonitorActivationRepository {
   return {
-    withContextMonitorLocks: async (_urls, callback) => callback(),
+    reserveMonitorCredits: async () => ({ reservationId: "reservation-1" }),
     getContextMonitorBinding: async () => ({
       sourceId: null,
       monitorId: null,
@@ -148,6 +148,25 @@ describe("selected-document Context.dev activation", () => {
     expect(result.activated[0]?.monitorCreated).toBe(false);
     expect(resumeMonitor).toHaveBeenCalledWith("monitor_existing");
     expect(setContextMonitorState).toHaveBeenCalledWith("source_1", "active");
+    expect(createMonitor).not.toHaveBeenCalled();
+  });
+
+  it("blocks a paid activation when the monthly budget is exhausted", async () => {
+    const createMonitor = vi.fn(makeProvider().createMonitor);
+    await expect(
+      activateMonitorsForUser({
+        repository: makeRepository({
+          reserveMonitorCredits: async () => {
+            throw new RepositoryError("BUDGET_EXCEEDED", "limit");
+          },
+        }),
+        provider: makeProvider({ createMonitor }),
+        userId: "user_1",
+        appBaseUrl: "https://silentdiff.example",
+        applicationSecret: "test-application-secret",
+        documents: [DOCUMENT],
+      }),
+    ).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
     expect(createMonitor).not.toHaveBeenCalled();
   });
 

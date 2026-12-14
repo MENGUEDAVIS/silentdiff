@@ -17,7 +17,6 @@ type MonitorBaselineRepository = Pick<
   PostgresRepository,
   | "getSharedSource"
   | "getSharedSourceBaseline"
-  | "withContextMonitorLocks"
   | "setContextMonitorState"
   | "mutateUserSubscription"
 >;
@@ -80,72 +79,65 @@ export async function initializeActivatedMonitorBaseline(params: {
   readonly userId: string;
   readonly config: AppConfig;
 }): Promise<void> {
-  await params.repository.withContextMonitorLocks(
-    [params.activation.sourceUrl],
-    async () => {
-      try {
-        const currentBaseline = await params.repository.getSharedSourceBaseline(
-          params.activation.sourceId,
-        );
-        if (
-          currentBaseline?.quality === "complete_capture" &&
-          currentBaseline.contentHash &&
-          currentBaseline.normalizedText !== null
-        ) {
-          return;
-        }
+  try {
+    const currentBaseline = await params.repository.getSharedSourceBaseline(
+      params.activation.sourceId,
+    );
+    if (
+      currentBaseline?.quality === "complete_capture" &&
+      currentBaseline.contentHash &&
+      currentBaseline.normalizedText !== null
+    ) {
+      return;
+    }
 
-        await initializeContextMonitorBaseline({
-          repository: params.repository,
-          state: params.state,
-          sourceId: params.activation.sourceId,
-          config: params.config,
-        });
-      } catch (error) {
-        let monitorPaused = false;
-        try {
-          await params.provider.pauseMonitor(params.activation.monitorId);
-          monitorPaused = true;
-        } catch (cleanupError) {
-          console.error(
-            "Could not pause a monitor without a complete baseline.",
-            cleanupError,
-          );
-        }
+    await initializeContextMonitorBaseline({
+      repository: params.repository,
+      state: params.state,
+      sourceId: params.activation.sourceId,
+      config: params.config,
+    });
+  } catch (error) {
+    let monitorPaused = false;
+    try {
+      await params.provider.pauseMonitor(params.activation.monitorId);
+      monitorPaused = true;
+    } catch (cleanupError) {
+      console.error(
+        "Could not pause a monitor without a complete baseline.",
+        cleanupError,
+      );
+    }
 
-        try {
-          await params.repository.setContextMonitorState(
-            params.activation.sourceId,
-            monitorPaused ? "paused" : "failed",
-          );
-        } catch (cleanupError) {
-          console.error(
-            "Could not persist the failed baseline state.",
-            cleanupError,
-          );
-        }
+    try {
+      await params.repository.setContextMonitorState(
+        params.activation.sourceId,
+        monitorPaused ? "paused" : "failed",
+      );
+    } catch (cleanupError) {
+      console.error(
+        "Could not persist the failed baseline state.",
+        cleanupError,
+      );
+    }
 
-        try {
-          const pausedSubscription =
-            await params.repository.mutateUserSubscription({
-              id: params.activation.subscription.id,
-              userId: params.userId,
-              action: "toggle_pause",
-            });
-          if (!pausedSubscription || pausedSubscription.status !== "paused") {
-            throw new Error(
-              "Could not pause the subscription without a baseline.",
-            );
-          }
-        } catch (cleanupError) {
-          console.error(
-            "Could not pause a subscription without a baseline.",
-            cleanupError,
-          );
-        }
-        throw error;
+    try {
+      const pausedSubscription = await params.repository.mutateUserSubscription(
+        {
+          id: params.activation.subscription.id,
+          userId: params.userId,
+          action: "toggle_pause",
+        },
+      );
+      if (!pausedSubscription || pausedSubscription.status !== "paused") {
+        throw new Error("Could not pause the subscription without a baseline.");
       }
-    },
-    { reserveCapacityLock: false },
-  );
+    } catch (cleanupError) {
+      console.error(
+        "Could not pause a subscription without a baseline.",
+        cleanupError,
+      );
+    }
+    throw error;
+  }
 }

@@ -3,11 +3,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import {
-  activateMonitorsForUser,
+  activateSelectedDocuments,
   type MonitorActivationDocument,
 } from "@/application/monitor-activation";
-import { initializeActivatedMonitorBaseline } from "@/application/monitor-initialization";
-import { PostgresMonitorState } from "@/application/postgres-monitor-state";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { loadConfig } from "@/config";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
@@ -99,44 +97,18 @@ export async function POST(request: Request): Promise<NextResponse> {
     const provider = new ContextDevMonitorProvider({
       apiKey: config.contextDevApiKey,
     });
-    const result = await activateMonitorsForUser({
+    const result = await activateSelectedDocuments({
       repository,
       provider,
       userId: session.userId,
-      appBaseUrl: config.appBaseUrl,
-      applicationSecret: config.sessionSecret,
+      config,
       documents: documents.filter(
         (document): document is MonitorActivationDocument =>
           document !== undefined,
       ),
     });
 
-    const state = new PostgresMonitorState(repository, config.sessionSecret);
-    const activated = [];
-    const failed = [...result.failed];
-    for (const activation of result.activated) {
-      try {
-        await initializeActivatedMonitorBaseline({
-          repository,
-          state,
-          provider,
-          activation,
-          userId: session.userId,
-          config,
-        });
-        activated.push(activation);
-      } catch (error) {
-        console.error(
-          "Initial baseline capture failed for a selected monitor.",
-          error,
-        );
-        failed.push({
-          sourceUrl: activation.sourceUrl,
-          code: "INITIAL_BASELINE_UNAVAILABLE",
-        });
-      }
-    }
-
+    const { activated, failed } = result;
     return NextResponse.json(
       { activated, failed },
       {
@@ -146,22 +118,23 @@ export async function POST(request: Request): Promise<NextResponse> {
   } catch (error) {
     if (error instanceof RepositoryError) {
       const status =
-        error.code === "INVALID_INPUT"
-          ? 400
-          : error.code === "BUDGET_EXCEEDED"
-            ? 402
-            : error.code === "KILL_SWITCH_ACTIVE"
-              ? 423
-              : error.code === "NOT_FOUND"
-                ? 503
-                : 500;
+        error.code === "EMAIL_VERIFICATION_REQUIRED"
+          ? 403
+          : error.code === "INVALID_INPUT"
+            ? 400
+            : error.code === "BUDGET_EXCEEDED"
+              ? 402
+              : error.code === "KILL_SWITCH_ACTIVE"
+                ? 423
+                : error.code === "NOT_FOUND"
+                  ? 503
+                  : 500;
       return NextResponse.json({ error: error.code }, { status });
     }
     console.error("Context.dev monitor activation failed.", error);
     return NextResponse.json(
       {
-        error:
-          error instanceof Error ? error.message : "MONITOR_ACTIVATION_FAILED",
+        error: "MONITOR_ACTIVATION_FAILED",
       },
       { status: 502 },
     );

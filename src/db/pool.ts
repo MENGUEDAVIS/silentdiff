@@ -1,8 +1,16 @@
 import { performance } from "node:perf_hooks";
-import { Pool, type PoolClient, type PoolConfig, type QueryResultRow } from "pg";
+import {
+  Pool,
+  type PoolClient,
+  type PoolConfig,
+  type QueryResultRow,
+} from "pg";
 import { z } from "zod";
 
-const DatabaseUrlSchema = z.string().trim().min(1, "databaseUrl must be a non-empty string");
+const DatabaseUrlSchema = z
+  .string()
+  .trim()
+  .min(1, "databaseUrl must be a non-empty string");
 
 export interface DbQueryResult<Row extends QueryResultRow = QueryResultRow> {
   readonly rows: readonly Row[];
@@ -17,13 +25,35 @@ export interface DbQueryClient {
 }
 
 export interface DbTransactionClient extends DbQueryClient {
-  release(): void;
+  release(discard?: boolean): void;
 }
 
 export interface DbPool extends DbQueryClient {
   connect(): Promise<DbTransactionClient>;
   end(): Promise<void>;
   withTransaction<T>(fn: (client: DbQueryClient) => Promise<T>): Promise<T>;
+}
+
+export async function runTransaction<T>(
+  client: DbQueryClient,
+  fn: (tx: DbQueryClient) => Promise<T>,
+): Promise<T> {
+  await client.query("BEGIN");
+  try {
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      throw new AggregateError(
+        [error, rollbackError],
+        "Transaction and rollback both failed.",
+      );
+    }
+    throw error;
+  }
 }
 
 export interface DbPoolOptions {
@@ -70,8 +100,8 @@ export function createDbPool(
         rowCount: result.rowCount,
       };
     },
-    release(): void {
-      client.release();
+    release(discard): void {
+      client.release(discard);
     },
   });
 
@@ -98,21 +128,13 @@ export function createDbPool(
       await pool.end();
     },
 
-    async withTransaction<T>(fn: (client: DbQueryClient) => Promise<T>): Promise<T> {
+    async withTransaction<T>(
+      fn: (client: DbQueryClient) => Promise<T>,
+    ): Promise<T> {
       const client = await pool.connect();
       const wrapped = wrapClient(client);
       try {
-        await wrapped.query("BEGIN");
-        const result = await fn(wrapped);
-        await wrapped.query("COMMIT");
-        return result;
-      } catch (err: unknown) {
-        try {
-          await wrapped.query("ROLLBACK");
-        } catch {
-          // Preserve original error if rollback also fails due to broken connection.
-        }
-        throw err;
+        return await runTransaction(wrapped, fn);
       } finally {
         wrapped.release();
       }
@@ -150,7 +172,8 @@ export async function checkDatabaseHealth(
       latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown database error";
+    const message =
+      err instanceof Error ? err.message : "Unknown database error";
     return {
       ok: false,
       latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),

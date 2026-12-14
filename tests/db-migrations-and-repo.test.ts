@@ -299,7 +299,7 @@ describe("PostgresRepository", () => {
 
   it("serializes monitor activation and fails closed at the configured active-monitor cap", async () => {
     const { pool, queries } = createMockDbPool((text) => {
-      if (text.includes("pg_try_advisory_xact_lock")) {
+      if (text.includes("pg_try_advisory_lock")) {
         return { rowCount: 1, rows: [{ locked: true }] };
       }
       if (text.includes("SELECT max_active_monitors")) {
@@ -342,7 +342,7 @@ describe("PostgresRepository", () => {
   it("releases a connection while retrying a contested monitor lock", async () => {
     let lockAttempts = 0;
     const { pool, txEvents } = createMockDbPool((text, values) => {
-      if (text.includes("pg_try_advisory_xact_lock")) {
+      if (text.includes("pg_try_advisory_lock")) {
         if (values?.[0] === "context-monitor-capacity") {
           return { rowCount: 1, rows: [{ locked: true }] };
         }
@@ -363,14 +363,7 @@ describe("PostgresRepository", () => {
     ).resolves.toBe("done");
 
     expect(lockAttempts).toBe(2);
-    expect(txEvents).toEqual([
-      "BEGIN",
-      "ROLLBACK",
-      "RELEASE",
-      "BEGIN",
-      "COMMIT",
-      "RELEASE",
-    ]);
+    expect(txEvents).toEqual(["RELEASE", "RELEASE"]);
   });
 
   it("stores Context.dev webhook events idempotently and claims them for processing", async () => {
