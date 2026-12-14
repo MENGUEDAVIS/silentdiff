@@ -1,9 +1,10 @@
+import { issueToken } from "@/application/tokens";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
   ByokChangeExplainer,
   buildDeterministicFallback,
-  verifyCitedSpans,
+  hasChangeEvidence,
   type ChangeExplainer,
   type VerifiedChangeExplanation,
 } from "@/adapters/ai-explainer";
@@ -33,10 +34,7 @@ import {
   isEligibleForNotification,
   type SubscriptionStatus,
 } from "@/domain/subscription";
-import {
-  UnsafeUrlError,
-  validateAndNormalizePublicUrl,
-} from "@/domain/url";
+import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
 import { verifyContextWebhookSignature } from "@/domain/webhook";
 import type { Locale } from "@/i18n/messages";
 
@@ -119,8 +117,7 @@ export type ChangePipelineResult =
       readonly capture: DocumentCaptureRecord;
       readonly baseline: DocumentCaptureRecord | null;
       readonly changeClassification:
-        | "insufficient_evidence"
-        | "incomparable_capture_quality";
+        "insufficient_evidence" | "incomparable_capture_quality";
       readonly reason: string;
       readonly diagnostics: readonly string[];
     }
@@ -288,7 +285,7 @@ function isSubscriberEligible(
   );
 }
 
-async function explainInLocale(params: {
+export async function explainInLocale(params: {
   readonly explainer: ChangeExplainer | null | undefined;
   readonly oldText: string;
   readonly newText: string;
@@ -312,12 +309,10 @@ async function explainInLocale(params: {
 
   try {
     const candidate = await params.explainer.explain(explainInput);
-    const spanCheck = verifyCitedSpans(
-      candidate,
-      params.oldText,
-      params.newText,
-    );
-    if (!spanCheck.valid) {
+    if (
+      candidate.analysisStatus === "completed" &&
+      !hasChangeEvidence(candidate, explainInput)
+    ) {
       return buildDeterministicFallback(
         explainInput,
         params.explainer.providerName,
@@ -346,8 +341,7 @@ export async function processObservedDocumentCapture(
 ): Promise<ChangePipelineResult> {
   const nowUtc = input.nowUtc ?? new Date();
   const capturedAtIso = input.capturedAtIso ?? nowUtc.toISOString();
-  const versionId =
-    input.versionId ?? `cap_${randomBytes(8).toString("hex")}`;
+  const versionId = input.versionId ?? `cap_${randomBytes(8).toString("hex")}`;
 
   const assessment = assessCaptureQuality({
     httpStatus: input.httpStatus,
@@ -449,15 +443,16 @@ export async function processObservedDocumentCapture(
       )
     : [];
 
-  const requiredLocales = new Set<Locale>([defaultLocale]);
+  const requiredLocales = new Set<Locale>();
   for (const sub of subscribers) {
     if (sub.emailAlertsEnabled && isSubscriberEligible(sub, nowUtc)) {
       requiredLocales.add(sub.alertLanguage);
     }
   }
 
-  const explanationsByLocale: Partial<Record<Locale, VerifiedChangeExplanation>> =
-    {};
+  const explanationsByLocale: Partial<
+    Record<Locale, VerifiedChangeExplanation>
+  > = {};
   for (const locale of requiredLocales) {
     explanationsByLocale[locale] = await explainInLocale({
       explainer: input.explainer,
@@ -527,7 +522,14 @@ export async function processObservedDocumentCapture(
       explanationsByLocale[subscriber.alertLanguage] ?? primaryExplanation;
     const notificationKey = `${input.source.sourceId}:${decision.diff.oldSha256.slice(0, 12)}:${decision.diff.newSha256.slice(0, 12)}:${subscriber.subscriptionId}`;
     const viewUrl = `${baseUrl}/${subscriber.alertLanguage}/app?source=${encodeURIComponent(input.source.sourceId)}`;
-    const unsubscribeUrl = `${baseUrl}/api/subscriptions/unsubscribe?subscriptionId=${encodeURIComponent(subscriber.subscriptionId)}`;
+    const { rawToken } = issueToken({
+      userId: subscriber.userId,
+      email: subscriber.email,
+      purpose: "unsubscribe",
+      ttlMs: 365 * 86400000,
+      nowMs: nowUtc.getTime(),
+    });
+    const unsubscribeUrl = `${baseUrl}/api/unsubscribe?token=${encodeURIComponent(rawToken)}&locale=${subscriber.alertLanguage}`;
 
     const message = renderChangeAlertEmail({
       notificationKey,
@@ -536,6 +538,7 @@ export async function processObservedDocumentCapture(
       companyName: input.source.companyName,
       documentTitle: input.source.documentTitle,
       summary: localeExplanation.summary,
+      diff: decision.diff,
       viewUrl,
       sourceUrl: input.source.sourceUrl,
       unsubscribeUrl,
@@ -610,7 +613,9 @@ export const ContextDevWebhookPayloadSchema = z.object({
   delivery_id: z.string().min(1).optional(),
   event_id: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
-  event: z.enum(["change.detected", "run.completed"]).default("change.detected"),
+  event: z
+    .enum(["change.detected", "run.completed"])
+    .default("change.detected"),
   created_at: z.string().min(1).optional(),
   data: z.object({
     source_id: z.string().min(1).optional(),
@@ -787,7 +792,8 @@ export function createContextDevWebhookHandler(
         status: 400,
         body: {
           ok: false,
-          error: err instanceof UnsafeUrlError ? err.code : "INVALID_SOURCE_URL",
+          error:
+            err instanceof UnsafeUrlError ? err.code : "INVALID_SOURCE_URL",
         },
       };
     }
@@ -813,7 +819,9 @@ export function createContextDevWebhookHandler(
         versionId: payload.data.version_id ?? deliveryId,
         capturedAtIso: payload.data.captured_at ?? payload.created_at,
         httpStatus:
-          payload.data.http_status === undefined ? 200 : payload.data.http_status,
+          payload.data.http_status === undefined
+            ? 200
+            : payload.data.http_status,
         rawHtml: payload.data.raw_html ?? "",
         extractedText,
         provenance: "context_dev_monitor",

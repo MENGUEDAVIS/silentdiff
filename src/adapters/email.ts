@@ -1,3 +1,5 @@
+import type { DeterministicDiffResult } from "@/domain/diff";
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { Locale } from "@/i18n/messages";
 
@@ -105,6 +107,7 @@ export function renderChangeAlertEmail(params: {
   readonly companyName: string;
   readonly documentTitle: string;
   readonly summary: string;
+  readonly diff?: DeterministicDiffResult;
   readonly viewUrl: string;
   readonly sourceUrl: string;
   readonly unsubscribeUrl: string;
@@ -114,11 +117,28 @@ export function renderChangeAlertEmail(params: {
     ? `[SilentDiff] Changement observé : ${params.companyName} (${params.documentTitle})`
     : `[SilentDiff] Observed change: ${params.companyName} (${params.documentTitle})`;
 
+  const excerpts = (["removed", "added"] as const).flatMap((kind) =>
+    (params.diff?.lines ?? [])
+      .filter((line) => line.kind === kind && line.text.trim())
+      .slice(0, 3)
+      .map((line) => {
+        const label =
+          kind === "removed"
+            ? isFr
+              ? "Avant"
+              : "Before"
+            : isFr
+              ? "Après"
+              : "After";
+        return `${label} — ${line.text.slice(0, 400)}${line.text.length > 400 ? "…" : ""}`;
+      }),
+  );
   const text = isFr
     ? [
         `${params.companyName} · ${params.documentTitle}`,
         "",
         params.summary,
+        ...excerpts,
         "",
         `Ouvrir le comparateur : ${params.viewUrl}`,
         `Page officielle : ${params.sourceUrl}`,
@@ -130,6 +150,7 @@ export function renderChangeAlertEmail(params: {
         `${params.companyName} · ${params.documentTitle}`,
         "",
         params.summary,
+        ...excerpts,
         "",
         `Open diff viewer: ${params.viewUrl}`,
         `Official page: ${params.sourceUrl}`,
@@ -140,6 +161,7 @@ export function renderChangeAlertEmail(params: {
 
   const bodyHtml = `
     <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;">${escapeHtml(params.summary)}</p>
+    ${excerpts.length ? `<pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#0f172a;">${escapeHtml(excerpts.join("\n"))}</pre>` : ""}
     <div style="padding:12px 14px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#475569;">
       <strong style="color:#0b111a;">${isFr ? "Page officielle" : "Official page"}:</strong><br/>
       <a href="${escapeHtml(params.sourceUrl)}" style="color:#1d5bff;word-break:break-all;">${escapeHtml(params.sourceUrl)}</a>
@@ -216,7 +238,9 @@ export function renderVerificationEmail(params: {
     preheader: isFr
       ? "Confirmez votre email SilentDiff (valable 24 h)."
       : "Confirm your SilentDiff email (valid 24h).",
-    title: isFr ? "Confirmez votre adresse email" : "Confirm your email address",
+    title: isFr
+      ? "Confirmez votre adresse email"
+      : "Confirm your email address",
     bodyHtml,
     ctaLabel: isFr ? "Confirmer mon email" : "Confirm my email",
     ctaUrl: params.verifyUrl,
@@ -352,6 +376,8 @@ export class ResendEmailProvider implements EmailProvider {
     const fetchFn = this.options.fetchImpl ?? fetch;
     const res = await fetchFn("https://api.resend.com/emails", {
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${this.options.apiKey}`,
         "Content-Type": "application/json",
@@ -372,15 +398,12 @@ export class ResendEmailProvider implements EmailProvider {
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(
-        `Resend API failed with HTTP ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`,
-      );
+      throw new Error(`Resend API failed with HTTP ${res.status}.`);
     }
-    const body = (await res.json()) as { id?: string };
+    const body = z.object({ id: z.string().min(1) }).parse(await res.json());
     return {
       provider: "resend",
-      providerMessageId: body.id ?? message.notificationKey,
+      providerMessageId: body.id,
       recipientHash: hashRecipientForLog(message.to),
     };
   }
@@ -412,7 +435,10 @@ export class IdempotentEmailDispatcher {
   public async dispatchIfEligible(params: {
     readonly message: EmailMessage;
     readonly isStillSubscribed: () => boolean;
-  }): Promise<{ readonly dispatched: boolean; readonly result?: EmailSendResult }> {
+  }): Promise<{
+    readonly dispatched: boolean;
+    readonly result?: EmailSendResult;
+  }> {
     if (this.deliveredKeys.has(params.message.notificationKey)) {
       return { dispatched: false };
     }
