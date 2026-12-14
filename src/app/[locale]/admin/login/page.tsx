@@ -9,7 +9,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   return {
-    title: locale === "fr" ? "Connexion Administrateur" : "Administrator Sign In",
+    title:
+      locale === "fr" ? "Connexion Administrateur" : "Administrator Sign In",
     robots: { index: false, follow: false },
   };
 }
@@ -19,7 +20,10 @@ interface AdminLoginProps {
   searchParams: Promise<{ error?: string }>;
 }
 
-export default async function AdminLoginPage({ params, searchParams }: AdminLoginProps) {
+export default async function AdminLoginPage({
+  params,
+  searchParams,
+}: AdminLoginProps) {
   const { locale } = await params;
   const { error } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
@@ -34,7 +38,13 @@ export default async function AdminLoginPage({ params, searchParams }: AdminLogi
       <h1 style={{ margin: "0 0 8px", fontSize: "1.5rem" }}>
         {isFr ? "Connexion Administrateur" : "Instance Administrator Sign In"}
       </h1>
-      <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem", margin: "0 0 24px" }}>
+      <p
+        style={{
+          color: "var(--text-secondary)",
+          fontSize: "0.875rem",
+          margin: "0 0 24px",
+        }}
+      >
         {isFr
           ? "Accès réservé à la table des administrateurs. Séparé des comptes utilisateurs standards."
           : "Restricted to the dedicated admins table. Strictly isolated from standard user accounts."}
@@ -61,7 +71,15 @@ export default async function AdminLoginPage({ params, searchParams }: AdminLogi
 
       <form method="post" action="/api/auth/admin-login">
         <input type="hidden" name="locale" value={safeLocale} />
-        <label htmlFor="admin-email" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 6 }}>
+        <label
+          htmlFor="admin-email"
+          style={{
+            display: "block",
+            fontWeight: 600,
+            fontSize: "0.875rem",
+            marginBottom: 6,
+          }}
+        >
           {isFr ? "Email administrateur" : "Administrator email"}
         </label>
         <input
@@ -75,7 +93,15 @@ export default async function AdminLoginPage({ params, searchParams }: AdminLogi
           style={{ marginBottom: 14 }}
         />
 
-        <label htmlFor="admin-password" style={{ display: "block", fontWeight: 600, fontSize: "0.875rem", marginBottom: 6 }}>
+        <label
+          htmlFor="admin-password"
+          style={{
+            display: "block",
+            fontWeight: 600,
+            fontSize: "0.875rem",
+            marginBottom: 6,
+          }}
+        >
           {isFr ? "Mot de passe" : "Password"}
         </label>
         <input
@@ -89,7 +115,11 @@ export default async function AdminLoginPage({ params, searchParams }: AdminLogi
           style={{ marginBottom: 18 }}
         />
 
-        <button type="submit" className="btn-pill btn-ink" style={{ width: "100%", padding: "12px 18px" }}>
+        <button
+          type="submit"
+          className="btn-pill btn-ink"
+          style={{ width: "100%", padding: "12px 18px" }}
+        >
           {isFr ? "Ouvrir le Control Center →" : "Sign in to Control Center →"}
         </button>
       </form>

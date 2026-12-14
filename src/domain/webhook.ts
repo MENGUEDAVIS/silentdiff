@@ -58,7 +58,11 @@ export function verifyContextWebhookSignature(params: {
 
   const timestampSeconds = Number(tRaw);
   if (Math.abs(nowSeconds - timestampSeconds) > toleranceSeconds) {
-    return { valid: false, reason: "TIMESTAMP_OUT_OF_WINDOW", timestampSeconds };
+    return {
+      valid: false,
+      reason: "TIMESTAMP_OUT_OF_WINDOW",
+      timestampSeconds,
+    };
   }
 
   const expected = createHmac("sha256", secret)

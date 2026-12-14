@@ -26,8 +26,13 @@ export interface MonitorProvider {
   createMonitor(input: CreateMonitorInput): Promise<ProviderMonitorRecord>;
   pauseMonitor(providerMonitorId: string): Promise<void>;
   deleteMonitor(providerMonitorId: string): Promise<void>;
-  listRecentRuns(providerMonitorId: string): Promise<readonly ProviderMonitorRun[]>;
-  getActiveMonitorCount(): Promise<{ readonly used: number; readonly limit: number }>;
+  listRecentRuns(
+    providerMonitorId: string,
+  ): Promise<readonly ProviderMonitorRun[]>;
+  getActiveMonitorCount(): Promise<{
+    readonly used: number;
+    readonly limit: number;
+  }>;
 }
 
 export class ProviderError extends Error {

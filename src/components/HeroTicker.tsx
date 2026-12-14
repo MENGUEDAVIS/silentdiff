@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import type { Locale } from "@/i18n/messages";
 
 const WORDS: Record<Locale, readonly string[]> = {
-  en: ["terms of service", "privacy policies", "pricing pages", "API documentation"],
+  en: [
+    "terms of service",
+    "privacy policies",
+    "pricing pages",
+    "API documentation",
+  ],
   fr: [
     "conditions d'utilisation",
     "politiques de confidentialité",

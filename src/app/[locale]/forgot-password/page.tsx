@@ -31,10 +31,8 @@ export default async function ForgotPasswordPage({
   const wasSent = sent === "1";
 
   return (
-    <main className="auth-shell"
-    >
-      <section className="auth-intro"
-      >
+    <main className="auth-shell">
+      <section className="auth-intro">
         <div className="radar-backdrop" aria-hidden="true">
           <div className="radar-ring r1" />
           <div className="radar-ring r2" />
@@ -50,12 +48,26 @@ export default async function ForgotPasswordPage({
           <span>SilentDiff</span>
         </Link>
 
-        <div style={{ position: "relative", zIndex: 1, maxWidth: 420, margin: "40px 0" }}>
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            maxWidth: 420,
+            margin: "40px 0",
+          }}
+        >
           <span className="eyebrow">
             <span className="signal-dot" aria-hidden="true" />
             {isFr ? "Récupération de compte" : "Account recovery"}
           </span>
-          <h2 style={{ fontSize: "2rem", letterSpacing: "-0.03em", lineHeight: 1.15, margin: "0 0 14px" }}>
+          <h2
+            style={{
+              fontSize: "2rem",
+              letterSpacing: "-0.03em",
+              lineHeight: 1.15,
+              margin: "0 0 14px",
+            }}
+          >
             {isFr
               ? "Retrouvez l'accès à votre veille documentaire."
               : "Regain access to your document monitoring workspace."}
@@ -67,20 +79,38 @@ export default async function ForgotPasswordPage({
           </p>
         </div>
 
-        <div style={{ position: "relative", zIndex: 1, fontSize: "0.8125rem", color: "var(--text-muted)" }}>
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            fontSize: "0.8125rem",
+            color: "var(--text-muted)",
+          }}
+        >
           {isFr
             ? "Liens à usage unique · Expiration 1 heure"
             : "Single-use tokens · 1-hour expiration"}
         </div>
       </section>
 
-      <section className="auth-form"
-      >
+      <section className="auth-form">
         <div style={{ width: "100%", maxWidth: 400 }}>
-          <h1 style={{ margin: "0 0 8px", fontSize: "1.75rem", letterSpacing: "-0.025em" }}>
+          <h1
+            style={{
+              margin: "0 0 8px",
+              fontSize: "1.75rem",
+              letterSpacing: "-0.025em",
+            }}
+          >
             {isFr ? "Mot de passe oublié" : "Forgot your password?"}
           </h1>
-          <p style={{ color: "var(--text-secondary)", margin: "0 0 24px", fontSize: "0.9375rem" }}>
+          <p
+            style={{
+              color: "var(--text-secondary)",
+              margin: "0 0 24px",
+              fontSize: "0.9375rem",
+            }}
+          >
             {isFr
               ? "Indiquez votre adresse email pour recevoir un lien de réinitialisation."
               : "Enter your email address to receive a password reset link."}
@@ -111,7 +141,12 @@ export default async function ForgotPasswordPage({
 
             <label
               htmlFor="forgot-email"
-              style={{ display: "block", fontWeight: 600, marginBottom: 6, fontSize: "0.875rem" }}
+              style={{
+                display: "block",
+                fontWeight: 600,
+                marginBottom: 6,
+                fontSize: "0.875rem",
+              }}
             >
               {isFr ? "Adresse email" : "Email address"}
             </label>
@@ -135,7 +170,14 @@ export default async function ForgotPasswordPage({
             </button>
           </form>
 
-          <p style={{ marginTop: 20, fontSize: "0.875rem", color: "var(--text-secondary)", textAlign: "center" }}>
+          <p
+            style={{
+              marginTop: 20,
+              fontSize: "0.875rem",
+              color: "var(--text-secondary)",
+              textAlign: "center",
+            }}
+          >
             <Link href={`/${safeLocale}/login`} style={{ fontWeight: 600 }}>
               {isFr ? "Retour à la connexion" : "Back to sign in"}
             </Link>
