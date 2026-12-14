@@ -393,6 +393,7 @@ export class ResendEmailProvider implements EmailProvider {
         text: message.text,
         headers: {
           "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
+          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
         },
       }),
     });

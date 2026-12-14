@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import type { ChangeExplainer } from "@/adapters/ai-explainer";
 import { renderChangeAlertEmail, type EmailProvider } from "@/adapters/email";
 import {
@@ -6,7 +5,7 @@ import {
   createExplainerFromConfig,
   explainInLocale,
 } from "@/application/change-pipeline";
-import { hashSingleUseToken } from "@/application/tokens";
+import { deliveryToken, hashSingleUseToken } from "@/application/tokens";
 import type { AppConfig } from "@/config";
 import type { PostgresRepository } from "@/db/repository";
 
@@ -42,9 +41,11 @@ export async function deliverPendingChanges(
       }
       const notificationKey = `change:${id}:${subscriptionId}`;
       // Replaying an interrupted delivery must generate an identical provider request.
-      const token = createHmac("sha256", config.sessionSecret)
-        .update(`unsubscribe:${notificationKey}`)
-        .digest("base64url");
+      const token = deliveryToken(
+        config.sessionSecret,
+        "unsubscribe",
+        notificationKey,
+      );
       const to = await store.claimSend(
         id,
         subscriptionId,

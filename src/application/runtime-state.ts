@@ -296,6 +296,7 @@ export function authenticateOrRegisterUser(params: {
       displayName: existing.displayName,
       alertLanguage: existing.alertLanguage,
       emailAlertsEnabled: existing.emailAlertsEnabled,
+      emailVerifiedAt: existing.emailVerifiedAt,
       createdAt: existing.createdAt,
     },
   };
@@ -312,6 +313,7 @@ export function getUserProfile(
     displayName: user.displayName,
     alertLanguage: user.alertLanguage,
     emailAlertsEnabled: user.emailAlertsEnabled,
+    emailVerifiedAt: user.emailVerifiedAt,
     createdAt: user.createdAt,
   };
 }

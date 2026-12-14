@@ -1,3 +1,4 @@
+import { deliverAccountMail } from "@/application/account-mail";
 import { checkSource } from "@/application/check-source";
 import { deliverPendingChanges } from "@/application/deliver-changes";
 import type { LifecycleProvider } from "@/application/monitor-lifecycle";
@@ -29,6 +30,18 @@ export async function runPersistentMonitorCycle(
     sourceId,
     message: "Monitor status could not be confirmed.",
   }));
+  for (const id of await repository.accountMail.pendingIds()) {
+    const delivery = await deliverAccountMail(
+      config,
+      repository.accountMail,
+      id,
+    );
+    if (delivery === "queued" || delivery === "unavailable")
+      errors.push({
+        sourceId: "account",
+        message: "Account email delivery failed.",
+      });
+  }
   if (!killSwitchActive) {
     for (const event of await repository.pendingWebhookIds()) {
       if (

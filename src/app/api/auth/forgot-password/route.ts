@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  createEmailProvider,
-  renderPasswordResetEmail,
-} from "@/adapters/email";
+import { requestAccountMail } from "@/application/account-mail";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
@@ -12,8 +9,6 @@ const ForgotPasswordSchema = z.object({
   email: z.string().trim().email(),
   locale: z.enum(["en", "fr"]).default("en"),
 });
-
-const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 function isJsonRequest(request: Request): boolean {
   const contentType = request.headers.get("content-type") ?? "";
@@ -64,40 +59,18 @@ export async function POST(request: Request) {
   const user = await authStore.findUserByEmail(email);
 
   if (user) {
-    const config = loadConfig();
-    const { rawToken, tokenHash } = await authStore.issueToken({
+    await requestAccountMail(loadConfig(), {
+      userId: user.id,
+      email: user.email,
       purpose: "reset_password",
-      userId: user.id,
-      email: user.email,
-      ttlMs: RESET_TOKEN_TTL_MS,
-    });
-    const { rawToken: unsubscribeToken } = await authStore.issueToken({
-      purpose: "unsubscribe",
-      userId: user.id,
-      email: user.email,
-      ttlMs: 30 * 24 * 60 * 60 * 1000,
-    });
-
-    const resetUrl = `${config.appBaseUrl}/${locale}/reset-password?token=${encodeURIComponent(rawToken)}`;
-    const unsubscribeUrl = `${config.appBaseUrl}/api/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}&locale=${locale}`;
-
-    const message = renderPasswordResetEmail({
-      notificationKey: `reset:${tokenHash}`,
-      to: user.email,
       locale,
-      resetUrl,
-      expiresMinutes: 60,
-      unsubscribeUrl,
     });
-
-    const provider = createEmailProvider(config);
-    await provider.send(message);
   }
 
   const genericMessage =
     locale === "fr"
-      ? "Si un compte existe pour cette adresse email, un lien de réinitialisation vient d'être envoyé."
-      : "If an account exists for that email address, a password reset link has been sent.";
+      ? "Si cette adresse correspond à un compte, vous recevrez un lien de réinitialisation."
+      : "If this address matches an account, you will receive a password reset link.";
 
   if (wantsJson) {
     return NextResponse.json(

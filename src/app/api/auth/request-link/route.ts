@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createEmailProvider, renderVerificationEmail } from "@/adapters/email";
+import { requestAccountMail } from "@/application/account-mail";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { getUserAuthStore } from "@/application/user-auth-store";
@@ -24,7 +24,9 @@ export async function POST(request: Request) {
     email: String(form?.get("email") ?? ""),
     password: String(form?.get("password") ?? ""),
     mode: form?.get("mode") === "register" ? "register" : "login",
-    displayName: form?.get("displayName") ? String(form.get("displayName")) : undefined,
+    displayName: form?.get("displayName")
+      ? String(form.get("displayName"))
+      : undefined,
   });
 
   if (!parsed.success) {
@@ -46,42 +48,23 @@ export async function POST(request: Request) {
   if (!result.ok) {
     const code = result.error.toLowerCase();
     return NextResponse.redirect(
-      buildPublicRedirectUrl(`/${locale}/login?error=${encodeURIComponent(code)}`),
+      buildPublicRedirectUrl(
+        `/${locale}/login?error=${encodeURIComponent(code)}`,
+      ),
       303,
     );
   }
 
   const config = loadConfig();
-  if (parsed.data.mode === "register") {
-    const verification = await authStore.issueToken({
-      userId: result.user.id,
-      email: result.user.email,
-      purpose: "verify_email",
-      ttlMs: 24 * 60 * 60 * 1000,
-    });
-    const unsubToken = await authStore.issueToken({
-      userId: result.user.id,
-      email: result.user.email,
-      purpose: "unsubscribe",
-      ttlMs: 365 * 24 * 60 * 60 * 1000,
-    });
-    const verifyUrl = `${config.appBaseUrl}/api/auth/verify-email?token=${encodeURIComponent(verification.rawToken)}&locale=${locale}`;
-    const unsubscribeUrl = `${config.appBaseUrl}/api/unsubscribe?token=${encodeURIComponent(unsubToken.rawToken)}&locale=${locale}`;
-    const emailProvider = createEmailProvider(config);
-    await emailProvider
-      .send(
-        renderVerificationEmail({
-          notificationKey: `verify_email:${result.user.id}:${verification.tokenHash.slice(0, 12)}`,
-          to: result.user.email,
+  const delivery =
+    parsed.data.mode === "register"
+      ? await requestAccountMail(config, {
+          userId: result.user.id,
+          email: result.user.email,
+          purpose: "verify_email",
           locale,
-          verifyUrl,
-          unsubscribeUrl,
-        }),
-      )
-      .catch(() => {
-        // Non-fatal in local dev if mail provider is unreachable
-      });
-  }
+        })
+      : undefined;
 
   const now = Math.floor(Date.now() / 1000);
   const token = signSessionToken(
@@ -102,7 +85,10 @@ export async function POST(request: Request) {
       ? rawNext
       : `/${locale}/app`;
 
-  const response = NextResponse.redirect(buildPublicRedirectUrl(safeNext), 303);
+  const destination = buildPublicRedirectUrl(safeNext);
+  if (delivery && delivery !== "sent")
+    destination.searchParams.set("verification", delivery);
+  const response = NextResponse.redirect(destination, 303);
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",

@@ -1,3 +1,4 @@
+import { AccountMailStore } from "@/db/account-mail";
 import {
   computeExpiryUtc,
   renewalDate,
@@ -827,9 +828,11 @@ export class PostgresRepository {
     private readonly db: Pick<DbPool, "query" | "withTransaction"> = pool,
   ) {
     this.changes = new ChangeStore(db);
+    this.accountMail = new AccountMailStore(db);
   }
 
   public readonly changes: ChangeStore;
+  public readonly accountMail: AccountMailStore;
 
   private effectiveSettings(row: InstanceSettingsRow): InstanceSettingsRecord {
     const settings = mapInstanceSettings(row);

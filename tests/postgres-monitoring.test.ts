@@ -1,3 +1,7 @@
+import {
+  deliverAccountMail,
+  requestAccountMail,
+} from "@/application/account-mail";
 import { runPersistentMonitorCycle } from "@/worker/persistent-cycle";
 import { reconcileMonitor } from "@/application/reconcile-monitors";
 import { updateSubscription } from "@/application/monitor-lifecycle";
@@ -416,5 +420,70 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     await expect(sync()).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
     expect((await repo.getSharedSource(sourceId))?.status).toBe("paused");
     await repo.updateInstanceSettings({ monthlyCreditCap: 10000 });
+  });
+
+  it("retries account mail without a second registration and atomically applies one-click links", async () => {
+    const { unverified, userId } = await setup();
+    const mail = new LocalEmailProvider();
+    const attempts: EmailMessage[] = [];
+    const provider = {
+      providerName: mail.providerName,
+      send: async (message: EmailMessage) => {
+        attempts.push(message);
+        if (attempts.length === 1) throw new Error("Outage");
+        return mail.send(message);
+      },
+    };
+    const settings = { ...config, demoMode: false };
+    const request = () =>
+      requestAccountMail(
+        settings,
+        {
+          userId: unverified,
+          email: `${unverified}@example.com`,
+          purpose: "verify_email",
+          locale: "fr",
+        },
+        repo.accountMail,
+        provider,
+      );
+    const results = await Promise.all([request(), request()]);
+    expect(results.sort()).toEqual(["limited", "queued"]);
+    await pool.query(
+      "UPDATE auth_tokens SET delivery_after=NOW() WHERE user_id=$1 AND purpose='verify_email'",
+      [unverified],
+    );
+    const [id] = await repo.accountMail.pendingIds();
+    if (!id) throw new Error("No pending account verification.");
+    expect(
+      await deliverAccountMail(
+        settings,
+        new PostgresRepository(pool).accountMail,
+        id,
+        provider,
+      ),
+    ).toBe("sent");
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(await repo.accountMail.pendingIds()).toHaveLength(0);
+    const token = attempts[1]?.text.match(/verify-email\?token=([\w-]+)/)?.[1];
+    if (!token) throw new Error("Missing verification URL");
+    const verify = (user: string) =>
+      repo.accountMail.apply(hashSingleUseToken(token), "verify_email", user);
+    expect(await verify(userId)).toBe(false);
+    expect(await verify(unverified)).toBe(true);
+    expect(await verify(unverified)).toBe(false);
+    expect((await repo.findUserById(unverified))?.emailVerified).toBe(true);
+    const unsubscribe = new URL(
+      attempts[1]?.unsubscribeUrl ?? "",
+    ).searchParams.get("token");
+    expect(
+      await repo.accountMail.apply(
+        hashSingleUseToken(unsubscribe ?? ""),
+        "unsubscribe",
+      ),
+    ).toBe(true);
+    expect((await repo.findUserById(unverified))?.emailAlertsEnabled).toBe(
+      false,
+    );
   });
 });

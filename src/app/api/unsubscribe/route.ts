@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { getUserAuthStore } from "@/application/user-auth-store";
+import { applyAccountLink } from "@/application/account-mail";
+import { loadConfig } from "@/config";
 
 const UnsubscribeQuerySchema = z.object({
   token: z.string().trim().min(1),
@@ -75,27 +76,11 @@ export async function GET(request: Request) {
     });
   }
 
-  const authStore = getUserAuthStore();
-  const consumed = await authStore.consumeToken({
-    rawToken: parsed.data.token,
-    expectedPurpose: "unsubscribe",
-  });
-
-  if (!consumed) {
-    return new Response(
-      renderHtmlPage({ locale: parsed.data.locale, ok: false }),
-      {
-        status: 400,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store",
-        },
-      },
-    );
-  }
-
-  const updated = await authStore.disableUserEmailAlerts(consumed.userId);
-  const ok = updated !== null;
+  const ok = await applyAccountLink(
+    loadConfig(),
+    parsed.data.token,
+    "unsubscribe",
+  );
 
   return new Response(renderHtmlPage({ locale: parsed.data.locale, ok }), {
     status: ok ? 200 : 400,
@@ -105,3 +90,5 @@ export async function GET(request: Request) {
     },
   });
 }
+
+export const POST = GET;
