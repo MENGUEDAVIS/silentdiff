@@ -271,9 +271,17 @@ the PostgreSQL URL on the runner without showing its value or attempting a
 database connection. The optional startup counts also
 require `lightsail:GetContainerLog`.
 
-Before replacing an older instance that stores accounts in process memory, check
-the active revision and preserve any required records. PostgreSQL migrations
-operate only on data already stored in the database.
+Deployments from `main` pause before publishing an image if the active
+container lacks the workflow's `SILENTDIFF_STORAGE=postgresql` marker.
+CI still runs. Preserve the accounts, subscriptions and settings held in
+memory. Check the imported data and operator access before replacing the old
+container. PostgreSQL migrations cannot read another process's memory.
+Redeploying its image will not restore that data.
+
+After checking the transfer, run the workflow manually on `main` with
+`operation=deploy` and set `migrated_version` to the active Lightsail version
+number you checked. A different version keeps the deployment paused.
+Subsequent deployments use the PostgreSQL marker automatically.
 
 PostgreSQL stores user accounts, profile changes, OAuth-created user records,
 verification/reset/unsubscribe tokens, the public-signup setting, discovered

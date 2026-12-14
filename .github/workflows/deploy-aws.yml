@@ -23,6 +23,10 @@ on:
         options: [inspect, deploy]
         default: inspect
         required: true
+      migrated_version:
+        description: Active Lightsail version whose in-memory records have been preserved
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -38,6 +42,45 @@ env:
   AWS_SECRET_ID: silentdiff/prod
 
 jobs:
+  storage:
+    name: Check whether the active deployment stores accounts in PostgreSQL
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation == 'deploy')
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Protect accounts held in container memory
+        id: check
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          MIGRATED_VERSION: ${{ inputs.migrated_version }}
+        run: |
+          history=$(aws lightsail get-container-service-deployments \
+            --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+            --query "deployments[].{state:state,version:version,storage:containers.web.environment.SILENTDIFF_STORAGE,configured:length(containers.web.environment.DATABASE_URL || '') > \`0\` && containers.web.environment.SILENTDIFF_DEMO_MODE=='false'}" \
+            --output json)
+          if [[ $(jq -r 'length' <<< "$history") == 0 ]]; then
+            # An empty history alone cannot distinguish a fresh service from a failed lookup.
+            ready=$(aws lightsail get-container-services \
+              --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+              --query 'containerServices[].{state:state,version:currentDeployment.version}' \
+              --output json | jq -r 'length == 1 and .[0].state == "READY" and .[0].version == null')
+          else
+            ready=$(jq -r --arg migrated "$MIGRATED_VERSION" '
+              map(select(.state == "ACTIVE")) |
+              length == 1 and (.[0].version | type == "number" and . > 0) and
+              ((.[0].storage == "postgresql" and .[0].configured == true) or
+               (.[0].version | tostring) == $migrated)
+            ' <<< "$history")
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          if [[ "$ready" != true ]]; then
+            echo "::warning::Deployment paused. Check the active version and preserve its records before setting migrated_version."
+            echo "No image published. Check the active deployment and its account storage." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   verify:
     name: Verify the production build
     if: github.event_name == 'push' || inputs.operation == 'deploy'
@@ -72,8 +115,8 @@ jobs:
 
   build-and-deploy:
     name: Build Docker Image, Push to ECR & Deploy to Lightsail
-    needs: verify
-    if: github.event_name == 'push' || inputs.operation == 'deploy'
+    needs: [verify, storage]
+    if: needs.storage.outputs.ready == 'true'
     outputs:
       rollout: ${{ steps.rollout.outcome }}
     runs-on: ubuntu-latest
@@ -137,6 +180,7 @@ jobs:
               AI_PROVIDER: secrets.AI_PROVIDER || "bedrock",
               AI_MODEL: secrets.AI_MODEL || "amazon.nova-lite-v1:0",
               SILENTDIFF_DEMO_MODE: "false",
+              SILENTDIFF_STORAGE: "postgresql",
               SILENTDIFF_RUN_WORKER: "true",
               SILENTDIFF_RELEASE: process.env.GITHUB_SHA,
               ENABLE_AI_EXPLAINER: String(secrets.ENABLE_AI_EXPLAINER ?? "true"),
