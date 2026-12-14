@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
+import type { TcpNetConnectOpts } from "node:net";
 import { gunzip } from "node:zlib";
 import {
   isBlockedIpAddress,
@@ -9,11 +10,38 @@ import {
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
-export async function resolvePublicDocument(rawUrl: string) {
+// Give each address time to connect on high-latency routes. All addresses
+// and the single retry still share the caller's abort deadline.
+const connectOptions: Pick<
+  TcpNetConnectOpts,
+  "autoSelectFamilyAttemptTimeout"
+> = {
+  autoSelectFamilyAttemptTimeout: 1_000,
+};
+
+export async function resolvePublicDocument(
+  rawUrl: string,
+  signal?: AbortSignal,
+) {
   const { canonicalUrl, hostname } = validateAndNormalizePublicUrl(rawUrl);
-  const addresses = await lookup(hostname.replace(/^\[|\]$/g, ""), {
+  signal?.throwIfAborted();
+  const lookupPromise = lookup(hostname.replace(/^\[|\]$/g, ""), {
     all: true,
   });
+  // dns.lookup does not take an AbortSignal. Stop waiting before a slow DNS
+  // response can consume the time set aside for the other discovery options.
+  let abort: (() => void) | undefined;
+  const addresses = signal
+    ? await Promise.race([
+        lookupPromise,
+        new Promise<never>((_, reject) => {
+          abort = () => reject(signal.reason);
+          signal.addEventListener("abort", abort, { once: true });
+        }),
+      ]).finally(() => {
+        if (abort) signal.removeEventListener("abort", abort);
+      })
+    : await lookupPromise;
   const first = addresses[0];
   if (!first || addresses.some(({ address }) => isBlockedIpAddress(address))) {
     throw new UnsafeUrlError(
@@ -24,14 +52,37 @@ export async function resolvePublicDocument(rawUrl: string) {
   return { canonicalUrl, addresses, first };
 }
 
-// Keep the original TLS host but pin the connection to the validated answers.
-// Each redirect goes back through validation and opens a fresh socket.
+// A dropped connection should not immediately trigger paid discovery. Retry
+// one transient failure with fresh DNS validation and the original deadline.
 export async function requestPublicDocument(
   rawUrl: string,
   signal: AbortSignal,
 ): Promise<Response> {
-  const { canonicalUrl, addresses, first } =
-    await resolvePublicDocument(rawUrl);
+  try {
+    return await requestOnce(rawUrl, signal);
+  } catch (error) {
+    if (
+      signal.aborted ||
+      !(error instanceof Error) ||
+      !("code" in error) ||
+      typeof error.code !== "string" ||
+      !["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "EPIPE"].includes(error.code)
+    )
+      throw error;
+    return requestOnce(rawUrl, signal);
+  }
+}
+
+// Keep the original TLS host but pin the connection to the validated answers.
+// Each redirect goes back through validation and opens a fresh socket.
+async function requestOnce(
+  rawUrl: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  const { canonicalUrl, addresses, first } = await resolvePublicDocument(
+    rawUrl,
+    signal,
+  );
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const req = request(
@@ -39,6 +90,7 @@ export async function requestPublicDocument(
       {
         signal,
         agent: false,
+        ...connectOptions,
         lookup: (_host, options, done) =>
           options.all
             ? done(null, addresses)

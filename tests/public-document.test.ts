@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { resolvePublicDocument } from "@/adapters/public-document";
@@ -9,6 +9,42 @@ vi.mock("node:dns/promises", () => ({ lookup: network.lookup }));
 vi.mock("node:https", () => ({ request: network.request }));
 
 describe("Public document captures", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("rechecks DNS after a dropped connection and limits retries to one", async () => {
+    const url = "https://example.org/";
+    const reset = Object.assign(new Error("reset"), { code: "ECONNRESET" });
+    network.lookup
+      .mockResolvedValueOnce([{ address: "93.184.216.34", family: 4 }])
+      .mockResolvedValueOnce([{ address: "127.0.0.1", family: 4 }]);
+    network.request.mockImplementationOnce(() => {
+      throw reset;
+    });
+    await expect(fetchPublicDocumentSafely(url)).rejects.toMatchObject({
+      code: "URL_PRIVATE_IP_FORBIDDEN",
+    });
+    expect(network.request).toHaveBeenCalledOnce();
+    network.lookup
+      .mockClear()
+      .mockRejectedValueOnce(reset)
+      .mockRejectedValueOnce(reset);
+    expect((await fetchPublicDocumentSafely(url)).httpStatus).toBeNull();
+    expect(network.lookup).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts a slow DNS lookup without attempting a connection", async () => {
+    network.lookup.mockReturnValueOnce(new Promise<never>(() => {}));
+    const cancel = new AbortController();
+    const result = fetchPublicDocumentSafely("https://example.org/", {
+      signal: cancel.signal,
+    });
+    cancel.abort();
+    expect(await result).toMatchObject({ httpStatus: null, rawHtml: "" });
+    expect(network.request).not.toHaveBeenCalled();
+  });
+
   it("checks every DNS answer before connecting", async () => {
     network.lookup.mockResolvedValueOnce([
       { address: "93.184.216.34", family: 4 },

@@ -21,7 +21,11 @@ import {
   transitionSubscription,
   type SubscriptionStatus,
 } from "@/domain/subscription";
-import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
+import {
+  belongsToDomain,
+  UnsafeUrlError,
+  validateAndNormalizePublicUrl,
+} from "@/domain/url";
 
 export interface ScheduledMonitorSource {
   readonly sourceId: string;
@@ -42,6 +46,7 @@ export interface ExpirableSubscriptionRecord {
 
 export interface FetchedDocumentSnapshot {
   readonly httpStatus: number | null;
+  readonly finalUrl?: string;
   readonly rawHtml: string;
   readonly extractedText: string;
   readonly provenance: CaptureProvenance;
@@ -176,6 +181,8 @@ export async function fetchPublicDocumentSafely(
   options: {
     readonly fetchImpl?: typeof fetch;
     readonly timeoutMs?: number;
+    readonly domain?: string;
+    readonly signal?: AbortSignal;
   } = {},
 ): Promise<FetchedDocumentSnapshot> {
   const fetchFn = options.fetchImpl;
@@ -183,9 +190,22 @@ export async function fetchPublicDocumentSafely(
   let currentUrl = validateAndNormalizePublicUrl(rawUrl).canonicalUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (
+      options.domain &&
+      !belongsToDomain(new URL(currentUrl).hostname, options.domain)
+    ) {
+      throw new UnsafeUrlError(
+        "URL_OUTSIDE_DOMAIN",
+        "Redirect left the publisher's domain.",
+      );
+    }
     const controller = new AbortController();
+    const signal = options.signal
+      ? AbortSignal.any([controller.signal, options.signal])
+      : controller.signal;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      signal.throwIfAborted();
       const response = fetchFn
         ? await fetchFn(currentUrl, {
             method: "GET",
@@ -195,9 +215,9 @@ export async function fetchPublicDocumentSafely(
                 "SilentDiffMonitor/1.0 (+https://silentdiff.example)",
               Accept: "text/html,application/xhtml+xml,text/plain;q=0.9",
             },
-            signal: controller.signal,
+            signal,
           })
-        : await requestPublicDocument(currentUrl, controller.signal);
+        : await requestPublicDocument(currentUrl, signal);
 
       if (
         response.status >= 300 &&
@@ -223,6 +243,7 @@ export async function fetchPublicDocumentSafely(
       const extractedText = extractPlainTextFromHtml(rawHtml);
       return {
         httpStatus: response.status,
+        finalUrl: currentUrl,
         rawHtml,
         extractedText,
         provenance: "live_raw_html",
