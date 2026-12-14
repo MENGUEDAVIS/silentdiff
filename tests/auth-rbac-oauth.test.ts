@@ -17,6 +17,8 @@ import {
   authenticateOrRegisterUser,
   listSharedSources,
   listUserSubscriptions,
+  mutateUserSubscription,
+  toggleSharedSourceStatus,
 } from "@/application/runtime-state";
 import { POST as adminLogin } from "@/app/api/auth/admin-login/route";
 import { GET as startContextOAuth } from "@/app/api/auth/context/start/route";
@@ -78,6 +80,38 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
     expect(adminInUserTable.ok).toBe(false);
   });
 
+  it("resumes a demo subscription once and respects an operator pause", () => {
+    const page = {
+      userId: "demo-pause",
+      companyName: "Example",
+      domain: "example.com",
+      documentTitle: "Prices",
+      sourceUrl: "https://example.com/plans",
+    };
+    const first = addUserSubscription(page);
+    if (!first) throw new Error("Missing subscription");
+    const change = (action: "pause" | "resume" | "renew") =>
+      mutateUserSubscription({ userId: page.userId, id: first.id, action });
+    expect(change("pause")?.status).toBe("paused");
+    expect(addUserSubscription(page)).toMatchObject({
+      id: first.id,
+      status: "active",
+      expiresAt: first.expiresAt,
+    });
+    expect(
+      toggleSharedSourceStatus(first.sharedSourceId, true)?.subscriberCount,
+    ).toBe(1);
+    expect(listUserSubscriptions(page.userId)[0]?.monitoringStatus).toBe(
+      "paused",
+    );
+    expect(addUserSubscription(page)).toBeNull();
+    expect(change("renew")).toBeNull();
+    expect(change("pause")?.status).toBe("paused");
+    expect(change("resume")).toBeNull();
+    toggleSharedSourceStatus(first.sharedSourceId, false);
+    expect(change("resume")?.status).toBe("active");
+  });
+
   it("starts new users with zero pre-filled subscriptions and deduplicates shared URLs globally", () => {
     expect(listUserSubscriptions("usr_local_1")).toHaveLength(0);
 
@@ -99,7 +133,7 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       sourceUrl: url,
     });
 
-    // Both users share the EXACT SAME canonical shared source monitor!
+    if (!subA || !subB) throw new Error("Missing subscriptions");
     expect(subA.sharedSourceId).toBe(subB.sharedSourceId);
     const shared = listSharedSources().find(
       (s) => s.id === subA.sharedSourceId,

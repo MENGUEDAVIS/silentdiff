@@ -8,6 +8,7 @@ import {
 } from "@/application/monitor-activation";
 import {
   addUserSubscription,
+  demoCatalogueSources,
   getAdminSettings,
 } from "@/application/runtime-state";
 import { loadConfig } from "@/config";
@@ -49,6 +50,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       });
     }
   }
+  if (config.demoMode)
+    for (const source of demoCatalogueSources())
+      staticById.set(source.id, source);
   const unknownIds = parsed.data.documentIds.filter(
     (id) => !staticById.has(id),
   );
@@ -63,6 +67,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         { error: "KILL_SWITCH_ACTIVE" },
         { status: 423 },
       );
+    const failed: { sourceUrl: string; code: string }[] = [];
     const activated = parsed.data.documentIds.flatMap((id) => {
       const doc = staticById.get(id);
       if (!doc) return [];
@@ -70,11 +75,15 @@ export async function POST(request: Request): Promise<NextResponse> {
         ...doc,
         userId: session.userId,
       });
+      if (!subscription) {
+        failed.push({ sourceUrl: doc.sourceUrl, code: "KILL_SWITCH_ACTIVE" });
+        return [];
+      }
       return [{ sourceUrl: subscription.sourceUrl, subscription }];
     });
     return NextResponse.json(
-      { activated, failed: [], simulated: true },
-      { status: 201 },
+      { activated, failed, simulated: true },
+      { status: failed.length ? 207 : 201 },
     );
   }
   if (!config.contextDevApiKey)

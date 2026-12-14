@@ -36,6 +36,14 @@ export async function POST(request: Request) {
     );
     if (!sub) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
     if (config.demoMode) {
+      if (
+        sub.monitoringStatus === "paused" ||
+        (sub.status !== "active" && sub.status !== "expiring")
+      )
+        return NextResponse.json(
+          { error: "MONITOR_INACTIVE" },
+          { status: 409 },
+        );
       return NextResponse.json({
         ok: true,
         simulated: true,

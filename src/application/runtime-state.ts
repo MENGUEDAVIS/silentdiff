@@ -41,6 +41,7 @@ export interface UserAccountRecord {
 
 export interface SharedMonitoredSource {
   pausedByAdmin?: boolean;
+  listedByAdmin?: boolean;
   monitorState?: "active" | "paused" | "not_configured" | "failed";
   id: string;
   companyName: string;
@@ -490,6 +491,12 @@ export function listSharedSources(): readonly SharedMonitoredSource[] {
   return getStore().sharedSources;
 }
 
+export function demoCatalogueSources() {
+  return getStore().sharedSources.filter(
+    (source) => source.listedByAdmin && !source.pausedByAdmin,
+  );
+}
+
 export function toggleSharedSourceStatus(
   sourceId: string,
   paused?: boolean,
@@ -517,6 +524,7 @@ export function addCatalogueSource(params: {
   );
   if (existing) return null;
   const source: SharedMonitoredSource = {
+    listedByAdmin: true,
     id: `src_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     companyName: params.name.trim(),
     domain: params.domain.trim().toLowerCase(),
@@ -579,9 +587,26 @@ export function getAdminAnalytics(): AdminAnalyticsSnapshot {
 // ---------------------------------------------------------------------------
 
 export function listUserSubscriptions(userId: string): LiveSubscription[] {
-  return getStore().subscriptions.filter(
-    (s) => s.ownerUserId === userId && s.status !== "cancelled",
-  );
+  const store = getStore();
+  const now = Date.now();
+  return store.subscriptions
+    .filter((s) => s.ownerUserId === userId && s.status !== "cancelled")
+    .map((subscription) => {
+      const source = store.sharedSources.find(
+        (s) => s.id === subscription.sharedSourceId,
+      );
+      return {
+        ...subscription,
+        status:
+          Date.parse(subscription.expiresAt) <= now
+            ? "expired"
+            : subscription.status,
+        monitoringStatus:
+          store.settings.killSwitchActive || source?.status !== "active"
+            ? "paused"
+            : "active",
+      };
+    });
 }
 
 export function addUserSubscription(params: {
@@ -593,16 +618,14 @@ export function addUserSubscription(params: {
   sourceUrl: string;
   logoUrl?: string;
   invertInDark?: boolean;
-}): LiveSubscription {
+}): LiveSubscription | null {
   const store = getStore();
-  if (store.settings.killSwitchActive) {
-    throw new Error(
-      "Global kill switch is active. New subscriptions are temporarily paused by administrator.",
-    );
-  }
   const validated = validateAndNormalizePublicUrl(params.sourceUrl);
-
-  // Prevent duplicate subscription for the same user on the same URL
+  let shared = store.sharedSources.find(
+    (s) => s.sourceUrl === validated.canonicalUrl,
+  );
+  if (store.settings.killSwitchActive || shared?.pausedByAdmin) return null;
+  const now = new Date();
   const duplicate = store.subscriptions.find(
     (s) =>
       s.ownerUserId === params.userId &&
@@ -610,13 +633,16 @@ export function addUserSubscription(params: {
       s.status !== "cancelled",
   );
   if (duplicate) {
-    return duplicate;
+    if (Date.parse(duplicate.expiresAt) <= now.getTime())
+      duplicate.expiresAt = renewalDate(
+        duplicate.expiresAt,
+        store.settings.defaultWindowDays,
+        now,
+      ).toISOString();
+    duplicate.status = "active";
+    return { ...duplicate };
   }
 
-  // Global source deduplication: reuse existing shared monitor if URL is already tracked
-  let shared = store.sharedSources.find(
-    (s) => s.sourceUrl === validated.canonicalUrl,
-  );
   if (!shared) {
     const parsedHost = new URL(validated.canonicalUrl).hostname.replace(
       /^www\./,
@@ -642,7 +668,7 @@ export function addUserSubscription(params: {
   shared.subscriberCount += 1;
 
   const expires = computeExpiryUtc(
-    new Date(),
+    now,
     store.settings.defaultWindowDays,
   ).toISOString();
 
@@ -662,7 +688,7 @@ export function addUserSubscription(params: {
     lastCheckedAt: shared.lastCheckedAt,
   };
   store.subscriptions = [sub, ...store.subscriptions];
-  return sub;
+  return { ...sub };
 }
 
 export function mutateUserSubscription(params: {
@@ -675,8 +701,11 @@ export function mutateUserSubscription(params: {
     (s) => s.id === params.id && s.ownerUserId === params.userId,
   );
   if (!target || target.status === "cancelled") return null;
+  const shared = store.sharedSources.find(
+    (s) => s.id === target.sharedSourceId,
+  );
   if (
-    store.settings.killSwitchActive &&
+    (store.settings.killSwitchActive || shared?.pausedByAdmin) &&
     (params.action === "renew" || params.action === "resume")
   )
     return null;
@@ -689,9 +718,6 @@ export function mutateUserSubscription(params: {
     ).toISOString();
   } else if (params.action === "cancel") {
     target.status = "cancelled";
-    const shared = store.sharedSources.find(
-      (s) => s.id === target.sharedSourceId,
-    );
     if (shared && shared.subscriberCount > 0) {
       shared.subscriberCount -= 1;
     }

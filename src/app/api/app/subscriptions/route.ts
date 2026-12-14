@@ -166,6 +166,11 @@ export async function POST(request: Request) {
       logoUrl: icon.logoUrl,
       invertInDark: icon.invertInDark,
     });
+    if (!created)
+      return NextResponse.json(
+        { error: "KILL_SWITCH_ACTIVE" },
+        { status: 423 },
+      );
     return NextResponse.json({ subscription: created }, { status: 201 });
   } catch (err) {
     if (err instanceof RepositoryError) {
@@ -185,11 +190,6 @@ export async function POST(request: Request) {
     }
     if (err instanceof UnsafeUrlError)
       return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
-    if (loadConfig().demoMode && getAdminSettings().killSwitchActive)
-      return NextResponse.json(
-        { error: "KILL_SWITCH_ACTIVE" },
-        { status: 423 },
-      );
     return NextResponse.json(
       { error: "MONITOR_ACTIVATION_FAILED" },
       { status: 503 },
@@ -265,6 +265,13 @@ export async function PATCH(request: Request) {
         : parsed.data.action,
   });
   if (!updated) {
+    if (current?.monitoringStatus === "paused")
+      return NextResponse.json(
+        { error: "KILL_SWITCH_ACTIVE" },
+        { status: 423 },
+      );
+    if (current)
+      return NextResponse.json({ error: "MONITOR_INACTIVE" }, { status: 409 });
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
   return NextResponse.json({ subscription: updated });

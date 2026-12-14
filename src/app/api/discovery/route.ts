@@ -1,4 +1,5 @@
 import { resolvePublicDocument } from "@/adapters/public-document";
+import { demoCatalogueSources } from "@/application/runtime-state";
 import { requestSession } from "@/application/request-session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -185,7 +186,21 @@ export async function POST(request: Request): Promise<NextResponse> {
               `${document.documentTitle} ${new URL(document.canonicalUrl).pathname} ${document.description}`,
             ),
         )
-      : [];
+      : demoCatalogueSources()
+          .filter(
+            (source) =>
+              source.domain === domain && categories.includes(source.category),
+          )
+          .map((source) => ({
+            id: source.id,
+            documentTitle: source.documentTitle,
+            category: source.category,
+            canonicalUrl: source.sourceUrl,
+            description: "",
+            locale: "en",
+            region: "Global",
+            curated: true,
+          }));
     const existingCategories = new Set(
       persistedExisting.map((document) => document.category),
     );
