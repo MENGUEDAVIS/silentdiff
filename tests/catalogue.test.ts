@@ -11,9 +11,11 @@ import {
   toggleSharedSourceStatus,
 } from "@/application/runtime-state";
 import { authDestination } from "@/application/auth-destination";
+import { pendingLink, savePendingLink } from "@/components/pending-link";
 import {
   cataloguePath,
   catalogueSelection,
+  discoveryCategories,
   directPath,
   documentLink,
 } from "@/domain/discovery";
@@ -42,6 +44,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.resetAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 function post(data: unknown) {
@@ -363,6 +366,45 @@ describe("Catalogue and simulated monitoring", () => {
     ).toBe(401);
     expect(network).not.toHaveBeenCalled();
   });
+  it("defaults to policies and keeps a terms-only search through sign-in", () => {
+    expect(discoveryCategories(undefined)).toEqual(["tos", "privacy"]);
+    const path = cataloguePath("fr", "www.example.org", ["tos"]);
+    expect(authDestination(path, "fr")).toBe(path);
+    expect(
+      discoveryCategories(
+        new URL(path, "https://example.org").searchParams.get("categories"),
+      ),
+    ).toEqual(["tos"]);
+  });
+
+  it("restores a supplied document and its labels in this tab and reads older links", () => {
+    const url = "https://example.org/document?region=cm";
+    const custom = {
+      companyName: "Example",
+      documentTitle: "CGU",
+      category: "tos" as const,
+    };
+    let value: string | null = url;
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        getItem: () => value,
+        setItem: (_key: string, next: string) => {
+          value = next;
+        },
+        removeItem: () => {
+          value = null;
+        },
+      },
+    });
+    expect(pendingLink()).toEqual({ url });
+    expect(savePendingLink(url, custom)).toBe(true);
+    expect(pendingLink()).toEqual({ url, custom });
+    savePendingLink(null);
+    expect(pendingLink()).toBeNull();
+    value = JSON.stringify({ url, custom: { ...custom, category: "mistake" } });
+    expect(pendingLink()).toBeUndefined();
+  });
+
   it("previews an exact CGU link outside the catalogue without a paid request or public listing", async () => {
     vi.mocked(requestSession).mockResolvedValue(null);
     const network = vi
@@ -370,6 +412,8 @@ describe("Catalogue and simulated monitoring", () => {
       .mockRejectedValue(new Error("Unexpected network call"));
     expect(documentLink("example.org")).toBeNull();
     expect(documentLink("https://example.org/")).toBeNull();
+    expect(documentLink("https://example.org/#contact")).toBeNull();
+    expect(documentLink("example.org/?utm_source=link&fbclid=abc")).toBeNull();
     expect(documentLink("example.org", true)).toBe("https://example.org");
     expect(documentLink("example.org?document=terms")).toBe(
       "https://example.org?document=terms",

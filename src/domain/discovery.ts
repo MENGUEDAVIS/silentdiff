@@ -21,7 +21,12 @@ export function documentLink(input: string, explicit = false): string | null {
   if (explicit) return raw;
   try {
     const url = new URL(raw);
-    return url.pathname !== "/" || url.search || url.hash ? raw : null;
+    const query = [...url.searchParams.keys()].some(
+      (key) => !/^(?:utm_.*|gclid|fbclid|msclkid)$/i.test(key),
+    );
+    return url.pathname !== "/" || query || /^#[!/]/.test(url.hash)
+      ? raw
+      : null;
   } catch {
     return null;
   }
@@ -120,7 +125,7 @@ export function discoveryCategories(
   );
   return valid.length
     ? [...new Set(valid)].slice(0, limit)
-    : ["tos", "pricing"];
+    : ["tos", "privacy"];
 }
 
 export function catalogueSelection(raw: unknown): string[] {

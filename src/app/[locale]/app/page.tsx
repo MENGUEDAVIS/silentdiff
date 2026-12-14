@@ -10,7 +10,6 @@ import { toLiveSubscription } from "@/application/subscription-view";
 import { WorkspaceClient } from "@/components/WorkspaceClient";
 import { loadConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
-import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { isLocale } from "@/i18n/messages";
 
 export async function generateMetadata({
@@ -75,7 +74,6 @@ export default async function AuthenticatedWorkspacePage({
       locale={safeLocale}
       initialProfile={profile}
       initialSubscriptions={subscriptions}
-      suggestedCompanies={PUBLIC_CATALOGUE_COMPANIES}
       initialKillSwitch={settings.killSwitchActive}
       defaultWindowDays={settings.defaultWindowDays}
       renderedAt={new Date().toISOString()}

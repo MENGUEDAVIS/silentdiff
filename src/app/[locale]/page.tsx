@@ -10,6 +10,7 @@ import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { loadConfig, loadPublicConfig } from "@/config";
 import { searchCatalogue } from "@/application/popular-catalogue";
+import { savedCandidates } from "@/application/saved-candidates";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import {
   discoveryCategories,
@@ -81,7 +82,7 @@ export default async function LocalizedHomePage({
   const otherLocale = locale === "en" ? "fr" : "en";
 
   const config = loadConfig();
-  const session = await requestSession(config);
+  const session = await requestSession(config, { checkAccount: true });
   const query = await searchParams;
   const categories = discoveryCategories(query.categories, 3);
   const selected = catalogueSelection(query.selected);
@@ -95,15 +96,25 @@ export default async function LocalizedHomePage({
     domain && authDestination(cataloguePath(locale, domain, categories), locale)
       ? domain
       : "";
-  const initialResults = initialDomain
-    ? (
-        await searchCatalogue(
-          config.demoMode ? null : getRuntimePostgresRepository(),
-          initialDomain,
-          categories,
-        )
-      ).candidates.filter((doc) => !region || doc.region === region)
-    : [];
+  const repository =
+    initialDomain && !config.demoMode ? getRuntimePostgresRepository() : null;
+  const catalogue = initialDomain
+    ? await searchCatalogue(repository, initialDomain, categories)
+    : null;
+  const initialResults =
+    catalogue?.candidates.filter((doc) => !region || doc.region === region) ??
+    [];
+  if (catalogue && session?.role === "user" && selected.length && !region) {
+    const saved = await savedCandidates(repository, initialDomain, categories);
+    for (const doc of saved) {
+      if (
+        selected.includes(doc.id) &&
+        !catalogue.paused.has(doc.officialUrl) &&
+        !initialResults.some((other) => other.officialUrl === doc.officialUrl)
+      )
+        initialResults.push(doc);
+    }
+  }
   const resume = (language: "fr" | "en") =>
     direct
       ? directPath(language)
@@ -229,7 +240,7 @@ export default async function LocalizedHomePage({
               locale={locale}
               demo={config.demoMode}
               role={session?.role}
-              initialDomain={initialDomain}
+              initialDomain={initialDomain || "stripe.com"}
               initialDirect={direct}
               initialCategories={categories}
               initialResults={initialResults}

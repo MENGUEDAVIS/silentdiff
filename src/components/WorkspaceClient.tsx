@@ -17,11 +17,13 @@ import { RadarLogo } from "@/components/RadarLogo";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { pendingLink, savePendingLink } from "@/components/pending-link";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import type { PublicCatalogueCompany } from "@/data/catalogue";
+import { RadarDiscovery } from "@/components/RadarDiscovery";
 import {
+  cataloguePath,
   directPath,
   DOCUMENT_CATEGORIES,
-  type DocumentCategory,
+  discoveryCategories,
+  documentLink,
 } from "@/domain/discovery";
 import type { Locale } from "@/i18n/messages";
 
@@ -31,7 +33,6 @@ export function WorkspaceClient(props: {
   locale: Locale;
   initialProfile: Omit<UserAccountRecord, "passwordHash">;
   initialSubscriptions: readonly LiveSubscription[];
-  suggestedCompanies: readonly PublicCatalogueCompany[];
   initialKillSwitch: boolean;
   defaultWindowDays: number;
   renderedAt: string;
@@ -67,12 +68,6 @@ export function WorkspaceClient(props: {
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const [filterQuery, setFilterQuery] = useState("");
   const [filterCategory, setFilterCategory] = useState<string>("all");
-
-  // Follow a Company form — ALWAYS starts completely empty (never pre-filled)
-  const [companyName, setCompanyName] = useState("");
-  const [documentTitle, setDocumentTitle] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [category, setCategory] = useState<DocumentCategory>("tos");
 
   // Untouched preferences follow the server, including opt-outs from another tab.
   const [displayNameInput, setDisplayNameInput] = useState<string>();
@@ -133,33 +128,6 @@ export function WorkspaceClient(props: {
         setFeedback(
           isFr ? "Votre adresse est confirmée." : "Your email is verified.",
         );
-    });
-  }
-
-  function followDocument() {
-    return perform(async () => {
-      const { subscription } = await requestApi(
-        "/api/app/subscriptions",
-        subscriptionResponse,
-        "POST",
-        { companyName, documentTitle, category, sourceUrl },
-      );
-      setCompanyName("");
-      setDocumentTitle("");
-      setSourceUrl("");
-      setFilterCategory("all");
-      setFilterQuery("");
-      setSelectedSubId(subscription.id);
-      setFeedback(
-        props.demo
-          ? isFr
-            ? "Suivi simulé. Aucun e-mail ne sera envoyé."
-            : "Simulated monitor. No email will be sent."
-          : isFr
-            ? `Suivi activé pour ${companyName} · ${documentTitle}.`
-            : `Monitoring started for ${companyName} · ${documentTitle}.`,
-      );
-      setTab("watched");
     });
   }
 
@@ -299,6 +267,12 @@ export function WorkspaceClient(props: {
   }, [tab, isFr]);
 
   const selectedSub = subs.find((s) => s.id === selectedSubId) ?? null;
+  const homepage =
+    selectedSub &&
+    !documentLink(selectedSub.sourceUrl) &&
+    URL.canParse(selectedSub.sourceUrl)
+      ? new URL(selectedSub.sourceUrl).hostname
+      : null;
 
   return (
     <div className="app-shell" lang={props.locale}>
@@ -622,8 +596,8 @@ export function WorkspaceClient(props: {
                     }}
                   >
                     {isFr
-                      ? "Ajoutez l'URL d'une page Tarifs, CGU, Politique de confidentialité ou Documentation API. SilentDiff la vérifie automatiquement et vous alerte uniquement en cas de modification réelle."
-                      : "Add any Pricing, Terms of Service, Privacy Policy, or API documentation URL. SilentDiff checks it automatically and alerts you only when real text changes."}
+                      ? "Entrez le domaine d’une entreprise pour retrouver ses CGU, sa politique de confidentialité ou ses tarifs. Vous pourrez choisir les pages à suivre."
+                      : "Enter a company’s domain to find its terms, privacy policy or pricing. You can choose which pages to monitor."}
                   </p>
                   <div
                     style={{
@@ -927,6 +901,22 @@ export function WorkspaceClient(props: {
                           ? `Dernière vérification · ${date(selectedSub.lastCheckedAt)}. Fin du suivi le ${date(selectedSub.expiresAt)}.`
                           : `Last checked · ${date(selectedSub.lastCheckedAt)}. Monitoring ends on ${date(selectedSub.expiresAt)}.`}
                       </div>
+                      {homepage && (
+                        <p className="notice-inline">
+                          {isFr
+                            ? "Ce suivi vérifie uniquement la page d’accueil. Si les CGU sont sur une autre page, ajoutez un suivi pour cette page."
+                            : "This monitor checks the homepage only. If the terms are on a separate page, add a monitor for that page."}{" "}
+                          <Link
+                            href={cataloguePath(props.locale, homepage, [
+                              "tos",
+                            ])}
+                            prefetch={false}
+                            style={{ textDecoration: "underline" }}
+                          >
+                            {isFr ? "Rechercher les CGU" : "Find the terms"}
+                          </Link>
+                        </p>
+                      )}
 
                       <div
                         style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
@@ -985,211 +975,39 @@ export function WorkspaceClient(props: {
             </div>
           )}
 
-          {tab === "follow" && (
-            <div className="step-anim">
-              <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
-                {isFr
-                  ? "Suivre une entreprise ou une page"
-                  : "Follow a company or page"}
-              </h2>
-              <p
-                style={{
-                  margin: "0 0 20px",
-                  color: "var(--text-secondary)",
-                  fontSize: "0.9375rem",
-                }}
-              >
-                {isFr
-                  ? "Pour suivre des CGU, collez le lien HTTPS des conditions. Seule cette page est surveillée. La première lecture sert de référence pour les vérifications quotidiennes."
-                  : "To track terms, paste the HTTPS link to the terms themselves. Only that page is monitored. The first copy is the baseline for daily checks."}
-              </p>
+          <div hidden={tab !== "follow"} className="step-anim">
+            <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
+              {isFr
+                ? "Suivre une entreprise ou une page"
+                : "Follow a company or page"}
+            </h2>
+            <p
+              style={{
+                margin: "0 0 20px",
+                color: "var(--text-secondary)",
+                fontSize: "0.9375rem",
+              }}
+            >
+              {isFr
+                ? "Saisissez le domaine du site. SilentDiff cherche ses pages officielles. Choisissez les documents à surveiller, puis confirmez le suivi."
+                : "Enter the site’s domain. SilentDiff will find its official pages. Select the documents to monitor and confirm."}
+            </p>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void followDocument();
-                }}
-                style={{
-                  display: "grid",
-                  gap: 14,
-                  maxWidth: 540,
-                  marginBottom: 28,
-                }}
-              >
-                <div>
-                  <label
-                    htmlFor="follow-company"
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      fontSize: "0.875rem",
-                      marginBottom: 4,
-                    }}
-                  >
-                    {isFr ? "Nom de l'entreprise" : "Company name"}
-                  </label>
-                  <input
-                    id="follow-company"
-                    maxLength={120}
-                    type="text"
-                    required
-                    placeholder={
-                      isFr
-                        ? "ex. Stripe, Linear, Notion..."
-                        : "e.g. Stripe, Linear, Notion..."
-                    }
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    className="domain-input"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="follow-title"
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      fontSize: "0.875rem",
-                      marginBottom: 4,
-                    }}
-                  >
-                    {isFr ? "Titre du document" : "Document title"}
-                  </label>
-                  <input
-                    id="follow-title"
-                    maxLength={160}
-                    type="text"
-                    required
-                    placeholder={
-                      isFr
-                        ? "ex. Page Tarifs, CGU, Politique de confidentialité"
-                        : "e.g. Pricing Page, Terms of Service, Privacy Policy"
-                    }
-                    value={documentTitle}
-                    onChange={(e) => setDocumentTitle(e.target.value)}
-                    className="domain-input"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="follow-url"
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      fontSize: "0.875rem",
-                      marginBottom: 4,
-                    }}
-                  >
-                    {isFr ? "URL officielle (HTTPS)" : "Official HTTPS URL"}
-                  </label>
-                  <input
-                    id="follow-url"
-                    type="url"
-                    required
-                    placeholder={
-                      isFr
-                        ? "https://exemple.com/cgu"
-                        : "https://example.com/terms"
-                    }
-                    value={sourceUrl}
-                    onChange={(e) => setSourceUrl(e.target.value)}
-                    className="domain-input"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="follow-cat"
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      fontSize: "0.875rem",
-                      marginBottom: 4,
-                    }}
-                  >
-                    {isFr ? "Catégorie" : "Category"}
-                  </label>
-                  <select
-                    id="follow-cat"
-                    value={category}
-                    onChange={(e) =>
-                      setCategory(
-                        z.enum(DOCUMENT_CATEGORIES).parse(e.target.value),
-                      )
-                    }
-                    className="domain-input"
-                  >
-                    {DOCUMENT_CATEGORIES.map((value) => (
-                      <option key={value} value={value}>
-                        {categoryName(value, props.locale)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={
-                    blocked ||
-                    !companyName.trim() ||
-                    !documentTitle.trim() ||
-                    !sourceUrl.trim()
-                  }
-                  className="btn-pill btn-accent"
-                  style={{ width: "fit-content" }}
-                >
-                  {isFr ? "Activer la surveillance →" : "Start watching →"}
-                </button>
-              </form>
-
-              <div
-                style={{
-                  paddingTop: 18,
-                  borderTop: "1px solid var(--border-hairline)",
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: "0.8125rem",
-                    fontWeight: 600,
-                    color: "var(--text-muted)",
-                    marginBottom: 10,
-                  }}
-                >
-                  {isFr
-                    ? "Suggestions rapides (cliquez pour pré-remplir le formulaire si vous le souhaitez)"
-                    : "Quick suggestions (click to fill the form if you wish)"}
-                </div>
-                <div
-                  className="brand-logo-row"
-                  style={{ justifyContent: "flex-start" }}
-                >
-                  {props.suggestedCompanies.map((c) => {
-                    const firstDoc = c.documents[0];
-                    if (!firstDoc) return null;
-                    return (
-                      <button
-                        key={c.slug}
-                        type="button"
-                        className="brand-pick"
-                        onClick={() => {
-                          setCompanyName(c.name);
-                          setDocumentTitle(firstDoc.title);
-                          setSourceUrl(firstDoc.officialUrl);
-                          setCategory(firstDoc.category);
-                        }}
-                      >
-                        <CompanyLogo icon={c} size={32} />
-                        <span>{c.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
+            <fieldset
+              disabled={blocked}
+              style={{ padding: 0, border: 0, margin: 0, minWidth: 0 }}
+            >
+              <RadarDiscovery
+                locale={props.locale}
+                role="user"
+                demo={props.demo}
+                initialDomain=""
+                initialCategories={discoveryCategories(undefined)}
+                initialResults={[]}
+                verificationPending={false}
+              />
+            </fieldset>
+          </div>
 
           {tab === "changes" && (
             <div className="step-anim">
@@ -1265,28 +1083,21 @@ export function WorkspaceClient(props: {
               <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
                 {isFr ? "Guide rapide d'utilisation" : "Quick User Guide"}
               </h2>
-              <p style={{ margin: "0 0 22px", color: "var(--text-secondary)" }}>
-                {isFr
-                  ? "Comment tirer le meilleur parti de SilentDiff en 3 étapes simples :"
-                  : "How to get the most out of SilentDiff in 3 simple steps:"}
-              </p>
 
               <div style={{ display: "grid", gap: 14 }}>
                 {[
                   {
                     step: "1",
                     title: isFr
-                      ? "Ajoutez vos propres URLs officielles"
-                      : "Add your own official URLs",
+                      ? "Trouvez les documents du site"
+                      : "Find the site’s documents",
                     body: isFr
-                      ? "Ouvrez l'onglet « + Suivre une entreprise », indiquez le nom de l'entreprise, le document (Tarifs, CGU, Confidentialité, API) et son lien HTTPS exact."
-                      : "Open « + Follow a company », enter the company name, document title (Pricing, Terms, Privacy, API), and its exact HTTPS link.",
+                      ? "Dans « Suivre une entreprise », saisissez le domaine et choisissez jusqu’à deux thèmes. Vérifiez les pages proposées avant de confirmer. Si vous connaissez déjà le lien exact, vous pouvez aussi le coller."
+                      : "Under Follow a company, enter a domain and pick up to two topics. Review the suggested pages before confirming. You can also paste an exact document link.",
                   },
                   {
                     step: "2",
-                    title: isFr
-                      ? "Surveillance automatique et dédupliquée"
-                      : "Automatic, deduplicated monitoring",
+                    title: isFr ? "Vérifications quotidiennes" : "Daily checks",
                     body: isFr
                       ? `Chaque suivi dure ${props.defaultWindowDays} jours. Renouvelez-le dans « Mes suivis » pour prolonger sa durée.`
                       : `Each monitor runs for ${props.defaultWindowDays} days. Renew it under My Watched Pages to extend it.`,

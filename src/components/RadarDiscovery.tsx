@@ -5,13 +5,19 @@ import Link from "next/link";
 import { z } from "zod";
 import { ApiError, problemMessage, requestApi } from "@/components/api";
 import { CompanyLogo } from "@/components/CompanyLogo";
-import { pendingLink, savePendingLink } from "@/components/pending-link";
+import {
+  pendingLink,
+  savePendingLink,
+  type CustomDocument,
+} from "@/components/pending-link";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { catalogueIcon } from "@/data/popular-sources";
+import { categoryName } from "@/i18n/workspace";
 import {
   buildDiscoveryOutcome,
   cataloguePath,
   directPath,
+  DOCUMENT_CATEGORIES,
   documentLink,
   DocumentCandidateSchema,
   type DocumentCategory,
@@ -57,9 +63,8 @@ export function RadarDiscovery({
   verificationPending: boolean;
 }) {
   const isFr = locale === "fr";
-  const [domain, setDomain] = useState(
-    initialDirect ? "" : initialDomain || "stripe.com",
-  );
+  const [domain, setDomain] = useState(initialDirect ? "" : initialDomain);
+  const [custom, setCustom] = useState<CustomDocument>();
   const [selectedCats, setSelectedCats] = useState<DocumentCategory[]>(
     initialCategories.slice(0, 2),
   );
@@ -88,7 +93,7 @@ export function RadarDiscovery({
   useEffect(() => {
     if (!initialDirect) return;
     const pending = pendingLink();
-    if (pending) setDomain(pending);
+    if (pending) setDomain(pending.url);
     if (pending === undefined) {
       setDiscoveryError(
         isFr
@@ -121,22 +126,26 @@ export function RadarDiscovery({
     setLogin(null);
     setVerify(false);
   }
-  function showFailure(error: unknown) {
+  function showFailure(error: unknown, searching = false) {
     if (error instanceof ApiError) {
       if (
+        !searching &&
         directMode &&
         soleResultUrl &&
         (error.code === "UNAUTHORIZED" ||
           error.code === "EMAIL_VERIFICATION_REQUIRED")
       ) {
-        savePendingLink(soleResultUrl);
+        savePendingLink(soleResultUrl, custom);
       }
       if (error.code === "UNAUTHORIZED") {
-        const company = error.domain ?? outcome?.domain;
+        const company =
+          error.domain ?? (searching ? undefined : outcome?.domain);
         const next = directMode
           ? directPath(locale)
           : company
-            ? resumePath(company)
+            ? searching
+              ? cataloguePath(locale, company, selectedCats)
+              : resumePath(company)
             : null;
         setLogin(
           next
@@ -146,7 +155,13 @@ export function RadarDiscovery({
       }
       if (error.code === "EMAIL_VERIFICATION_REQUIRED") setVerify(true);
     }
-    setDiscoveryError(problemMessage(error, locale));
+    setDiscoveryError(
+      !role && error instanceof ApiError && error.code === "UNAUTHORIZED"
+        ? isFr
+          ? "Connectez-vous pour rechercher les documents de ce site. Le domaine et les thèmes choisis seront conservés."
+          : "Sign in to search this site. Your domain and selected topics will be kept."
+        : problemMessage(error, locale),
+    );
   }
   function toggleCategory(id: DocumentCategory) {
     setSelectedCats((prev) => {
@@ -163,6 +178,7 @@ export function RadarDiscovery({
     setOutcome(null);
     setRegion("");
     setSelectedDocIds([]);
+    setCustom(undefined);
     setActivated([]);
     try {
       const data = await requestApi(
@@ -175,7 +191,11 @@ export function RadarDiscovery({
         "POST",
         link
           ? { mode: "direct", url: link, preview: true }
-          : { mode: "domain", domain: domain.trim(), categories: selectedCats },
+          : {
+              mode: "domain",
+              domain: domain.trim().split(/[?#]/, 1)[0],
+              categories: selectedCats,
+            },
       );
       setOutcome(buildDiscoveryOutcome(data.domain, data.candidates));
       if (data.partial)
@@ -184,11 +204,23 @@ export function RadarDiscovery({
             ? "La recherche est incomplète. Vous pouvez suivre les pages trouvées ou coller le lien de la page manquante."
             : "Search was incomplete. You can monitor the pages found or paste the missing page link.",
         );
-      if (link && data.candidates[0])
-        setSelectedDocIds([data.candidates[0].id]);
+      const supplied = data.candidates[0];
+      if (link && supplied?.verifiedBy === "user_supplied") {
+        setSelectedDocIds([supplied.id]);
+        const previous = initialDirect ? pendingLink() : null;
+        setCustom(
+          previous?.url === supplied.officialUrl && previous.custom
+            ? previous.custom
+            : {
+                companyName: data.domain.slice(0, 120),
+                documentTitle: supplied.title,
+                category: supplied.category,
+              },
+        );
+      }
       setStep("results");
     } catch (error) {
-      showFailure(error);
+      showFailure(error, true);
       setStep("start");
     }
   }
@@ -231,18 +263,18 @@ export function RadarDiscovery({
     resetMessages();
     try {
       if (first?.verifiedBy === "user_supplied") {
+        if (!custom?.companyName.trim() || !custom.documentTitle.trim())
+          throw new ApiError("INVALID_INPUT");
         await requestApi(
           "/api/app/subscriptions",
           z.object({ subscription: z.object({ id: z.string() }) }),
           "POST",
           {
-            companyName: outcome.domain.slice(0, 120),
-            documentTitle: first.title,
-            category: first.category,
+            ...custom,
             sourceUrl: first.officialUrl,
           },
         );
-        savePendingLink(null);
+        if (pendingLink()?.url === first.officialUrl) savePendingLink(null);
       } else {
         const result = await requestApi(
           "/api/app/monitors",
@@ -323,8 +355,8 @@ export function RadarDiscovery({
                 style={{ display: "block", fontWeight: 600, marginBottom: 8 }}
               >
                 {isFr
-                  ? "Quel site ou quelle page souhaitez-vous suivre ?"
-                  : "Which site or page would you like to follow?"}
+                  ? "Domaine du site ou lien d’une page"
+                  : "Site domain or page link"}
               </label>
               <input
                 id="radar-domain-input"
@@ -434,7 +466,7 @@ export function RadarDiscovery({
                   type="button"
                   onClick={() => {
                     resetMessages();
-                    if (directMode) savePendingLink(null);
+                    if (initialDirect && directMode) savePendingLink(null);
                     setExplicitLink(!directMode);
                     setDomain("");
                   }}
@@ -591,6 +623,71 @@ export function RadarDiscovery({
                       );
                     })}
                   </div>
+                  {custom && role === "user" && (
+                    <details style={{ marginBottom: 16 }}>
+                      <summary style={{ cursor: "pointer" }}>
+                        {isFr
+                          ? "Personnaliser le nom et la catégorie"
+                          : "Customize name and category"}
+                      </summary>
+                      <p>
+                        {isFr
+                          ? "Ces champs s’appliquent aux nouvelles pages. Une page déjà suivie conserve son nom, son titre et sa catégorie."
+                          : "These fields apply to new pages. An existing page keeps its company name, title and category."}
+                      </p>
+                      <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+                        <label>
+                          {isFr ? "Nom de l’entreprise" : "Company name"}
+                          <input
+                            className="domain-input"
+                            maxLength={120}
+                            value={custom.companyName}
+                            onChange={(e) =>
+                              setCustom({
+                                ...custom,
+                                companyName: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          {isFr ? "Titre du document" : "Document title"}
+                          <input
+                            className="domain-input"
+                            maxLength={160}
+                            value={custom.documentTitle}
+                            onChange={(e) =>
+                              setCustom({
+                                ...custom,
+                                documentTitle: e.target.value,
+                              })
+                            }
+                          />
+                        </label>
+                        <label>
+                          {isFr ? "Catégorie" : "Category"}
+                          <select
+                            className="domain-input"
+                            value={custom.category}
+                            onChange={(e) =>
+                              setCustom({
+                                ...custom,
+                                category: z
+                                  .enum(DOCUMENT_CATEGORIES)
+                                  .parse(e.target.value),
+                              })
+                            }
+                          >
+                            {DOCUMENT_CATEGORIES.map((value) => (
+                              <option key={value} value={value}>
+                                {categoryName(value, locale)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    </details>
+                  )}
                   <button
                     type="button"
                     onClick={() => void activateSelectedDocuments()}
@@ -689,7 +786,7 @@ export function RadarDiscovery({
               onClick={() => {
                 resetMessages();
                 setDomain(c.domain);
-                savePendingLink(null);
+                if (initialDirect) savePendingLink(null);
                 setExplicitLink(false);
                 setStep("start");
               }}
