@@ -1529,10 +1529,15 @@ export class PostgresRepository {
           ),
         ),
       );
-      if (
-        next.size > 10 ||
-        [...next].filter((url) => !catalogue.has(url)).length > 3
-      ) {
+      const custom = [...next].filter((url) => !catalogue.has(url));
+      const curated =
+        custom.length > 3
+          ? await tx.query(
+              "SELECT id FROM shared_sources WHERE listed_by_admin AND canonical_url=ANY($1::text[])",
+              [custom],
+            )
+          : null;
+      if (next.size > 10 || custom.length - (curated?.rows.length ?? 0) > 3) {
         throw new RepositoryError(
           "SUBSCRIPTION_LIMIT",
           "Active subscription limit reached.",

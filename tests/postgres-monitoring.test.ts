@@ -744,6 +744,16 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(additions.find((r) => r.status === "rejected")).toMatchObject({
       reason: { code: "SUBSCRIPTION_LIMIT" },
     });
+    const operatorUrl = `https://example.com/${randomUUID()}`;
+    await repo.addAdminSource({
+      companyName: "Example",
+      domain: "example.com",
+      documentTitle: "Plans",
+      category: "pricing",
+      sourceUrl: operatorUrl,
+    });
+    await subscribe(operatorUrl);
+    expect(await repo.listUserSubscriptions(user.id)).toHaveLength(4);
     const catalogue = PUBLIC_CATALOGUE_COMPANIES.flatMap((c) => c.documents);
     await Promise.allSettled(catalogue.map((d) => subscribe(d.officialUrl)));
     expect(await repo.listUserSubscriptions(user.id)).toHaveLength(10);
