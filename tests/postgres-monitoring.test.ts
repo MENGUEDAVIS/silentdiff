@@ -561,6 +561,33 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     );
   });
 
+  it("hides monitors and denies stale writes when an account is suspended", async () => {
+    const { userId } = await setup();
+    const active = (await repo.listUserSubscriptions(userId))[0];
+    if (!active) throw new Error("Missing test subscription.");
+    const snapshot = await repo.findUserById(userId);
+    await pool.query("UPDATE users SET status='suspended' WHERE id=$1", [
+      userId,
+    ]);
+    expect(await repo.listUserSubscriptions(userId)).toHaveLength(0);
+    expect(
+      await repo.updateUserProfile({ userId, displayName: "Not allowed" }),
+    ).toBeNull();
+    await expect(
+      repo.mutateUserSubscription({ id: active.id, userId, action: "cancel" }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    expect((await repo.findUserById(userId))?.displayName).toBe(
+      snapshot?.displayName,
+    );
+    expect(
+      (
+        await pool.query("SELECT status FROM user_subscriptions WHERE id=$1", [
+          active.id,
+        ])
+      ).rows[0]?.status,
+    ).toBe("active");
+  });
+
   it("binds only a verified identity and respects disabled signups", async () => {
     const { unverified } = await setup();
     const identity = {

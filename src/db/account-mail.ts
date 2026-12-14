@@ -87,7 +87,7 @@ export class AccountMailStore {
       `WITH consumed AS (
          UPDATE auth_tokens SET consumed_at=NOW(),delivery_after=NULL
          WHERE token_hash=$1 AND purpose=$2 AND consumed_at IS NULL AND expires_at>NOW()
-           AND ($2='unsubscribe' OR user_id=$3::uuid)
+           AND ($2='unsubscribe' OR (user_id=$3::uuid AND EXISTS (SELECT 1 FROM users u WHERE u.id=$3 AND u.status='active' FOR SHARE)))
          RETURNING user_id
        ) UPDATE users u SET
            email_verified=CASE WHEN $2='verify_email' THEN true ELSE email_verified END,

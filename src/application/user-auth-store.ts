@@ -280,7 +280,8 @@ export class PostgresUserAuthStore implements UserAuthStore {
     readonly newPassword?: string;
   }): Promise<UserProfileUpdateResult> {
     const currentUser = await this.repository.findUserById(params.userId);
-    if (!currentUser) return { ok: false, error: "USER_NOT_FOUND" };
+    if (currentUser?.status !== "active")
+      return { ok: false, error: "USER_NOT_FOUND" };
 
     let passwordHash: string | undefined;
     if (params.newPassword) {

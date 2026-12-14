@@ -57,7 +57,10 @@ export async function PATCH(request: Request) {
     newPassword: parsed.data.newPassword,
   });
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 400 });
+    return NextResponse.json(
+      { error: result.error },
+      { status: result.error === "USER_NOT_FOUND" ? 404 : 400 },
+    );
   }
   return NextResponse.json({ profile: result.profile });
 }

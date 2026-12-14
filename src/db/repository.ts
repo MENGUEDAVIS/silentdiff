@@ -1131,7 +1131,7 @@ export class PostgresRepository {
        SET email_verified = TRUE,
            email_verified_at = COALESCE(email_verified_at, $2::timestamptz),
            updated_at = NOW()
-       WHERE id = $1
+       WHERE id = $1 AND status='active'
        RETURNING ${USER_SELECT_COLUMNS}`,
       [id, validNow],
     );
@@ -1150,7 +1150,7 @@ export class PostgresRepository {
            email_alerts_enabled = COALESCE($4, email_alerts_enabled),
            password_hash = COALESCE($5, password_hash),
            updated_at = NOW()
-       WHERE id = $1
+       WHERE id = $1 AND status='active'
        RETURNING ${USER_SELECT_COLUMNS}`,
       [
         validated.userId,
@@ -2240,6 +2240,7 @@ export class PostgresRepository {
            expires_at=COALESCE($4::timestamptz,expires_at),
            updated_at=NOW()
          WHERE id=$1 AND user_id=$2 AND status<>'cancelled'
+           AND EXISTS(SELECT 1 FROM users WHERE id=$2 AND status='active')
            AND ($3 IN ('cancel','renew') OR (expires_at>NOW() AND status IN ('active','expiring','paused')))
          RETURNING shared_source_id`,
         [id, userId, action, expiresAt],
@@ -2307,6 +2308,7 @@ export class PostgresRepository {
        FROM user_subscriptions us
        INNER JOIN shared_sources ss ON ss.id = us.shared_source_id
        WHERE us.user_id = $1
+         AND EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active')
          AND us.status <> 'cancelled'
        ORDER BY us.created_at DESC`,
       [id],
@@ -2625,6 +2627,7 @@ export class PostgresRepository {
          SET consumed_at = $2::timestamptz
          WHERE token_hash = $1
            AND purpose = 'reset_password'
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = auth_tokens.user_id AND u.status='active' FOR SHARE)
            AND consumed_at IS NULL
            AND expires_at > $2::timestamptz
          RETURNING user_id`,
@@ -2637,7 +2640,7 @@ export class PostgresRepository {
         `UPDATE users
          SET password_hash = $2,
              updated_at = NOW()
-         WHERE id = $1
+         WHERE id = $1 AND status='active'
          RETURNING ${USER_SELECT_COLUMNS}`,
         [token.user_id, validPasswordHash],
       );
