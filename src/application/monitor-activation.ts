@@ -15,7 +15,7 @@ import {
   type PostgresRepository,
   type UserSubscriptionRecord,
 } from "@/db/repository";
-import { validateAndNormalizePublicUrl } from "@/domain/url";
+import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
 
 export interface MonitorActivationDocument {
   readonly companyName: string;
@@ -81,11 +81,19 @@ export async function activateMonitorsForUser(params: {
     ).values(),
   ];
 
+  const failed: MonitorActivationFailure[] = [];
   const bindings = [];
   for (const document of uniqueDocuments) {
     const binding = await params.repository.getContextMonitorBinding(
       document.sourceUrl,
     );
+    if (binding.pausedByAdmin && uniqueDocuments.length > 1) {
+      failed.push({
+        sourceUrl: document.sourceUrl,
+        code: "KILL_SWITCH_ACTIVE",
+      });
+      continue;
+    }
     if (binding.pausedByAdmin)
       throw new RepositoryError(
         "KILL_SWITCH_ACTIVE",
@@ -109,7 +117,6 @@ export async function activateMonitorsForUser(params: {
   }
 
   const activated: MonitorActivationSuccess[] = [];
-  const failed: MonitorActivationFailure[] = [];
   for (const { document, binding } of bindings) {
     let creation: { watchToken: string; newlyReserved: boolean } | undefined;
     let providerMonitorId: string | undefined;
@@ -272,11 +279,29 @@ export async function activateSelectedDocuments(params: {
   config: AppConfig;
   documents: readonly MonitorActivationDocument[];
 }) {
-  const { config, userId, provider, documents } = params;
+  const { config, userId, provider } = params;
   await params.repository.assertVerifiedUser(userId);
-  await Promise.all(
-    documents.map((document) => resolvePublicDocument(document.sourceUrl)),
+  const resolved = await Promise.allSettled(
+    params.documents.map((document) =>
+      resolvePublicDocument(document.sourceUrl),
+    ),
   );
+  const unavailable: MonitorActivationFailure[] = [];
+  const documents = params.documents.filter((document, index) => {
+    const outcome = resolved[index];
+    if (outcome?.status === "fulfilled") return true;
+    const reason: unknown = outcome?.reason;
+    if (params.documents.length === 1) throw reason;
+    unavailable.push({
+      sourceUrl: document.sourceUrl,
+      code:
+        reason instanceof UnsafeUrlError
+          ? "INVALID_SOURCE"
+          : "SOURCE_UNAVAILABLE",
+    });
+    return false;
+  });
+  if (!documents.length) return { activated: [], failed: unavailable };
   return params.repository.withContextMonitorLocks(
     documents.map((document) => document.sourceUrl),
     async (repository) => {
@@ -294,7 +319,7 @@ export async function activateSelectedDocuments(params: {
       });
       const state = new PostgresMonitorState(repository, config.sessionSecret);
       const activated: MonitorActivationSuccess[] = [];
-      const failed = [...result.failed];
+      const failed = [...unavailable, ...result.failed];
       for (const activation of result.activated) {
         try {
           await initializeActivatedMonitorBaseline({

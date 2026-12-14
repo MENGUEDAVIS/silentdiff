@@ -125,6 +125,10 @@ export function problemMessage(error: unknown, locale: Locale) {
       return fr
         ? "Le service de recherche et de suivi est indisponible. Réessayez plus tard."
         : "The search and monitoring service is unavailable. Try again later.";
+    case "SOURCE_UNAVAILABLE":
+      return fr
+        ? "Le site est inaccessible pour le moment. Réessayez plus tard."
+        : "The site is currently unreachable. Try again later.";
     case "MONITOR_ACTIVATION_FAILED":
       return fr
         ? "Impossible d’activer ce suivi. Vérifiez l’adresse ou réessayez plus tard."

@@ -126,6 +126,37 @@ describe("selected-document Context.dev activation", () => {
     ).toBe("whsec_test_secret");
   });
 
+  it("activates only eligible documents when a different source in the batch is suspended", async () => {
+    const repository = makeRepository();
+    const lookup = repository.getContextMonitorBinding;
+    const blocked = "https://example.org/blocked";
+    const createMonitor = vi.fn(makeProvider().createMonitor);
+    const result = await activateMonitorsForUser({
+      repository: {
+        ...repository,
+        getContextMonitorBinding: async (url) => ({
+          ...(await lookup(url)),
+          pausedByAdmin: url === blocked,
+        }),
+      },
+      provider: makeProvider({ createMonitor }),
+      userId: "user_1",
+      appBaseUrl: "https://silentdiff.example",
+      applicationSecret: "test-application-secret",
+      documents: [{ ...DOCUMENT, sourceUrl: blocked }, DOCUMENT],
+    });
+    expect(result.failed).toEqual([
+      { sourceUrl: blocked, code: "KILL_SWITCH_ACTIVE" },
+    ]);
+    expect(result.activated.map((item) => item.sourceUrl)).toEqual([
+      DOCUMENT.sourceUrl,
+    ]);
+    expect(createMonitor).toHaveBeenCalledOnce();
+    expect(createMonitor.mock.calls[0]?.[0].canonicalUrl).toBe(
+      DOCUMENT.sourceUrl,
+    );
+  });
+
   it("resumes a paused shared monitor instead of creating another", async () => {
     const resumeMonitor = vi.fn<MonitorActivationProvider["resumeMonitor"]>();
     const createMonitor = vi.fn<MonitorActivationProvider["createMonitor"]>();
