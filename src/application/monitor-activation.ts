@@ -1,6 +1,8 @@
 import { ProviderError } from "@/application/ports";
 import type { AppConfig } from "@/config";
 import { resolvePublicDocument } from "@/adapters/public-document";
+import { readPublisherDocument } from "@/adapters/discovery-site";
+import type { FetchedDocumentSnapshot } from "@/worker/run-monitors";
 import { initializeActivatedMonitorBaseline } from "@/application/monitor-initialization";
 import { PostgresMonitorState } from "@/application/postgres-monitor-state";
 import { randomBytes } from "node:crypto";
@@ -26,6 +28,7 @@ export interface MonitorActivationDocument {
   readonly sourceUrl: string;
   readonly logoUrl?: string;
   readonly invertInDark?: boolean;
+  readonly verifyPolicy?: boolean;
 }
 
 export interface MonitorActivationSuccess {
@@ -281,17 +284,33 @@ export async function activateSelectedDocuments(params: {
 }) {
   const { config, userId, provider } = params;
   await params.repository.assertVerifiedUser(userId);
+  if ((await params.repository.getInstanceSettings()).killSwitchActive)
+    throw new RepositoryError("KILL_SWITCH_ACTIVE", "Monitoring is paused.");
+  const verified = new Map<string, FetchedDocumentSnapshot>();
   const resolved = await Promise.allSettled(
-    params.documents.map((document) =>
-      resolvePublicDocument(document.sourceUrl),
-    ),
+    params.documents.map(async (document) => {
+      if (!document.verifyPolicy) {
+        await resolvePublicDocument(document.sourceUrl);
+        return true;
+      }
+      const result = await readPublisherDocument(
+        document.domain,
+        document.sourceUrl,
+        document.category,
+        document.documentTitle,
+      );
+      if (!result.document) return false;
+      verified.set(document.sourceUrl, result.page);
+      return true;
+    }),
   );
   const unavailable: MonitorActivationFailure[] = [];
   const documents = params.documents.filter((document, index) => {
     const outcome = resolved[index];
-    if (outcome?.status === "fulfilled") return true;
-    const reason: unknown = outcome?.reason;
-    if (params.documents.length === 1) throw reason;
+    if (outcome?.status === "fulfilled" && outcome.value) return true;
+    const reason: unknown =
+      outcome?.status === "rejected" ? outcome.reason : null;
+    if (params.documents.length === 1 && !document.verifyPolicy) throw reason;
     unavailable.push({
       sourceUrl: document.sourceUrl,
       code:
@@ -328,6 +347,7 @@ export async function activateSelectedDocuments(params: {
             provider,
             activation,
             userId,
+            snapshot: verified.get(activation.sourceUrl),
           });
           activated.push(activation);
         } catch (error) {

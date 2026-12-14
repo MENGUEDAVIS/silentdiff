@@ -3,6 +3,7 @@ import { captureSource } from "@/application/check-source";
 import type { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import type { PostgresRepository } from "@/db/repository";
 import type { MonitorActivationSuccess } from "@/application/monitor-activation";
+import type { FetchedDocumentSnapshot } from "@/worker/run-monitors";
 
 type MonitorBaselineRepository = Pick<
   PostgresRepository,
@@ -16,12 +17,19 @@ export async function initializeContextMonitorBaseline(params: {
   readonly repository: Pick<PostgresRepository, "getSharedSource">;
   readonly state: BaselineStore;
   readonly sourceId: string;
+  readonly snapshot?: FetchedDocumentSnapshot;
 }): Promise<void> {
   const source = await params.repository.getSharedSource(params.sourceId);
   if (!source) {
     throw new Error("New Context.dev monitor has no persisted source.");
   }
-  const result = await captureSource(source, params.state);
+  // Reuse the exact page verified before the credit reservation.
+  const snapshot = params.snapshot;
+  const result = await captureSource(
+    source,
+    params.state,
+    snapshot ? async () => snapshot : undefined,
+  );
   if (result.status === "preserved_baseline") {
     throw new Error(
       "A complete baseline could not be established for the monitored page.",
@@ -35,6 +43,7 @@ export async function initializeActivatedMonitorBaseline(params: {
   readonly provider: Pick<ContextDevMonitorProvider, "pauseMonitor">;
   readonly activation: MonitorActivationSuccess;
   readonly userId: string;
+  readonly snapshot?: FetchedDocumentSnapshot;
 }): Promise<void> {
   try {
     const currentBaseline = await params.repository.getSharedSourceBaseline(
@@ -52,6 +61,7 @@ export async function initializeActivatedMonitorBaseline(params: {
       repository: params.repository,
       state: params.state,
       sourceId: params.activation.sourceId,
+      snapshot: params.snapshot,
     });
   } catch (error) {
     let monitorPaused = false;

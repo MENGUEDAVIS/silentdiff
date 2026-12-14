@@ -142,6 +142,7 @@ export interface PersistedContextWebhookRecord {
 
 export interface DiscoveredDocumentRecord {
   readonly curated: boolean;
+  readonly direct: boolean;
   readonly id: string;
   readonly companyName: string;
   readonly domain: string;
@@ -684,6 +685,7 @@ function mapDiscoveredDocument(
     canonicalUrl: row.canonical_url,
     description: row.description,
     curated: row.discovered_by === "admin",
+    direct: row.discovered_by === "direct",
     locale: row.locale,
     region: row.region,
     createdAt: toIso(row.created_at),
@@ -1866,6 +1868,8 @@ export class PostgresRepository {
              discovered_by = CASE WHEN EXCLUDED.discovered_by='domain' THEN 'domain'
                                    ELSE discovered_documents.discovered_by END,
              updated_at = NOW()
+           WHERE discovered_documents.discovered_by <> 'domain'
+              OR (EXCLUDED.discovered_by='domain' AND discovered_documents.domain=EXCLUDED.domain)
            RETURNING id, company_name, domain, document_title, category,
                      canonical_url, description, locale, region, created_at, discovered_by`,
           [
@@ -1880,11 +1884,31 @@ export class PostgresRepository {
             origin,
           ],
         );
-        const row = result.rows[0];
+        // A direct submission or a different publisher must not rewrite the
+        // shared title, owner or topic. The conflict has locked that row.
+        const row =
+          result.rows[0] ??
+          (
+            await tx.query<DiscoveredDocumentRow>(
+              `SELECT id, company_name, domain, document_title, category, canonical_url,
+                  description, locale, region, created_at, discovered_by
+           FROM discovered_documents WHERE canonical_url=$1`,
+              [normalizedUrl.canonicalUrl],
+            )
+          ).rows[0];
         if (!row) {
           throw new RepositoryError(
             "INTERNAL_ERROR",
             "Failed to persist a discovered document.",
+          );
+        }
+        if (
+          origin === "domain" &&
+          row.domain !== validated.domain.toLowerCase()
+        ) {
+          await tx.query(
+            "INSERT INTO discovery_publishers(domain,document_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+            [validated.domain.toLowerCase(), row.id],
           );
         }
         records.push(mapDiscoveredDocument(row));
@@ -1901,13 +1925,49 @@ export class PostgresRepository {
       `SELECT id, company_name, domain, document_title, category, canonical_url,
               description, locale, region, created_at, discovered_by
        FROM discovery_candidates
-       WHERE domain = $1 AND category = ANY($2::text[])
+       WHERE (domain = $1 OR id IN (SELECT document_id FROM discovery_publishers WHERE domain = $1))
+         AND category = ANY($2::text[])
          AND discovered_by IN ('domain','admin')
        ORDER BY (discovered_by='admin') DESC, created_at DESC
        LIMIT 100`,
       [params.domain.toLowerCase(), [...params.categories]],
     );
     return result.rows.map(mapDiscoveredDocument);
+  }
+
+  private async recordDiscoveryRequest(
+    tx: DbQueryClient,
+    requestUserId: string,
+  ) {
+    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      "discovery-user:" + requestUserId,
+    ]);
+    const count = await tx.query<{ request_count: number | string }>(
+      `SELECT COUNT(*) AS request_count FROM discovery_requests
+           WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '1 hour'`,
+      [requestUserId],
+    );
+    const requests = Number(count.rows[0]?.request_count);
+    if (!Number.isSafeInteger(requests) || requests >= 5) {
+      throw new RepositoryError(
+        "RATE_LIMITED",
+        "Discovery request limit reached.",
+      );
+    }
+    await tx.query("INSERT INTO discovery_requests (user_id) VALUES ($1)", [
+      requestUserId,
+    ]);
+  }
+
+  // A homepage read and any paid fallback share one hourly search slot.
+  public async beginSiteDiscovery(userId: string): Promise<void> {
+    await this.assertVerifiedUser(userId);
+    if ((await this.getInstanceSettings()).killSwitchActive) {
+      throw new RepositoryError("KILL_SWITCH_ACTIVE", "Monitoring is paused.");
+    }
+    await this.db.withTransaction((tx) =>
+      this.recordDiscoveryRequest(tx, userId),
+    );
   }
 
   // Discovery calls and scheduled checks compete for the same UTC monthly allowance.
@@ -1928,23 +1988,7 @@ export class PostgresRepository {
       await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
         `context-budget:${periodMonth}`,
       ]);
-      if (requestUserId) {
-        const count = await tx.query<{ request_count: number | string }>(
-          `SELECT COUNT(*) AS request_count FROM discovery_requests
-           WHERE user_id = $1 AND created_at >= NOW() - INTERVAL '1 hour'`,
-          [requestUserId],
-        );
-        const requests = Number(count.rows[0]?.request_count);
-        if (!Number.isSafeInteger(requests) || requests >= 5) {
-          throw new RepositoryError(
-            "RATE_LIMITED",
-            "Discovery request limit reached.",
-          );
-        }
-        await tx.query("INSERT INTO discovery_requests (user_id) VALUES ($1)", [
-          requestUserId,
-        ]);
-      }
+      if (requestUserId) await this.recordDiscoveryRequest(tx, requestUserId);
       const settings = await tx.query<InstanceSettingsRow>(
         "SELECT monthly_credit_cap, kill_switch_active FROM instance_settings WHERE id = 1 FOR SHARE",
       );

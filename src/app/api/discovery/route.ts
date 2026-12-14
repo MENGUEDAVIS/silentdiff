@@ -1,5 +1,9 @@
 import { resolvePublicDocument } from "@/adapters/public-document";
-import { demoCatalogueSources } from "@/application/runtime-state";
+import { discoverSiteDocuments } from "@/adapters/discovery-site";
+import {
+  savedCandidate,
+  savedCandidates,
+} from "@/application/saved-candidates";
 import { searchCatalogue } from "@/application/popular-catalogue";
 import { popularDomain } from "@/data/popular-sources";
 import { requestSession } from "@/application/request-session";
@@ -10,7 +14,7 @@ import {
   humanizePath,
   inferCategory,
   documentPath,
-  matchesDocumentCategory,
+  coversTopic,
 } from "@/adapters/discovery-context-dev";
 import { loadConfig } from "@/config";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
@@ -52,6 +56,10 @@ function normalizeDomain(rawDomain: string): string {
   );
   if (known) return known.domain;
   return popularDomain(rawDomain) ?? publicDomain(rawDomain);
+}
+
+function withWww(input: string) {
+  return /^(?:https?:\/\/)?www\./i.test(input);
 }
 
 function companyNameFromDomain(domain: string): string {
@@ -109,19 +117,24 @@ export async function POST(request: Request): Promise<NextResponse> {
         if (candidates.length)
           return NextResponse.json({ domain, candidates, source: "catalogue" });
         return NextResponse.json(
-          { error: "UNAUTHORIZED", domain },
+          {
+            error: "UNAUTHORIZED",
+            domain: withWww(parsed.data.domain) ? "www." + domain : domain,
+          },
           { status: 401 },
         );
       }
       return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
     }
     const repository = config.demoMode ? null : getRuntimePostgresRepository();
-    let firstCall = true;
+    let siteRequested = false;
+    let providerRequested = false;
     const provider =
       repository && config.contextDevApiKey
         ? new ContextDevDiscoveryProvider({
             apiKey: config.contextDevApiKey,
             reserveRequest: async () => {
+              const firstCall = !providerRequested && !siteRequested;
               if (firstCall)
                 await repository.assertVerifiedUser(session.userId);
               const { reservationId } =
@@ -130,7 +143,7 @@ export async function POST(request: Request): Promise<NextResponse> {
                   session.userId,
                   firstCall,
                 );
-              firstCall = false;
+              providerRequested = true;
               return (used) =>
                 repository.settleDiscoveryCredits(reservationId, used);
             },
@@ -191,80 +204,89 @@ export async function POST(request: Request): Promise<NextResponse> {
       ...new Set(parsed.data.categories),
     ];
     const catalogue = await searchCatalogue(repository, domain, categories);
-    const persistedExisting = repository
-      ? (
-          await repository.listDiscoveredDocuments({ domain, categories })
-        ).filter(
-          (document) =>
-            document.curated ||
-            matchesDocumentCategory(
-              document.category,
-              `${document.documentTitle} ${documentPath(new URL(document.canonicalUrl))} ${document.description}`,
-            ),
-        )
-      : demoCatalogueSources()
-          .filter(
-            (source) =>
-              source.domain === domain && categories.includes(source.category),
-          )
-          .map((source) => ({
-            id: source.id,
-            documentTitle: source.documentTitle,
-            category: source.category,
-            canonicalUrl: source.sourceUrl,
-            description: "",
-            locale: "en",
-            region: "Global",
-            curated: true,
-          }));
-    const existingCategories = new Set(
-      persistedExisting.map((document) => document.category),
+    const persistedExisting = await savedCandidates(
+      repository,
+      domain,
+      categories,
     );
     const missingCategories = categories.filter(
       (category) =>
         !catalogue.pausedCategories.has(category) &&
-        !existingCategories.has(category) &&
+        !persistedExisting.some((document) =>
+          document.verifiedBy === "curated_catalogue"
+            ? document.category === category
+            : coversTopic(category, document.category, document.title),
+        ) &&
         !catalogue.candidates.some(
           (document) => document.category === category,
         ),
     );
-    const newlyDiscovered =
-      missingCategories.length > 0 && provider
+    const hasCached =
+      catalogue.candidates.length > 0 || persistedExisting.length > 0;
+    let site: Awaited<ReturnType<typeof discoverSiteDocuments>> | undefined;
+    let limited = false;
+    if (repository && missingCategories.length) {
+      try {
+        await repository.beginSiteDiscovery(session.userId);
+        siteRequested = true;
+      } catch (error) {
+        if (
+          !hasCached ||
+          !(error instanceof RepositoryError) ||
+          error.code !== "RATE_LIMITED"
+        )
+          throw error;
+        limited = true;
+      }
+      if (siteRequested) {
+        site = await discoverSiteDocuments(
+          domain,
+          missingCategories,
+          withWww(parsed.data.domain),
+        );
+      }
+    }
+    const linked = site?.candidates ?? [];
+    const remaining = missingCategories.filter(
+      (category) =>
+        !linked.some((candidate) =>
+          coversTopic(category, candidate.category, candidate.title),
+        ),
+    );
+    const fallback =
+      remaining.length && !limited && provider
         ? await provider.discover({
             domain,
-            categories: missingCategories,
-            hasExisting:
-              catalogue.candidates.length > 0 || persistedExisting.length > 0,
+            categories: remaining,
+            hasExisting: linked.length > 0 || hasCached,
+            excluded: new Set([
+              ...(site?.excluded ?? []),
+              ...persistedExisting.map((d) => d.officialUrl),
+              ...catalogue.candidates.map((d) => d.officialUrl),
+            ]),
           })
         : { candidates: [] };
-    const records = repository
-      ? await repository.upsertDiscoveredDocuments(
-          newlyDiscovered.candidates.map((candidate) => ({
-            companyName: companyNameFromDomain(domain),
-            domain,
-            documentTitle: candidate.title,
-            category: candidate.category,
-            sourceUrl: candidate.officialUrl,
-            description: candidate.description,
-            locale: candidate.locale,
-            region: candidate.region,
-          })),
-          "domain",
-        )
-      : [];
-    const discovered = [...persistedExisting, ...records].map((document) => ({
-      id: document.id,
-      title: document.documentTitle,
-      category: document.category,
-      officialUrl: document.canonicalUrl,
-      description: document.description,
-      locale: document.locale,
-      region: document.region,
-      alreadyMonitored: false,
-      verifiedBy: document.curated
-        ? ("curated_catalogue" as const)
-        : ("provider_discovered" as const),
-    }));
+    const newlyDiscovered = limitCandidates([
+      ...linked,
+      ...fallback.candidates,
+    ]);
+    const records =
+      repository && newlyDiscovered.length
+        ? await repository.upsertDiscoveredDocuments(
+            newlyDiscovered.map((candidate) => ({
+              companyName: companyNameFromDomain(domain),
+              domain,
+              documentTitle: candidate.title,
+              category: candidate.category,
+              sourceUrl: candidate.officialUrl,
+              description: candidate.description,
+              locale: candidate.locale,
+              region: candidate.region,
+            })),
+            "domain",
+          )
+        : [];
+    const discovered = [...persistedExisting, ...records.map(savedCandidate)];
     const candidates = new Map<string, VerifiedDocumentCandidate>();
     for (const document of [...catalogue.candidates, ...discovered]) {
       if (
@@ -276,8 +298,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({
       domain,
       candidates: limitCandidates([...candidates.values()]),
-      partial: "partial" in newlyDiscovered && newlyDiscovered.partial,
-      source: firstCall ? "catalogue" : "context_dev",
+      partial: limited || ("partial" in fallback && fallback.partial),
+      source: providerRequested
+        ? "context_dev"
+        : linked.length
+          ? "site"
+          : "catalogue",
     });
   } catch (error) {
     if (error instanceof UnsafeUrlError) {

@@ -2,6 +2,8 @@ import { requestSession } from "@/application/request-session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
+import { relatedPolicy } from "@/adapters/discovery-context-dev";
+import { eligibleSavedDocument } from "@/application/saved-candidates";
 import {
   activateSelectedDocuments,
   type MonitorActivationDocument,
@@ -97,7 +99,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       ? await repository.getDiscoveredDocumentsByIds(unknownIds)
       : [];
     const discoveredById = new Map(
-      discovered.map((document) => [
+      discovered.filter(eligibleSavedDocument).map((document) => [
         document.id,
         {
           companyName: document.companyName,
@@ -105,6 +107,10 @@ export async function POST(request: Request): Promise<NextResponse> {
           documentTitle: document.documentTitle,
           category: document.category,
           sourceUrl: document.canonicalUrl,
+          verifyPolicy:
+            !document.curated &&
+            !document.direct &&
+            !!relatedPolicy(document.category),
         } satisfies MonitorActivationDocument,
       ]),
     );

@@ -488,6 +488,40 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await repo.changes.listForUser(userId)).toHaveLength(2);
   });
 
+  it("keeps one policy for both publishers without letting a direct submission modify it", async () => {
+    const domain = randomUUID() + ".example.org";
+    const host = "legal." + domain;
+    const page = {
+      domain,
+      companyName: "Example",
+      documentTitle: "Terms of service",
+      sourceUrl: "https://" + host + "/legal",
+      category: "tos" as const,
+    };
+    const [original] = await repo.upsertDiscoveredDocuments([page], "domain");
+    const search = (site: string) =>
+      repo.listDiscoveredDocuments({
+        domain: site,
+        categories: ["tos", "privacy"],
+      });
+    const personal = {
+      ...page,
+      domain: host,
+      category: "privacy" as const,
+      documentTitle: "Privacy",
+    };
+    await repo.upsertDiscoveredDocuments([personal], "direct");
+    expect(await search(host)).toEqual([]);
+    expect(await search(domain)).toEqual([original]);
+    await Promise.all([
+      repo.upsertDiscoveredDocuments([{ ...page, domain: host }], "domain"),
+      repo.upsertDiscoveredDocuments([personal], "direct"),
+      repo.upsertDiscoveredDocuments([{ ...page, domain: host }], "domain"),
+    ]);
+    expect(await search(domain)).toEqual([original]);
+    expect(await search(host)).toEqual([original]);
+  });
+
   it("pauses once, respects other subscribers, and renews from the later date", async () => {
     const { sourceId, userId, other } = await setup();
     await pool.query(
@@ -766,7 +800,30 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     await repo.updateInstanceSettings({ allowPublicSignups: true });
   });
 
-  it("shares one explanation across parallel batches of subscribers", async () => {
+  it("counts site reads and paid searches together without charging for native reads", async () => {
+    const user = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+    });
+    const { rows: before } = await pool.query(
+      "SELECT count(*) FROM budget_ledger",
+    );
+    const calls = await Promise.allSettled(
+      Array.from({ length: 6 }, () => repo.beginSiteDiscovery(user.id)),
+    );
+    expect(calls.filter((c) => c.status === "fulfilled")).toHaveLength(5);
+    expect(calls.find((c) => c.status === "rejected")).toMatchObject({
+      reason: { code: "RATE_LIMITED" },
+    });
+    await expect(
+      repo.reserveDiscoveryCredits(1, user.id),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    expect(
+      (await pool.query("SELECT count(*) FROM budget_ledger")).rows,
+    ).toEqual(before);
+  });
+
+  it("skips AI for unchanged pages and shares one explanation across batches after a change", async () => {
     const { sourceId, capture } = await setup();
     await pool.query(
       `WITH added AS (
@@ -776,7 +833,6 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       SELECT id,$1,NOW()+INTERVAL '1 day' FROM added`,
       [sourceId],
     );
-    await capture(v2.content);
     const email = new LocalEmailProvider();
     const explain = vi.fn(async () => {
       throw new Error("Use fallback");
@@ -785,8 +841,13 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       deliverPendingChanges(repo, config, {
         sourceId,
         email,
-        explainer: { providerName: "openai", explain },
+        explainer: { providerName: "bedrock", explain },
       });
+    expect((await capture(v1.content)).status).toBe("no_change");
+    expect(await deliver()).toEqual({ sent: 0, failed: 0 });
+    expect(email.sent).toHaveLength(0);
+    expect(explain).not.toHaveBeenCalled();
+    await capture(v2.content);
     await Promise.all([deliver(), deliver()]);
     expect(new Set(email.sent.map((message) => message.to)).size).toBe(11);
     expect(explain).toHaveBeenCalledTimes(1);

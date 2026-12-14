@@ -48,24 +48,36 @@ const ScrapeResponseSchema = z.object({
 });
 
 const CATEGORY_SEARCH_TERMS: Readonly<Record<DocumentCategory, string>> = {
-  tos: '"terms of service" OR "terms of use" OR "user agreement" OR "CGU" OR "conditions générales"',
-  privacy: '"privacy policy" OR "data protection" OR "privacy notice"',
+  tos: '"terms of service" OR "terms of use" OR "user agreement" OR "CGU" OR "conditions générales" OR "conditions d’utilisation"',
+  privacy:
+    '"privacy policy" OR "data protection" OR "privacy notice" OR "politique de confidentialité"',
   pricing: "pricing OR plans OR prices OR premium OR billing",
   api: "API OR developer documentation OR technical docs",
   licenses: "licenses OR legal policies OR acceptable use policy",
   other: "official policy OR public policy",
 };
 
-const CATEGORY_PATTERNS: Readonly<Record<DocumentCategory, RegExp>> = {
-  tos: /terms?[-\s_/]*(of[-\s_/]*)?(service|use)|terms?[-\s_]+(?:and|&)[-\s_]+conditions?|\/terms(?:$|[.\s/_-])|user[-\s_/]*agreement|conditions?[-\s_/]*(of[-\s_/]*)?use|conditions?[-\s_/]+(?:g[ée]n[ée]rales?|d['’\s_-]utilisation)|(?:^|[^a-z0-9])(?:cgu|cgv|tos)(?:$|[^a-z0-9])/i,
-  privacy:
-    /privacy|data[-\s_/]*(protection|processing)|confidentiality|confidentialité/i,
-  pricing:
-    /(?:^|[^a-z])(?:pricing|prices?|plans?|premium|billing|subscription|tariffs?|tarifs?|prix|abonnements?)(?:$|[^a-z])/i,
-  api: /(?:^|[^a-z])(?:api|developers?|documentation|docs)(?:$|[^a-z])/i,
-  licenses: /licen[cs]e|acceptable[-\s_/]*use|legal[-\s_/]*polic/i,
-  other: /policy|policies|legal/i,
-};
+const CATEGORY_PATTERNS: Readonly<Record<DocumentCategory, readonly RegExp[]>> =
+  {
+    tos: [
+      /^terms(?:$|\s+(?:[|·-]|\/))|terms?[-\s_/]*(of[-\s_/]*)?(service|use)|terms?[-\s_]+(?:and|&)[-\s_]+conditions?|\/terms(?:$|[.\s/_-])|user[-\s_/]*agreement|conditions?[-\s_/]*(of[-\s_/]*)?use/i,
+      /conditions?[-\s_/]+(?:g[ée]n[ée]rales?|d['’\s_-]utilisation)|(?:^|[^a-z0-9])(?:cgu|cgv|tos|agb)(?:$|[^a-z0-9])/i,
+      /nutzungsbedingungen|allgemeine[-\s_]gesch[aä]ftsbedingungen/i,
+      /t[ée]rminos[-\s_](?:de[-\s_]uso|y[-\s_]condiciones)|condiciones[-\s_](?:generales|de[-\s_]uso)/i,
+      /termos[-\s_](?:de[-\s_](?:uso|servi[cç]o)|e[-\s_]condi[cç][oõ]es)|termini[-\s_]e[-\s_]condizioni|condizioni[-\s_](?:generali|d['’]uso)/i,
+      /ketentuan[-\s_](?:penggunaan|layanan)|syarat[-\s_](?:dan|&)[-\s_]ketentuan|利用規約|الشروط والأحكام|شروط الاستخدام/i,
+    ],
+    privacy: [
+      /privacy|data[-\s_/]*(protection|processing)|confidentiality|confidentialité/i,
+      /datenschutz|privacidad(?:e)?|kebijakan[-\s_]privasi|個人情報保護方針|プライバシーポリシー|سياسة الخصوصية/i,
+    ],
+    pricing: [
+      /(?:^|[^a-z])(?:pricing|prices?|plans?|premium|billing|subscription|tariffs?|tarifs?|prix|abonnements?)(?:$|[^a-z])/i,
+    ],
+    api: [/(?:^|[^a-z])(?:api|developers?|documentation|docs)(?:$|[^a-z])/i],
+    licenses: [/licen[cs]e|acceptable[-\s_/]*use|legal[-\s_/]*polic/i],
+    other: [/policy|policies|legal/i],
+  };
 
 export interface ContextDevDiscoveryOptions {
   readonly apiKey: string;
@@ -111,6 +123,7 @@ export class ContextDevDiscoveryProvider {
     readonly domain: string;
     readonly categories: readonly DocumentCategory[];
     readonly hasExisting?: boolean;
+    readonly excluded?: ReadonlySet<string>;
   }): Promise<ContextDevDiscoveryResult> {
     const candidates = new Map<string, VerifiedDocumentCandidate>();
     const found = new Set<DocumentCategory>();
@@ -128,7 +141,7 @@ export class ContextDevDiscoveryProvider {
         creditsUsed += response.creditsUsed;
         for (const result of response.results) {
           const candidate = toCandidate(result, params.domain, category);
-          if (candidate) {
+          if (candidate && !params.excluded?.has(candidate.officialUrl)) {
             found.add(category);
             candidates.set(candidate.officialUrl, candidate);
           }
@@ -144,7 +157,8 @@ export class ContextDevDiscoveryProvider {
         for (const result of response.results) {
           for (const category of missing) {
             const candidate = toCandidate(result, params.domain, category);
-            if (candidate) candidates.set(candidate.officialUrl, candidate);
+            if (candidate && !params.excluded?.has(candidate.officialUrl))
+              candidates.set(candidate.officialUrl, candidate);
           }
         }
       }
@@ -367,7 +381,7 @@ interface SearchResult {
   readonly description: string;
 }
 
-function toCandidate(
+export function toCandidate(
   result: SearchResult,
   domain: string,
   requestedCategory: DocumentCategory,
@@ -390,10 +404,15 @@ function toCandidate(
   }
 
   const path = documentPath(parsedUrl);
-  const identity = `${result.title} ${path} ${result.description}`;
   if (
     verifiedBy !== "provider_verified" &&
-    !matchesDocumentCategory(requestedCategory, identity)
+    !matchesPublishedDocument(
+      requestedCategory,
+      parsedUrl,
+      domain,
+      result.title,
+      result.description,
+    )
   ) {
     return null;
   }
@@ -413,6 +432,69 @@ function toCandidate(
     alreadyMonitored: false,
     verifiedBy,
   };
+}
+
+// Shared discovery results must not contain credentials, analytics or signed
+// parameters. Direct, private submissions preserve their full query string.
+export function isDocumentPath(
+  category: DocumentCategory,
+  url: URL,
+  domain: string,
+): boolean {
+  for (const [key, value] of url.searchParams) {
+    if (
+      !/^(?:document|lang|locale|region|country|hl|page|page_id|p|id)$/i.test(
+        key,
+      ) ||
+      !/^[\p{L}\p{N}_-]{1,80}$/u.test(value)
+    )
+      return false;
+  }
+  // A mention of terms in a homepage snippet is not a link to a policy.
+  if (category !== "tos" && category !== "privacy") return true;
+  if (!/^\/(?:[a-z]{2}(?:[-_][a-z]{2})?\/?)?$/i.test(url.pathname)) return true;
+  // A publisher may host the policy itself at privacy.example.org/.
+  if (
+    url.hostname !== domain &&
+    belongsToDomain(url.hostname, domain) &&
+    matchesDocumentCategory(category, url.hostname.split(".")[0] ?? "")
+  )
+    return true;
+  return ["document", "page", "p", "id", "page_id"].some((key) =>
+    url.searchParams.has(key),
+  );
+}
+
+export function relatedPolicy(category: DocumentCategory) {
+  return category === "tos" ? "privacy" : category === "privacy" ? "tos" : null;
+}
+
+export function coversTopic(
+  topic: DocumentCategory,
+  category: DocumentCategory,
+  title: string,
+) {
+  return (
+    topic === category ||
+    (topic === relatedPolicy(category) && matchesDocumentCategory(topic, title))
+  );
+}
+
+// A search snippet can include the site's footer on every result.
+export function matchesPublishedDocument(
+  category: DocumentCategory,
+  url: URL,
+  domain: string,
+  title: string,
+  description: string,
+) {
+  return (
+    isDocumentPath(category, url, domain) &&
+    (matchesDocumentCategory(category, title) ||
+      matchesDocumentCategory(category, documentPath(url)) ||
+      (!relatedPolicy(category) &&
+        matchesDocumentCategory(category, description)))
+  );
 }
 
 export function documentPath(url: URL): string {
@@ -442,13 +524,13 @@ export function matchesDocumentCategory(
   category: DocumentCategory,
   identity: string,
 ): boolean {
-  return CATEGORY_PATTERNS[category].test(identity);
+  return CATEGORY_PATTERNS[category].some((pattern) => pattern.test(identity));
 }
 
 export function inferCategory(identity: string): DocumentCategory {
   return (
     (Object.keys(CATEGORY_PATTERNS) as DocumentCategory[]).find((key) =>
-      CATEGORY_PATTERNS[key].test(identity),
+      matchesDocumentCategory(key, identity),
     ) ?? "other"
   );
 }
