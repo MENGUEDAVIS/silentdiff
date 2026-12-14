@@ -87,12 +87,12 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
               </a>
             </nav>
             <div className="header-actions">
-              <Link
+              <a
                 href={`/${otherLocale}/companies`}
                 className="btn-pill btn-outline mono"
               >
                 {otherLocale.toUpperCase()}
-              </Link>
+              </a>
               <ThemeToggle locale={locale} />
               <Link
                 href={

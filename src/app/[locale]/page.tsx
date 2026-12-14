@@ -132,12 +132,12 @@ export default async function LocalizedHomePage({
             </nav>
 
             <div className="header-actions">
-              <Link
+              <a
                 href={resume(otherLocale)}
                 className="btn-pill btn-outline mono"
               >
                 {otherLocale.toUpperCase()}
-              </Link>
+              </a>
               <ThemeToggle locale={locale} />
               {session ? (
                 <Link
@@ -602,18 +602,25 @@ export default async function LocalizedHomePage({
             </div>
 
             <div className="byok-terminal">
-              <pre className="mono">{`# Web monitoring
-CONTEXT_DEV_API_KEY=ctx_live_...
+              <pre
+                className="mono"
+                tabIndex={0}
+                aria-label={
+                  locale === "fr"
+                    ? "Exemple de configuration"
+                    : "Configuration example"
+                }
+              >{`SILENTDIFF_DEMO_MODE=false
+CONTEXT_DEV_API_KEY=<key>
 
-# Bring Your Own AI Key (Claude, OpenAI, Gemini, Grok, or AWS Bedrock)
-AI_PROVIDER=anthropic # anthropic | openai | gemini | grok | bedrock
-ANTHROPIC_API_KEY=sk-ant-...
+# ${locale === "fr" ? "Résumé facultatif" : "Optional summaries"}
+ENABLE_AI_EXPLAINER=true
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=<key>
 
-# Email alerts (Resend or SMTP)
 EMAIL_PROVIDER=resend
-RESEND_API_KEY=re_...
-
-$ docker compose up -d`}</pre>
+RESEND_API_KEY=<key>
+EMAIL_FROM=alerts@example.org`}</pre>
             </div>
           </div>
         </section>

@@ -6,6 +6,10 @@ export function isLocale(value: string): value is Locale {
   return value === "en" || value === "fr";
 }
 
+export function localeFromPath(pathname: string): Locale {
+  return pathname.split("/")[1] === "fr" ? "fr" : "en";
+}
+
 export interface Messages {
   readonly seo: {
     readonly title: string;
@@ -36,7 +40,10 @@ export interface Messages {
   readonly features: {
     readonly kicker: string;
     readonly title: string;
-    readonly items: readonly { readonly title: string; readonly body: string }[];
+    readonly items: readonly {
+      readonly title: string;
+      readonly body: string;
+    }[];
   };
   readonly developers: {
     readonly kicker: string;
@@ -72,13 +79,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       subtitle:
         "Follow the companies you rely on. Get notified when their terms, privacy policies, pricing, or documentation change.",
       domainLabel: "Which company would you like to follow?",
-      domainPlaceholder: "Enter a company domain, such as stripe.com or openai.com",
+      domainPlaceholder:
+        "Enter a company domain, such as stripe.com or openai.com",
       topicsLabel: "What matters to you?",
-      topicsHint: "Pick up to two topics. SilentDiff finds verified official pages for you.",
+      topicsHint:
+        "Pick up to two topics. SilentDiff finds verified official pages for you.",
       discoverCta: "Start for free",
       directUrlPrompt: "Already have an exact link?",
       directUrlCta: "Use a direct document URL",
-      freeNote: "Free 30-day monitoring, manual renewal, no billing required",
+      freeNote: "Free monitoring with manual renewal",
     },
     features: {
       kicker: "How it works",
@@ -131,14 +140,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       subtitle:
         "Suivez les entreprises dont vous dépendez. Recevez une alerte lorsque leurs conditions d'utilisation, leurs politiques de confidentialité, leurs tarifs ou leur documentation évoluent.",
       domainLabel: "Quelle entreprise souhaitez-vous suivre ?",
-      domainPlaceholder: "Entrez un domaine d'entreprise, comme stripe.com ou openai.com",
+      domainPlaceholder:
+        "Entrez un domaine d'entreprise, comme stripe.com ou openai.com",
       topicsLabel: "Qu'est-ce qui compte pour vous ?",
       topicsHint:
         "Choisissez jusqu'à deux thèmes. SilentDiff recherche pour vous les pages officielles vérifiées.",
       discoverCta: "Commencer gratuitement",
       directUrlPrompt: "Vous avez déjà le lien exact ?",
       directUrlCta: "Utiliser une URL directe",
-      freeNote: "Suivi gratuit 30 jours, renouvellement manuel, sans carte bancaire",
+      freeNote: "Suivi gratuit avec renouvellement manuel",
     },
     features: {
       kicker: "Comment ça marche",
