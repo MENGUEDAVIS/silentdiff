@@ -35,6 +35,7 @@ export function RadarDiscovery({
   initialDomain,
   initialCategories,
   initialResults,
+  initialSelection = [],
   verificationPending,
 }: {
   locale: Locale;
@@ -43,6 +44,7 @@ export function RadarDiscovery({
   initialDomain: string;
   initialCategories: readonly DocumentCategory[];
   initialResults: readonly VerifiedDocumentCandidate[];
+  initialSelection?: readonly string[];
   verificationPending: boolean;
 }) {
   const isFr = locale === "fr";
@@ -59,7 +61,11 @@ export function RadarDiscovery({
       ? buildDiscoveryOutcome(initialDomain, initialResults)
       : null,
   );
-  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>(() =>
+    initialResults
+      .filter((doc) => initialSelection.includes(doc.id))
+      .map((doc) => doc.id),
+  );
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [activationBusy, setActivationBusy] = useState(false);
   const [activated, setActivated] = useState<string[]>([]);
@@ -77,7 +83,7 @@ export function RadarDiscovery({
         const company = error.domain ?? outcome?.domain;
         const next =
           company && !directMode
-            ? cataloguePath(locale, company, selectedCats)
+            ? cataloguePath(locale, company, selectedCats, selectedDocIds)
             : null;
         setLogin(
           next
@@ -146,6 +152,7 @@ export function RadarDiscovery({
             locale,
             outcome.domain,
             docs.map((d) => d.category),
+            docs.map((d) => d.id),
           ),
         )}`,
       );

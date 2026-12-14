@@ -4,7 +4,7 @@ import { POST as activate } from "@/app/api/app/monitors/route";
 import { requestSession } from "@/application/request-session";
 import { listUserSubscriptions } from "@/application/runtime-state";
 import { authDestination } from "@/application/auth-destination";
-import { cataloguePath } from "@/domain/discovery";
+import { cataloguePath, catalogueSelection } from "@/domain/discovery";
 
 vi.mock("@/application/request-session", () => ({ requestSession: vi.fn() }));
 
@@ -22,6 +22,29 @@ function post(data: unknown) {
 }
 
 describe("Catalogue and simulated monitoring", () => {
+  it("keeps specific document IDs through login without accepting arbitrary redirect parameters", () => {
+    const path = cataloguePath(
+      "fr",
+      "google.com",
+      ["tos", "tos"],
+      ["google-drive", "second-id"],
+    );
+    expect(authDestination(path, "fr")).toEqual(path);
+    expect(
+      catalogueSelection(
+        new URL(path, "https://example.org").searchParams.get("selected"),
+      ),
+    ).toEqual(["google-drive", "second-id"]);
+    for (const invalid of [
+      "a,b,c,d",
+      "a,https://example.com",
+      "../",
+      "id?next=admin",
+      "a".repeat(129),
+    ]) {
+      expect(catalogueSelection(invalid)).toEqual([]);
+    }
+  });
   it("resolves known companies without an account or a provider call and keeps all three pages on login", async () => {
     vi.stubEnv("SILENTDIFF_DEMO_MODE", "true");
     vi.mocked(requestSession).mockResolvedValue(null);

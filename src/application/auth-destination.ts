@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { Locale } from "@/i18n/messages";
-import { cataloguePath, discoveryCategories } from "@/domain/discovery";
+import {
+  cataloguePath,
+  catalogueSelection,
+  discoveryCategories,
+} from "@/domain/discovery";
 import { validateAndNormalizePublicUrl } from "@/domain/url";
 
 // Rebuild the handful of supported in-app paths. Never forward a supplied URL verbatim.
@@ -35,6 +39,7 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
         locale,
         hostname,
         discoveryCategories(url.searchParams.get("categories"), 3),
+        catalogueSelection(url.searchParams.get("selected")),
       );
     } catch {
       return null;

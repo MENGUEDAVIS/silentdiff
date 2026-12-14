@@ -10,7 +10,11 @@ import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { loadConfig, loadPublicConfig } from "@/config";
 import { lookupVerifiedCatalogueCandidates } from "@/data/catalogue";
-import { discoveryCategories, cataloguePath } from "@/domain/discovery";
+import {
+  discoveryCategories,
+  cataloguePath,
+  catalogueSelection,
+} from "@/domain/discovery";
 import { authDestination } from "@/application/auth-destination";
 import { isLocale, MESSAGES } from "@/i18n/messages";
 
@@ -18,6 +22,7 @@ interface PageProps {
   searchParams: Promise<{
     company?: string;
     categories?: string;
+    selected?: string;
     verification?: string;
   }>;
   params: Promise<{ locale: string }>;
@@ -74,6 +79,7 @@ export default async function LocalizedHomePage({
   const session = await requestSession(config);
   const query = await searchParams;
   const categories = discoveryCategories(query.categories, 3);
+  const selected = catalogueSelection(query.selected);
   const domain =
     typeof query.company === "string" ? query.company.trim().toLowerCase() : "";
   const initialDomain =
@@ -86,7 +92,7 @@ export default async function LocalizedHomePage({
   );
   const resume = (language: "fr" | "en") =>
     initialDomain
-      ? cataloguePath(language, initialDomain, categories)
+      ? cataloguePath(language, initialDomain, categories, selected)
       : `/${language}`;
   const login = initialDomain
     ? `/${locale}/login?next=${encodeURIComponent(resume(locale))}`
@@ -209,6 +215,7 @@ export default async function LocalizedHomePage({
               initialDomain={initialDomain}
               initialCategories={categories}
               initialResults={initialResults}
+              initialSelection={selected}
               verificationPending={Boolean(query.verification)}
             />
           </div>

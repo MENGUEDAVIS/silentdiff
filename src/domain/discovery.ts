@@ -85,14 +85,24 @@ export function discoveryCategories(
     : ["tos", "pricing"];
 }
 
+export function catalogueSelection(raw: unknown): string[] {
+  if (typeof raw !== "string" || raw.length > 386) return [];
+  const ids = raw.split(",");
+  return ids.length <= 3 && ids.every((id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+    ? [...new Set(ids)]
+    : [];
+}
+
 export function cataloguePath(
   locale: "en" | "fr",
   company: string,
   categories: readonly DocumentCategory[],
+  selected: readonly string[] = [],
 ) {
   const query = new URLSearchParams({
     company,
-    categories: categories.join(","),
+    categories: [...new Set(categories)].join(","),
   });
+  if (selected.length) query.set("selected", selected.join(","));
   return `/${locale}?${query}#explore`;
 }
