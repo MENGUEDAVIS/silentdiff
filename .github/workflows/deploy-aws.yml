@@ -80,6 +80,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -116,10 +120,15 @@ jobs:
           trap 'rm -f "$DEPLOY_FILE"' EXIT
           aws secretsmanager get-secret-value --secret-id "$AWS_SECRET_ID" --region "$AWS_REGION" --query SecretString --output text | node -e '
             const fs = require("fs");
-            const secrets = JSON.parse(fs.readFileSync(0, "utf8"));
-            if (typeof secrets.DATABASE_URL !== "string" || !secrets.DATABASE_URL.trim()) {
-              throw new Error("DATABASE_URL is required in the AWS production secret.");
+            let secrets;
+            try { secrets = JSON.parse(fs.readFileSync(0, "utf8")); }
+            catch { throw new Error("Invalid AWS production configuration."); }
+            if (!secrets || typeof secrets !== "object" || Array.isArray(secrets)) {
+              throw new Error("Invalid AWS production configuration.");
             }
+            const { lightsailDatabaseIssue } = require("./scripts/lightsail-database.ts");
+            const issue = lightsailDatabaseIssue(secrets.DATABASE_URL);
+            if (issue) throw new Error(issue);
             const env = {
               NODE_ENV: "production",
               APP_BASE_URL: "https://silentdiff.ndjanajerry.com",
@@ -234,9 +243,17 @@ jobs:
   inspect:
     name: Inspect Lightsail deployments
     needs: build-and-deploy
-    if: always() && !cancelled() && (inputs.operation == 'inspect' || needs.build-and-deploy.outputs.rollout == 'failure')
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (inputs.operation == 'inspect' || needs.build-and-deploy.outputs.rollout == 'failure')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/lightsail-database.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -259,6 +276,20 @@ jobs:
             "Version \(.version) \(.state) \(.image)"' <<< "$deployments"
           if [[ $(jq -r '.[0].state' <<< "$deployments") != FAILED ]]; then exit 0; fi
           start=$(date -u -d "$(jq -r '.[0].start' <<< "$deployments")" +%s)
+          version=$(jq -r '.[0].version' <<< "$deployments")
+          aws lightsail get-container-service-deployments \
+            --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+            --query "deployments[?version==\`$version\`].containers.web.environment.DATABASE_URL | [0]" \
+            --output json 2>/dev/null | node -e '
+              const { lightsailDatabaseIssue } = require("./scripts/lightsail-database.ts");
+              const input = require("node:fs").readFileSync(0, "utf8");
+              let url;
+              try { url = JSON.parse(input); }
+              catch { throw new Error("Unable to check the deployment configuration."); }
+              const issue = lightsailDatabaseIssue(url);
+              if (issue) console.log("::warning::" + issue);
+              else console.log("Database URL passed the offline check.");
+            '
           errors=$(mktemp)
           trap 'rm -f "$errors"' EXIT
           if ! aws lightsail get-container-log --region "$AWS_REGION" \

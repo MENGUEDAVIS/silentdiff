@@ -234,7 +234,12 @@ Before deploying:
    postgres://USER:PASSWORD@DATABASE_ENDPOINT:5432/DATABASE_NAME?sslmode=require
    ```
 
-   URL-encode reserved characters in the username or password.
+   URL-encode reserved characters in the username or password. Use a database
+   endpoint reachable from Lightsail. The local hostname and Compose service
+   names in the examples only work in their original environments. The sync
+   script rejects them before updating Secrets Manager. The deployment job
+   rejects them before creating a Lightsail deployment. The sync script uses
+   `tsx` from the project dependencies installed by `pnpm install`.
 
 3. Keep the existing production settings in the same secret, including
    `SESSION_SECRET` and `CONTEXT_DEV_API_KEY`. For real email delivery, also set
@@ -261,7 +266,9 @@ gh workflow run deploy-aws.yml --ref main -f operation=inspect
 
 Manual runs default to `inspect`. Choose `deploy` to publish a revision, including
 a change to deployment settings alone. The inspection uses
-`lightsail:GetContainerServiceDeployments`. The optional startup counts also
+`lightsail:GetContainerServiceDeployments`. For a failed deployment, it checks
+the PostgreSQL URL on the runner without showing its value or attempting a
+database connection. The optional startup counts also
 require `lightsail:GetContainerLog`.
 
 Before replacing an older instance that stores accounts in process memory, check

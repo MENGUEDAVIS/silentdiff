@@ -15,10 +15,14 @@ fi
 TMP_JSON=$(mktemp)
 trap 'rm -f "$TMP_JSON"' EXIT
 
-node -e '
-const fs = require("fs");
-const crypto = require("crypto");
-const lines = fs.readFileSync(process.argv[1], "utf8").split("\n");
+(
+  cd "$(dirname "$0")/.."
+  node --import tsx -e '
+const fs = require("node:fs");
+const crypto = require("node:crypto");
+const { parseEnv } = require("node:util");
+const { lightsailDatabaseIssue } = require("./scripts/lightsail-database.ts");
+const lines = fs.readFileSync(0, "utf8").split("\n");
 const out = {};
 for (const raw of lines) {
   const line = raw.trim();
@@ -26,9 +30,11 @@ for (const raw of lines) {
   const idx = line.indexOf("=");
   if (idx <= 0) continue;
   const key = line.slice(0, idx).trim();
-  const val = line.slice(idx + 1).trim();
+  const val = key === "DATABASE_URL" ? parseEnv(line).DATABASE_URL : line.slice(idx + 1).trim();
   if (val !== "") out[key] = val;
 }
+const issue = lightsailDatabaseIssue(out.DATABASE_URL);
+if (issue) throw new Error(issue);
 // Ensure production-safe defaults for required secrets if still placeholders
 if (!out.SESSION_SECRET || out.SESSION_SECRET.startsWith("dev-only-") || out.SESSION_SECRET.startsWith("replace-")) {
   out.SESSION_SECRET = crypto.randomBytes(32).toString("hex");
@@ -39,9 +45,10 @@ if (!out.CRON_SECRET || out.CRON_SECRET.startsWith("replace-")) {
 if (!out.CONTEXT_DEV_WEBHOOK_SECRET) {
   out.CONTEXT_DEV_WEBHOOK_SECRET = crypto.randomBytes(24).toString("hex");
 }
-fs.writeFileSync(process.argv[2], JSON.stringify(out), { mode: 0o600 });
+fs.writeFileSync(process.argv[1], JSON.stringify(out), { mode: 0o600 });
 console.log("Prepared", Object.keys(out).length, "keys for AWS Secrets Manager.");
-' "$ENV_FILE" "$TMP_JSON"
+' "$TMP_JSON"
+) < "$ENV_FILE"
 
 if aws secretsmanager describe-secret --secret-id "$SECRET_NAME" --region "$REGION" >/dev/null 2>&1; then
   aws secretsmanager put-secret-value \

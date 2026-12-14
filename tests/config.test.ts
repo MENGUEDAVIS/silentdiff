@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { lightsailDatabaseIssue } from "../scripts/lightsail-database";
 import {
   ConfigError,
   literalFlag,
@@ -103,5 +104,64 @@ describe("literalFlag & loadConfig", () => {
         SILENTDIFF_DEMO_MODE: "true",
       }),
     ).toThrow(ConfigError);
+  });
+});
+
+describe("Lightsail PostgreSQL configuration", () => {
+  it("blocks local endpoints before provisioning a container", () => {
+    for (const host of [
+      "localhost",
+      "LoCaLhOsT.",
+      "db.localhost",
+      "127.0.0.1",
+      "127.1",
+      "0.0.0.0",
+      "[::1]",
+      "[::ffff:127.0.0.1]",
+      "postgres",
+      "db",
+      "host.docker.internal",
+    ]) {
+      const issue = lightsailDatabaseIssue(`postgres://${host}:5432/app`);
+      expect(issue).toContain("local host");
+    }
+  });
+
+  it("validates the effective host and keeps credentials out of errors", () => {
+    const changed =
+      "postgres://db.example.org/app?host=db.example.org&host=localhost";
+    expect(lightsailDatabaseIssue(changed)).toContain("local host");
+    for (const input of [
+      null,
+      {},
+      "",
+      "sample-only",
+      "https://db.example.org/app",
+      "postgres://database_endpoint/app",
+      "postgres://test:%FF@db.example.org/app",
+      "postgres://db.example.org/%FF",
+      "postgres://db.example.org/app?port=abc",
+      "postgres://db.example.org:0/app",
+      "postgres://db.example.org/app?port=65536",
+      "postgres://example:sample-only@%zz/app",
+      "postgres:///app?host=%2Ftmp",
+      "postgres://example:sample-only@localhost/app",
+    ]) {
+      const issue = lightsailDatabaseIssue(input);
+      expect(issue).toContain("DATABASE_URL");
+      expect(issue).not.toContain("sample-only");
+    }
+  });
+
+  it("allows private database addresses, encoded credentials and TLS", () => {
+    for (const input of [
+      "postgres://db.example.org:5432/app?sslmode=require",
+      "postgresql://example:sample%40only@database.internal/app",
+      "postgres://10.0.2.10/app",
+      "postgres://[fdab::10]/app",
+      "postgres:///app?host=database.example.org",
+    ]) {
+      expect(lightsailDatabaseIssue(input)).toBeUndefined();
+    }
   });
 });
