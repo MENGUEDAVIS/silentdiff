@@ -1,3 +1,5 @@
+import { updateSubscription } from "@/application/monitor-lifecycle";
+import type { SubscriptionAction } from "@/domain/subscription";
 import { checkSource } from "@/application/check-source";
 import { processStoredEvent } from "@/worker/persisted-webhooks";
 import { randomUUID } from "node:crypto";
@@ -264,5 +266,66 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       }),
     ).toMatchObject({ status: "change_detected" });
     expect(await repo.changes.listForUser(userId)).toHaveLength(2);
+  });
+
+  it("pauses once, respects other subscribers, and renews from the later date", async () => {
+    const { sourceId, userId, other } = await setup();
+    await pool.query(
+      "UPDATE shared_sources SET context_monitor_id=$1::uuid::text,context_monitor_state='active' WHERE id=$1::uuid",
+      [sourceId],
+    );
+    const provider = {
+      getActiveMonitorCount: async () => ({ used: 0, limit: 10 }),
+      pauseMonitor: vi.fn(async () => {}),
+      resumeMonitor: vi.fn(async () => {}),
+    };
+    const update = async (owner: string, action: SubscriptionAction) => {
+      const [sub] = await repo.listUserSubscriptions(owner);
+      if (!sub) throw new Error("Missing subscription");
+      return updateSubscription({
+        repository: repo,
+        config,
+        provider,
+        id: sub.id,
+        userId: owner,
+        action,
+      });
+    };
+    await Promise.all([update(userId, "pause"), update(userId, "pause")]);
+    expect(provider.pauseMonitor).not.toHaveBeenCalled();
+    const count = vi
+      .spyOn(PostgresRepository.prototype, "countActiveMonitorSubscribers")
+      .mockRejectedValueOnce(new Error("Unavailable"));
+    await expect(update(other, "pause")).rejects.toThrow("Unavailable");
+    count.mockRestore();
+    expect((await repo.listUserSubscriptions(other))[0]?.status).toBe("active");
+    expect(await update(other, "pause")).toMatchObject({
+      status: "paused",
+      sourceStatus: "paused",
+    });
+    await update(other, "pause");
+    expect(provider.pauseMonitor).toHaveBeenCalledTimes(1);
+    const resumed = await update(other, "resume");
+    expect(resumed).toMatchObject({ status: "active", sourceStatus: "active" });
+    await update(other, "resume");
+    expect(provider.resumeMonitor).toHaveBeenCalledTimes(1);
+    await repo.updateInstanceSettings({ defaultWindowDays: 7 });
+    const renewed = await update(other, "renew");
+    expect(
+      Date.parse(renewed?.expiresAt ?? "") -
+        Date.parse(resumed?.expiresAt ?? ""),
+    ).toBe(7 * 86400000);
+    await pool.query(
+      "UPDATE user_subscriptions SET expires_at=NOW()-INTERVAL '2 days' WHERE user_id=$1",
+      [userId],
+    );
+    await expect(update(userId, "resume")).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+    });
+    const later = await update(userId, "renew");
+    expect(
+      Math.abs(Date.parse(later?.expiresAt ?? "") - Date.now() - 7 * 86400000),
+    ).toBeLessThan(5000);
+    await repo.updateInstanceSettings({ defaultWindowDays: 30 });
   });
 });

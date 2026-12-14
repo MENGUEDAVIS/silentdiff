@@ -37,6 +37,7 @@ function makeRepository(
   return {
     reserveMonitorCredits: async () => ({ reservationId: "reservation-1" }),
     getContextMonitorBinding: async () => ({
+      pausedByAdmin: false,
       sourceId: null,
       monitorId: null,
       watchToken: null,
@@ -129,6 +130,7 @@ describe("selected-document Context.dev activation", () => {
     const result = await activateMonitorsForUser({
       repository: makeRepository({
         getContextMonitorBinding: async () => ({
+          pausedByAdmin: false,
           sourceId: "source_1",
           monitorId: "monitor_existing",
           watchToken: "watch_existing",

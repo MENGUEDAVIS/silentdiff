@@ -7,6 +7,18 @@ export type SubscriptionStatus =
   | "cancelled"
   | "error";
 
+export type SubscriptionAction = "renew" | "cancel" | "pause" | "resume";
+export function renewalDate(
+  expiresAt: string,
+  termDays: number,
+  now: Date,
+): Date {
+  return computeExpiryUtc(
+    new Date(Math.max(Date.parse(expiresAt), now.getTime())),
+    termDays,
+  );
+}
+
 export type SubscriptionEvent =
   | "EMAIL_VERIFIED"
   | "BASELINE_CAPTURED"

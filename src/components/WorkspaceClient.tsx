@@ -117,7 +117,7 @@ export function WorkspaceClient(props: {
     }
   }
 
-  async function mutateSub(id: string, action: "renew" | "cancel" | "toggle_pause") {
+  async function mutateSub(id: string, action: "renew" | "cancel" | "pause" | "resume") {
     setBusy(true);
     setErrorMsg(null);
     setFeedback(null);
@@ -556,7 +556,7 @@ export function WorkspaceClient(props: {
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => mutateSub(selectedSub.id, "toggle_pause")}
+                          onClick={() => mutateSub(selectedSub.id, selectedSub.status === "paused" ? "resume" : "pause")}
                           className="btn-pill btn-outline"
                           style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
                         >

@@ -1,3 +1,8 @@
+import {
+  computeExpiryUtc,
+  renewalDate,
+  type SubscriptionAction,
+} from "@/domain/subscription";
 import type { DocumentCaptureRecord } from "@/domain/capture-quality";
 import type { DeterministicDiffResult } from "@/domain/diff";
 import { ChangeStore } from "@/db/changes";
@@ -88,6 +93,7 @@ export interface SharedSourceRecord {
 }
 
 export interface ContextMonitorBindingRecord {
+  readonly pausedByAdmin: boolean;
   readonly sourceId: string | null;
   readonly monitorId: string | null;
   readonly watchToken: string | null;
@@ -1144,9 +1150,10 @@ export class PostgresRepository {
       context_watch_token: string | null;
       context_webhook_secret_encrypted: string | null;
       context_monitor_state: ContextMonitorBindingRecord["state"];
+      paused_by_admin: boolean;
     }>(
       `SELECT id, context_monitor_id, context_watch_token,
-              context_webhook_secret_encrypted, context_monitor_state
+              context_webhook_secret_encrypted, context_monitor_state, paused_by_admin
        FROM shared_sources
        WHERE canonical_url = $1`,
       [canonicalUrl],
@@ -1158,6 +1165,7 @@ export class PostgresRepository {
       watchToken: row?.context_watch_token ?? null,
       encryptedWebhookSecret: row?.context_webhook_secret_encrypted ?? null,
       state: row?.context_monitor_state ?? "not_configured",
+      pausedByAdmin: row?.paused_by_admin ?? false,
     };
   }
 
@@ -1384,13 +1392,14 @@ export class PostgresRepository {
   public async setContextMonitorState(
     sourceId: string,
     state: "active" | "paused" | "failed",
+    client: DbQueryClient = this.db,
   ): Promise<void> {
     const id = parseOrThrow(z.string().trim().min(1), sourceId);
     const validState = parseOrThrow(
       z.enum(["active", "paused", "failed"]),
       state,
     );
-    const result = await this.db.query(
+    const result = await client.query(
       `UPDATE shared_sources
        SET context_monitor_state = $2,
            status = CASE WHEN $2 = 'active' THEN 'active' ELSE 'paused' END,
@@ -1408,12 +1417,13 @@ export class PostgresRepository {
 
   public async countActiveMonitorSubscribers(
     sourceId: string,
+    excludeSubscriptionId?: string,
   ): Promise<number> {
     const id = parseOrThrow(z.string().trim().min(1), sourceId);
     const result = await this.db.query<{ subscriber_count: number | string }>(
       `SELECT COUNT(*) AS subscriber_count
-       FROM eligible_monitor_subscriptions WHERE shared_source_id = $1`,
-      [id],
+       FROM eligible_monitor_subscriptions WHERE shared_source_id = $1 AND subscription_id IS DISTINCT FROM $2::uuid`,
+      [id, excludeSubscriptionId ?? null],
     );
     const count = Number(result.rows[0]?.subscriber_count ?? Number.NaN);
     if (!Number.isInteger(count) || count < 0) {
@@ -1890,9 +1900,9 @@ export class PostgresRepository {
         checkFrequency: "daily",
       });
 
-      const expiresAtIso = new Date(
-        nowDate.getTime() +
-          settingsRow.default_window_days * 24 * 60 * 60 * 1000,
+      const expiresAtIso = computeExpiryUtc(
+        nowDate,
+        settingsRow.default_window_days,
       ).toISOString();
 
       const subResult = await tx.query<UserSubscriptionRow>(
@@ -1925,102 +1935,90 @@ export class PostgresRepository {
   public async mutateUserSubscription(input: {
     readonly id: string;
     readonly userId: string;
-    readonly action: "renew" | "cancel" | "toggle_pause";
+    readonly action: SubscriptionAction;
+    readonly monitorState?: "active" | "paused";
   }): Promise<UserSubscriptionWithSourceRecord | null> {
-    const id = parseOrThrow(z.string().trim().min(1), input.id);
-    const userId = parseOrThrow(z.string().trim().min(1), input.userId);
-    const action = parseOrThrow(
-      z.enum(["renew", "cancel", "toggle_pause"]),
-      input.action,
-    );
+    const { id, userId, action } = input;
     return this.db.withTransaction(async (tx) => {
+      const activating = action === "resume" || action === "renew";
       const settings = await tx.query<{
         default_window_days: number;
         kill_switch_active: boolean;
       }>(
-        `SELECT default_window_days, kill_switch_active
-         FROM instance_settings WHERE id = 1`,
+        "SELECT default_window_days,kill_switch_active FROM instance_settings WHERE id=1 FOR SHARE",
       );
-      const settingsRow = settings.rows[0];
-      if (!settingsRow) {
+      const row = settings.rows[0];
+      if (!row)
         throw new RepositoryError(
-          "NOT_FOUND",
-          "Instance settings are unavailable.",
+          "INTERNAL_ERROR",
+          "Instance settings unavailable.",
+        );
+      if (
+        activating &&
+        (row.kill_switch_active || this.limits?.killSwitchActive)
+      ) {
+        throw new RepositoryError("KILL_SWITCH_ACTIVE", "Monitoring paused.");
+      }
+      let expiresAt: string | null = null;
+      if (action === "renew") {
+        const current = await tx.query<{ expires_at: Date; now: Date }>(
+          "SELECT expires_at,NOW() AS now FROM user_subscriptions WHERE id=$1 AND user_id=$2 FOR UPDATE",
+          [id, userId],
+        );
+        const term = current.rows[0];
+        if (!term) return null;
+        expiresAt = renewalDate(
+          term.expires_at.toISOString(),
+          row.default_window_days,
+          term.now,
+        ).toISOString();
+      }
+      const updated = await tx.query<{ shared_source_id: string }>(
+        `UPDATE user_subscriptions SET
+           status=CASE $3::text WHEN 'cancel' THEN 'cancelled' WHEN 'pause' THEN 'paused' ELSE 'active' END,
+           expires_at=COALESCE($4::timestamptz,expires_at),
+           updated_at=NOW()
+         WHERE id=$1 AND user_id=$2 AND status<>'cancelled'
+           AND ($3 IN ('cancel','renew') OR (expires_at>NOW() AND status IN ('active','expiring','paused')))
+         RETURNING shared_source_id`,
+        [id, userId, action, expiresAt],
+      );
+      const subscription = updated.rows[0];
+      if (!subscription)
+        throw new RepositoryError(
+          "INVALID_INPUT",
+          "Subscription is unavailable or expired.",
+        );
+      if (input.monitorState)
+        await this.setContextMonitorState(
+          subscription.shared_source_id,
+          input.monitorState,
+          tx,
+        );
+      if (!activating) {
+        await tx.query(
+          "UPDATE change_recipients SET state='skipped' WHERE subscription_id=$1 AND state='pending'",
+          [id],
         );
       }
-      if (action === "renew" && settingsRow.kill_switch_active) {
-        throw new RepositoryError(
-          "KILL_SWITCH_ACTIVE",
-          "Global kill switch is active. Subscriptions cannot be renewed.",
-        );
-      }
-
-      const actionSql =
-        action === "cancel"
-          ? `status = 'cancelled'`
-          : action === "renew"
-            ? `status = 'active',
-               expires_at = GREATEST(
-                 expires_at,
-                 NOW() + ($3::integer * INTERVAL '1 day')
-               )`
-            : `status = CASE WHEN status = 'paused' THEN 'active' ELSE 'paused' END`;
-      const params =
-        action === "renew"
-          ? [id, userId, settingsRow.default_window_days]
-          : [id, userId];
-      await tx.query(
-        `UPDATE user_subscriptions
-         SET ${actionSql}, updated_at = NOW()
-         WHERE id = $1 AND user_id = $2
-           AND status <> 'cancelled'
-           ${action === "toggle_pause" ? "AND status IN ('active', 'paused')" : ""}`,
-        params,
-      );
       const result = await tx.query<UserSubscriptionWithSourceRow>(
-        `SELECT
-           us.id, us.user_id, us.shared_source_id, us.status, us.expires_at,
+        `SELECT us.id, us.user_id, us.shared_source_id, us.status, us.expires_at,
            us.created_at, us.updated_at, ss.company_name, ss.domain, ss.logo_url,
            ss.invert_in_dark, ss.document_title, ss.category, ss.canonical_url,
            ss.status AS source_status, ss.last_checked_at
-         FROM user_subscriptions us
-         INNER JOIN shared_sources ss ON ss.id = us.shared_source_id
-         WHERE us.id = $1 AND us.user_id = $2`,
+         FROM user_subscriptions us JOIN shared_sources ss ON ss.id=us.shared_source_id
+         WHERE us.id=$1 AND us.user_id=$2`,
         [id, userId],
       );
-      const row = result.rows[0];
-      return row ? mapUserSubscriptionWithSource(row) : null;
+      const saved = result.rows[0];
+      if (!saved || (activating && saved.source_status !== "active")) {
+        throw new RepositoryError(
+          "INTERNAL_ERROR",
+          "Subscription state could not be confirmed.",
+        );
+      }
+      return mapUserSubscriptionWithSource(saved);
     });
-  }
-
-  public async restoreUserSubscription(input: {
-    readonly id: string;
-    readonly userId: string;
-    readonly status: UserSubscriptionStatus;
-    readonly expiresAt: string;
-  }): Promise<void> {
-    const id = parseOrThrow(z.string().trim().min(1), input.id);
-    const userId = parseOrThrow(z.string().trim().min(1), input.userId);
-    const status = parseOrThrow(
-      z.enum(["active", "expiring", "paused", "expired", "cancelled"]),
-      input.status,
-    );
-    const expiresAt = parseOrThrow(
-      z.string().datetime({ offset: true }),
-      input.expiresAt,
-    );
-    const result = await this.db.query(
-      `UPDATE user_subscriptions
-       SET status = $3, expires_at = $4::timestamptz, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2`,
-      [id, userId, status, expiresAt],
-    );
-    if (result.rowCount !== 1) {
-      throw new RepositoryError(
-        "NOT_FOUND",
-        "Subscription state could not be restored after monitor failure.",
-      );
-    }
   }
 
   public async listUserSubscriptions(
@@ -2495,8 +2493,9 @@ export class PostgresRepository {
            WHEN EXCLUDED.context_monitor_id IS NOT NULL THEN 'active'
            ELSE shared_sources.context_monitor_state
          END,
-         status = 'active',
+         status = CASE WHEN EXCLUDED.context_monitor_id IS NOT NULL THEN 'active' ELSE shared_sources.status END,
          updated_at = NOW()
+       WHERE NOT shared_sources.paused_by_admin
        RETURNING ${SHARED_SOURCE_SELECT_COLUMNS}, (xmax = 0) AS is_new`,
       [
         params.companyName,

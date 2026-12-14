@@ -14,8 +14,10 @@ import {
   listUserSubscriptions,
   mutateUserSubscription,
 } from "@/application/runtime-state";
-import { initializeContextMonitorBaseline } from "@/application/monitor-initialization";
-import { PostgresMonitorState } from "@/application/postgres-monitor-state";
+import {
+  monitorProvider,
+  updateSubscription,
+} from "@/application/monitor-lifecycle";
 import { loadConfig } from "@/config";
 import { RepositoryError } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
@@ -45,7 +47,7 @@ const CreateSubSchema = z.object({
 
 const PatchSubSchema = z.object({
   id: z.string().min(1),
-  action: z.enum(["renew", "cancel", "toggle_pause"]),
+  action: z.enum(["renew", "cancel", "pause", "resume", "toggle_pause"]),
 });
 
 export async function GET() {
@@ -213,182 +215,13 @@ export async function PATCH(request: Request) {
   const config = loadConfig();
   if (!config.demoMode) {
     try {
-      const repository = getRuntimePostgresRepository();
-      const current = (await repository.listUserSubscriptions(session.userId))
-        .map(toLiveSubscription)
-        .find((subscription) => subscription.id === parsed.data.id);
-      if (!current) {
-        return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-      }
-      const updated = await repository.withContextMonitorLocks(
-        [current.sourceUrl],
-        async (repository) => {
-          const binding = await repository.getContextMonitorBinding(
-            current.sourceUrl,
-          );
-          const mutation = await repository.mutateUserSubscription({
-            id: parsed.data.id,
-            userId: session.userId,
-            action: parsed.data.action,
-          });
-          if (!mutation) return null;
-          if (!binding.monitorId) {
-            if (
-              parsed.data.action === "cancel" ||
-              (parsed.data.action === "toggle_pause" &&
-                current.status === "active" &&
-                mutation.status === "paused")
-            ) {
-              return mutation;
-            }
-            await repository.restoreUserSubscription({
-              id: current.id,
-              userId: session.userId,
-              status: current.status,
-              expiresAt: current.expiresAt,
-            });
-            throw new RepositoryError(
-              "NOT_FOUND",
-              "No Context.dev monitor is bound to this subscription.",
-            );
-          }
-          const monitorId = binding.monitorId;
-          if (binding.state === "not_configured") {
-            await repository.restoreUserSubscription({
-              id: current.id,
-              userId: session.userId,
-              status: current.status,
-              expiresAt: current.expiresAt,
-            });
-            throw new RepositoryError(
-              "INTERNAL_ERROR",
-              "Context.dev monitor state is unavailable.",
-            );
-          }
-          const originalMonitorState = binding.state;
-
-          const activeSubscribers =
-            await repository.countActiveMonitorSubscribers(
-              mutation.sharedSourceId,
-            );
-          const shouldBeActive = activeSubscribers > 0;
-          let provider: ContextDevMonitorProvider | undefined;
-          let providerTransitionedToActive: boolean | undefined;
-          try {
-            if (shouldBeActive && binding.state === "failed") {
-              throw new RepositoryError(
-                "INTERNAL_ERROR",
-                "The Context.dev monitor has failed and cannot be resumed.",
-              );
-            }
-            if (
-              binding.monitorId &&
-              (shouldBeActive || binding.state === "active") &&
-              !config.contextDevApiKey
-            ) {
-              throw new RepositoryError(
-                "NOT_FOUND",
-                "Context.dev is not configured for monitor lifecycle changes.",
-              );
-            }
-
-            if (
-              shouldBeActive &&
-              binding.state === "paused" &&
-              config.contextDevApiKey
-            ) {
-              provider = new ContextDevMonitorProvider({
-                apiKey: config.contextDevApiKey,
-              });
-              await repository.assertVerifiedUser(session.userId);
-              await repository.assertContextMonitorCapacity(1);
-              await repository.reserveMonitorCredits(
-                current.sourceUrl,
-                new Date(),
-              );
-              const limits = await provider.getActiveMonitorCount();
-              if (limits.used >= limits.limit) {
-                throw new RepositoryError(
-                  "BUDGET_EXCEEDED",
-                  "Context.dev has reached its active monitor limit.",
-                );
-              }
-              await provider.resumeMonitor(monitorId);
-              providerTransitionedToActive = true;
-              const baseline = await repository.getSharedSourceBaseline(
-                mutation.sharedSourceId,
-              );
-              if (
-                !baseline ||
-                baseline.quality !== "complete_capture" ||
-                !baseline.contentHash ||
-                baseline.normalizedText === null
-              ) {
-                await initializeContextMonitorBaseline({
-                  repository,
-                  state: new PostgresMonitorState(
-                    repository,
-                    config.sessionSecret,
-                  ),
-                  sourceId: mutation.sharedSourceId,
-                });
-              }
-              await repository.setContextMonitorState(
-                mutation.sharedSourceId,
-                "active",
-              );
-            } else if (
-              !shouldBeActive &&
-              binding.state === "active" &&
-              config.contextDevApiKey
-            ) {
-              provider = new ContextDevMonitorProvider({
-                apiKey: config.contextDevApiKey,
-              });
-              await provider.pauseMonitor(monitorId);
-              providerTransitionedToActive = false;
-              await repository.setContextMonitorState(
-                mutation.sharedSourceId,
-                "paused",
-              );
-            }
-          } catch (error) {
-            if (provider && providerTransitionedToActive !== undefined) {
-              try {
-                if (providerTransitionedToActive) {
-                  await provider.pauseMonitor(monitorId);
-                } else {
-                  await provider.resumeMonitor(monitorId);
-                }
-                await repository.setContextMonitorState(
-                  mutation.sharedSourceId,
-                  originalMonitorState,
-                );
-              } catch (cleanupError) {
-                console.error(
-                  "Could not restore Context.dev monitor state after a failed subscription update.",
-                  cleanupError,
-                );
-              }
-            }
-            try {
-              await repository.restoreUserSubscription({
-                id: current.id,
-                userId: session.userId,
-                status: current.status,
-                expiresAt: current.expiresAt,
-              });
-            } catch (cleanupError) {
-              console.error(
-                "Could not restore subscription state after a failed monitor update.",
-                cleanupError,
-              );
-            }
-            throw error;
-          }
-          return mutation;
-        },
-      );
+      const updated = await updateSubscription({
+        ...parsed.data,
+        userId: session.userId,
+        config,
+        repository: getRuntimePostgresRepository(),
+        provider: monitorProvider(config),
+      });
       if (!updated) {
         return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
       }
@@ -404,7 +237,11 @@ export async function PATCH(request: Request) {
               ? 402
               : error.code === "NOT_FOUND"
                 ? 404
-                : 503;
+                : error.code === "EMAIL_VERIFICATION_REQUIRED"
+                  ? 403
+                  : error.code === "INVALID_INPUT"
+                    ? 409
+                    : 503;
         return NextResponse.json({ error: error.code }, { status });
       }
       console.error("Could not update persisted user subscription.", error);
@@ -414,10 +251,18 @@ export async function PATCH(request: Request) {
       );
     }
   }
+  const current = listUserSubscriptions(session.userId).find(
+    (s) => s.id === parsed.data.id,
+  );
   const updated = mutateUserSubscription({
     id: parsed.data.id,
     userId: session.userId,
-    action: parsed.data.action,
+    action:
+      parsed.data.action === "toggle_pause"
+        ? current?.status === "paused"
+          ? "resume"
+          : "pause"
+        : parsed.data.action,
   });
   if (!updated) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });

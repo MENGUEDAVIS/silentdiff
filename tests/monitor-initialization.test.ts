@@ -96,7 +96,7 @@ describe("Context.dev monitor baseline initialization", () => {
     expect(mutateUserSubscription).toHaveBeenCalledWith({
       id: subscription.id,
       userId: subscription.userId,
-      action: "toggle_pause",
+      action: "pause",
     });
   });
 });

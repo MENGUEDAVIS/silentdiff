@@ -80,6 +80,11 @@ export async function activateMonitorsForUser(params: {
     const binding = await params.repository.getContextMonitorBinding(
       document.sourceUrl,
     );
+    if (binding.pausedByAdmin)
+      throw new RepositoryError(
+        "KILL_SWITCH_ACTIVE",
+        "This source is paused by an administrator.",
+      );
     bindings.push({ document, binding });
   }
   const newMonitorCount = bindings.filter(

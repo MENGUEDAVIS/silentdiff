@@ -1,3 +1,8 @@
+import {
+  computeExpiryUtc,
+  renewalDate,
+  type SubscriptionAction,
+} from "@/domain/subscription";
 import { loadConfig } from "@/config";
 import { hashPassword, verifyPassword } from "@/application/passwords";
 import {
@@ -632,11 +637,10 @@ export function addUserSubscription(params: {
   }
   shared.subscriberCount += 1;
 
-  const expires = new Date(
-    Date.now() + store.settings.defaultWindowDays * 24 * 60 * 60 * 1000,
-  )
-    .toISOString()
-    .slice(0, 10);
+  const expires = computeExpiryUtc(
+    new Date(),
+    store.settings.defaultWindowDays,
+  ).toISOString();
 
   const sub: LiveSubscription = {
     id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -660,32 +664,36 @@ export function addUserSubscription(params: {
 export function mutateUserSubscription(params: {
   id: string;
   userId: string;
-  action: "renew" | "cancel" | "toggle_pause";
+  action: SubscriptionAction;
 }): LiveSubscription | null {
   const store = getStore();
   const target = store.subscriptions.find(
     (s) => s.id === params.id && s.ownerUserId === params.userId,
   );
-  if (!target) return null;
+  if (!target || target.status === "cancelled") return null;
+  if (
+    store.settings.killSwitchActive &&
+    (params.action === "renew" || params.action === "resume")
+  )
+    return null;
   if (params.action === "renew") {
     target.status = "active";
-    target.expiresAt = new Date(
-      Date.now() + store.settings.defaultWindowDays * 24 * 60 * 60 * 1000,
-    )
-      .toISOString()
-      .slice(0, 10);
+    target.expiresAt = renewalDate(
+      target.expiresAt,
+      store.settings.defaultWindowDays,
+      new Date(),
+    ).toISOString();
   } else if (params.action === "cancel") {
-    if (target.status !== "cancelled") {
-      target.status = "cancelled";
-      const shared = store.sharedSources.find(
-        (s) => s.id === target.sharedSourceId,
-      );
-      if (shared && shared.subscriberCount > 0) {
-        shared.subscriberCount -= 1;
-      }
+    target.status = "cancelled";
+    const shared = store.sharedSources.find(
+      (s) => s.id === target.sharedSourceId,
+    );
+    if (shared && shared.subscriberCount > 0) {
+      shared.subscriberCount -= 1;
     }
-  } else if (params.action === "toggle_pause") {
-    target.status = target.status === "paused" ? "active" : "paused";
+  } else {
+    if (Date.parse(target.expiresAt) <= Date.now()) return null;
+    target.status = params.action === "pause" ? "paused" : "active";
   }
   return { ...target };
 }

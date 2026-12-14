@@ -82,7 +82,7 @@ export async function initializeActivatedMonitorBaseline(params: {
         {
           id: params.activation.subscription.id,
           userId: params.userId,
-          action: "toggle_pause",
+          action: "pause",
         },
       );
       if (!pausedSubscription || pausedSubscription.status !== "paused") {
