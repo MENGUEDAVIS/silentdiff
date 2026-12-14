@@ -56,6 +56,10 @@ export function problemMessage(error: unknown, locale: Locale) {
       return fr
         ? "Saisissez un domaine comme stripe.com ou une entreprise du catalogue."
         : "Enter a domain such as stripe.com or a company in the catalogue.";
+    case "URL_FRAGMENT_ROUTE":
+      return fr
+        ? "Cette page dépend d’une navigation après le signe #. Collez un lien public qui ouvre directement le document."
+        : "This page relies on navigation after the # sign. Paste a public link that opens the document directly.";
     case "INVALID_URL":
       return fr
         ? "Saisissez l’adresse HTTPS d’une page publique."

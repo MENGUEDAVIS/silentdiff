@@ -4,6 +4,7 @@ import {
   cataloguePath,
   catalogueSelection,
   discoveryCategories,
+  directPath,
 } from "@/domain/discovery";
 import { validateAndNormalizePublicUrl } from "@/domain/url";
 
@@ -30,6 +31,7 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
     return z.string().uuid().safeParse(id).success ? prefix + id : null;
   }
   if (url.pathname === `/${locale}`) {
+    if (url.searchParams.get("direct") === "1") return directPath(locale);
     const domain = url.searchParams.get("company");
     if (!domain) return null;
     try {

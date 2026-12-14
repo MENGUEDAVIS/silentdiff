@@ -89,13 +89,17 @@ export default async function AuthenticatedWorkspacePage({
       }
       initialNotice={
         monitoring === "activated"
-          ? partial === "1"
+          ? config.demoMode
             ? safeLocale === "fr"
-              ? "Une partie des suivis sélectionnés est active. Consultez les détails dans votre espace."
-              : "Some selected monitors are active. Review the results in your workspace."
-            : safeLocale === "fr"
-              ? "Le suivi des pages sélectionnées est activé."
-              : "Monitoring is active for the selected pages."
+              ? "Suivi simulé. Aucun e-mail ne sera envoyé."
+              : "Simulated monitor. No email will be sent."
+            : partial === "1"
+              ? safeLocale === "fr"
+                ? "Une partie des suivis sélectionnés est active. Consultez les détails dans votre espace."
+                : "Some selected monitors are active. Review the results in your workspace."
+              : safeLocale === "fr"
+                ? "Suivi activé. La première lecture sert de référence. Les vérifications quotidiennes signalent ensuite les changements."
+                : "Monitoring is active. The first copy is the baseline. Daily checks report subsequent changes."
           : verified === "1" && profile.emailVerifiedAt
             ? safeLocale === "fr"
               ? "Votre adresse email a bien été vérifiée."

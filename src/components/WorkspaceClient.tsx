@@ -15,9 +15,14 @@ import type {
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { pendingLink, savePendingLink } from "@/components/pending-link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { PublicCatalogueCompany } from "@/data/catalogue";
-import { DOCUMENT_CATEGORIES, type DocumentCategory } from "@/domain/discovery";
+import {
+  directPath,
+  DOCUMENT_CATEGORIES,
+  type DocumentCategory,
+} from "@/domain/discovery";
 import type { Locale } from "@/i18n/messages";
 
 type TabKey = "watched" | "follow" | "changes" | "guide" | "profile";
@@ -48,6 +53,10 @@ export function WorkspaceClient(props: {
     initialChanges: changes,
   } = props;
   const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
+  const [hasPendingLink, setHasPendingLink] = useState(false);
+  useEffect(() => {
+    setHasPendingLink(Boolean(pendingLink()));
+  }, []);
   const [feedback, setFeedback] = useState<string | null>(
     props.initialNotice ?? null,
   );
@@ -63,7 +72,7 @@ export function WorkspaceClient(props: {
   const [companyName, setCompanyName] = useState("");
   const [documentTitle, setDocumentTitle] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
-  const [category, setCategory] = useState<DocumentCategory>("pricing");
+  const [category, setCategory] = useState<DocumentCategory>("tos");
 
   // Untouched preferences follow the server, including opt-outs from another tab.
   const [displayNameInput, setDisplayNameInput] = useState<string>();
@@ -142,9 +151,13 @@ export function WorkspaceClient(props: {
       setFilterQuery("");
       setSelectedSubId(subscription.id);
       setFeedback(
-        isFr
-          ? `Suivi enregistré pour ${companyName} · ${documentTitle}.`
-          : `Monitor saved for ${companyName} · ${documentTitle}.`,
+        props.demo
+          ? isFr
+            ? "Suivi simulé. Aucun e-mail ne sera envoyé."
+            : "Simulated monitor. No email will be sent."
+          : isFr
+            ? `Suivi activé pour ${companyName} · ${documentTitle}.`
+            : `Monitoring started for ${companyName} · ${documentTitle}.`,
       );
       setTab("watched");
     });
@@ -344,7 +357,11 @@ export function WorkspaceClient(props: {
               {profile.displayName}
             </div>
             <div style={{ marginBottom: 10 }}>{profile.email}</div>
-            <form method="post" action="/api/auth/logout">
+            <form
+              method="post"
+              action="/api/auth/logout"
+              onSubmit={() => savePendingLink(null)}
+            >
               <input type="hidden" name="locale" value={props.locale} />
               <button
                 type="submit"
@@ -424,11 +441,44 @@ export function WorkspaceClient(props: {
               </button>
             </div>
           )}
+          {hasPendingLink && !needsVerification && (
+            <div className="notice-inline" style={{ marginBottom: 18 }}>
+              <Link href={directPath(props.locale)}>
+                {isFr
+                  ? "Reprendre l’ajout de la page à suivre"
+                  : "Continue adding your page"}
+              </Link>{" "}
+              <button
+                type="button"
+                className="btn-pill btn-outline"
+                onClick={() => {
+                  savePendingLink(null);
+                  setHasPendingLink(false);
+                }}
+              >
+                {isFr ? "Annuler" : "Discard"}
+              </button>
+            </div>
+          )}
           {killSwitch && (
             <div className="notice-inline is-err" style={{ marginBottom: 18 }}>
               {isFr
                 ? "L’administrateur a suspendu les vérifications et l’activation de nouveaux suivis."
                 : "The administrator has paused checks and new monitor activations."}
+            </div>
+          )}
+          {!props.demo && !profile.emailAlertsEnabled && tab !== "profile" && (
+            <div className="notice-inline" style={{ marginBottom: 18 }}>
+              {isFr
+                ? "Les alertes par e-mail sont désactivées. Les changements restent visibles ici."
+                : "Email alerts are off. You can still see changes here."}{" "}
+              <button
+                type="button"
+                className="btn-pill btn-outline"
+                onClick={() => setTab("profile")}
+              >
+                {isFr ? "Gérer les alertes" : "Manage alerts"}
+              </button>
             </div>
           )}
           {feedback && (
@@ -737,6 +787,12 @@ export function WorkspaceClient(props: {
                               >
                                 {s.sourceUrl} · {isFr ? "Fin" : "Ends"}{" "}
                                 {date(s.expiresAt)}
+                                {!props.demo && (
+                                  <div>
+                                    {isFr ? "Dernière lecture" : "Last checked"}{" "}
+                                    · {date(s.lastCheckedAt)}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -944,8 +1000,8 @@ export function WorkspaceClient(props: {
                 }}
               >
                 {isFr
-                  ? "Saisissez le nom de l'entreprise, le titre du document et l'URL publique HTTPS à surveiller."
-                  : "Enter the company name, document title, and public HTTPS URL you want SilentDiff to watch."}
+                  ? "Pour suivre des CGU, collez le lien HTTPS des conditions. Seule cette page est surveillée. La première lecture sert de référence pour les vérifications quotidiennes."
+                  : "To track terms, paste the HTTPS link to the terms themselves. Only that page is monitored. The first copy is the baseline for daily checks."}
               </p>
 
               <form
@@ -1032,7 +1088,11 @@ export function WorkspaceClient(props: {
                     id="follow-url"
                     type="url"
                     required
-                    placeholder="https://example.com/pricing"
+                    placeholder={
+                      isFr
+                        ? "https://exemple.com/cgu"
+                        : "https://example.com/terms"
+                    }
                     value={sourceUrl}
                     onChange={(e) => setSourceUrl(e.target.value)}
                     className="domain-input"

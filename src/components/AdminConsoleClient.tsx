@@ -14,6 +14,7 @@ import type {
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { savePendingLink } from "@/components/pending-link";
 import { PopularSourcePicker } from "@/components/PopularSourcePicker";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Locale } from "@/i18n/messages";
@@ -480,7 +481,11 @@ export function AdminConsoleClient(props: {
             <div style={{ color: "var(--text-muted)", marginBottom: 10 }}>
               {profile.email}
             </div>
-            <form method="post" action="/api/auth/logout">
+            <form
+              method="post"
+              action="/api/auth/logout"
+              onSubmit={() => savePendingLink(null)}
+            >
               <input type="hidden" name="locale" value={props.locale} />
               <button
                 type="submit"

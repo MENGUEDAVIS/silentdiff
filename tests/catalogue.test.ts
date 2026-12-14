@@ -11,7 +11,12 @@ import {
   toggleSharedSourceStatus,
 } from "@/application/runtime-state";
 import { authDestination } from "@/application/auth-destination";
-import { cataloguePath, catalogueSelection } from "@/domain/discovery";
+import {
+  cataloguePath,
+  catalogueSelection,
+  directPath,
+  documentLink,
+} from "@/domain/discovery";
 import {
   catalogueIcon,
   POPULAR_SOURCES,
@@ -299,6 +304,58 @@ describe("Catalogue and simulated monitoring", () => {
     ).toBe(401);
     expect(network).not.toHaveBeenCalled();
   });
+  it("previews an exact CGU link outside the catalogue without a paid request or public listing", async () => {
+    vi.mocked(requestSession).mockResolvedValue(null);
+    const network = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected network call"));
+    expect(documentLink("example.org")).toBeNull();
+    expect(documentLink("https://example.org/")).toBeNull();
+    expect(documentLink("example.org", true)).toBe("https://example.org");
+    expect(documentLink("example.org?document=terms")).toBe(
+      "https://example.org?document=terms",
+    );
+    const url = documentLink(" example.org/fr/cgu?region=cm#section ");
+    const preview = (url: string | null) =>
+      discover(post({ mode: "direct", url, preview: true }));
+    expect(await (await preview(url)).json()).toMatchObject({
+      domain: "example.org",
+      candidates: [
+        {
+          officialUrl: "https://example.org/fr/cgu?region=cm",
+          category: "tos",
+          verifiedBy: "user_supplied",
+        },
+      ],
+    });
+    for (const link of [
+      "example.org/fr/conditions-générales-d’utilisation",
+      "example.org?document=terms",
+    ]) {
+      expect(await (await preview(documentLink(link))).json()).toMatchObject({
+        candidates: [{ category: "tos" }],
+      });
+    }
+    expect(
+      await (await preview(documentLink("https://example.org/#/cgu"))).json(),
+    ).toEqual({ error: "URL_FRAGMENT_ROUTE" });
+    for (const unsafe of [
+      "https://example.org/cgu?region=" + "é".repeat(360),
+      "https://localhost/cgu",
+      "https://127.0.0.1/cgu",
+      "https://x:y@example.org/terms",
+      "http://example.org/cgu",
+    ]) {
+      expect((await preview(unsafe)).status).toBe(400);
+    }
+    expect(
+      authDestination("/fr?direct=1&url=https://example.org/fr/cgu", "fr"),
+    ).toBe(directPath("fr"));
+    expect(network).not.toHaveBeenCalled();
+    expect(repository.reserveDiscoveryCredits).not.toHaveBeenCalled();
+    expect(repository.upsertDiscoveredDocuments).not.toHaveBeenCalled();
+  });
+
   it("stores only selected catalogue entries in demo and labels supplied links without fetching them", async () => {
     vi.stubEnv("SILENTDIFF_DEMO_MODE", "true");
     vi.mocked(requestSession).mockResolvedValue({

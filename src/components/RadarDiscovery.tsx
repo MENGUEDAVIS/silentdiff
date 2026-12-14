@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
 import { ApiError, problemMessage, requestApi } from "@/components/api";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { pendingLink, savePendingLink } from "@/components/pending-link";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { catalogueIcon } from "@/data/popular-sources";
 import {
   buildDiscoveryOutcome,
   cataloguePath,
+  directPath,
+  documentLink,
   DocumentCandidateSchema,
   type DocumentCategory,
   type DiscoveryOutcome,
@@ -35,6 +38,7 @@ export function RadarDiscovery({
   demo,
   role,
   initialDomain,
+  initialDirect = false,
   initialCategories,
   initialResults,
   initialSelection = [],
@@ -44,17 +48,22 @@ export function RadarDiscovery({
   demo: boolean;
   role?: "user" | "instance_admin";
   initialDomain: string;
+  initialDirect?: boolean;
   initialCategories: readonly DocumentCategory[];
   initialResults: readonly VerifiedDocumentCandidate[];
   initialSelection?: readonly string[];
   verificationPending: boolean;
 }) {
   const isFr = locale === "fr";
-  const [domain, setDomain] = useState(initialDomain || "stripe.com");
+  const [domain, setDomain] = useState(
+    initialDirect ? "" : initialDomain || "stripe.com",
+  );
   const [selectedCats, setSelectedCats] = useState<DocumentCategory[]>(
     initialCategories.slice(0, 2),
   );
-  const [directMode, setDirectMode] = useState(false);
+  const [explicitLink, setExplicitLink] = useState(initialDirect);
+  const link = documentLink(domain, explicitLink);
+  const directMode = explicitLink || !!link;
   const [step, setStep] = useState<"start" | "loading" | "results">(
     initialResults.length ? "results" : "start",
   );
@@ -73,6 +82,18 @@ export function RadarDiscovery({
   const [activated, setActivated] = useState<string[]>([]);
   const [login, setLogin] = useState<string | null>(null);
   const [verify, setVerify] = useState(verificationPending);
+  useEffect(() => {
+    if (!initialDirect) return;
+    const pending = pendingLink();
+    if (pending) setDomain(pending);
+    if (pending === undefined) {
+      setDiscoveryError(
+        isFr
+          ? "Collez à nouveau le lien de la page."
+          : "Paste the page link again.",
+      );
+    }
+  }, [initialDirect, isFr]);
   const soleResultUrl =
     outcome?.status === "found" && outcome.candidates.length === 1
       ? outcome.candidates[0]?.officialUrl
@@ -85,10 +106,19 @@ export function RadarDiscovery({
   }
   function showFailure(error: unknown) {
     if (error instanceof ApiError) {
+      if (
+        directMode &&
+        soleResultUrl &&
+        (error.code === "UNAUTHORIZED" ||
+          error.code === "EMAIL_VERIFICATION_REQUIRED")
+      ) {
+        savePendingLink(soleResultUrl);
+      }
       if (error.code === "UNAUTHORIZED") {
         const company = error.domain ?? outcome?.domain;
-        const next =
-          company && !directMode
+        const next = directMode
+          ? directPath(locale)
+          : company
             ? cataloguePath(locale, company, selectedCats, selectedDocIds)
             : null;
         setLogin(
@@ -122,13 +152,22 @@ export function RadarDiscovery({
         z.object({
           domain: z.string(),
           candidates: z.array(DocumentCandidateSchema),
+          partial: z.boolean().optional(),
         }),
         "POST",
-        directMode
-          ? { mode: "direct", url: domain.trim() }
+        link
+          ? { mode: "direct", url: link, preview: true }
           : { mode: "domain", domain: domain.trim(), categories: selectedCats },
       );
       setOutcome(buildDiscoveryOutcome(data.domain, data.candidates));
+      if (data.partial)
+        setDiscoveryError(
+          isFr
+            ? "La recherche est incomplète. Vous pouvez suivre les pages trouvées ou coller le lien de la page manquante."
+            : "Search was incomplete. You can monitor the pages found or paste the missing page link.",
+        );
+      if (link && data.candidates[0])
+        setSelectedDocIds([data.candidates[0].id]);
       setStep("results");
     } catch (error) {
       showFailure(error);
@@ -151,7 +190,22 @@ export function RadarDiscovery({
     const docs = outcome.candidates.filter((d) =>
       selectedDocIds.includes(d.id),
     );
+    const first = docs[0];
     if (role !== "user") {
+      if (first?.verifiedBy === "user_supplied") {
+        const loginPath = `/${locale}/login?next=${encodeURIComponent(directPath(locale))}`;
+        if (!savePendingLink(first.officialUrl)) {
+          setDiscoveryError(
+            isFr
+              ? "Reconnectez-vous puis collez à nouveau le lien."
+              : "Sign in and paste the link again.",
+          );
+          setLogin(loginPath);
+          return;
+        }
+        window.location.assign(loginPath);
+        return;
+      }
       window.location.assign(
         `/${locale}/login?next=${encodeURIComponent(
           cataloguePath(
@@ -167,19 +221,19 @@ export function RadarDiscovery({
     setActivationBusy(true);
     resetMessages();
     try {
-      const first = docs[0];
-      if (demo && first?.verifiedBy === "user_supplied") {
+      if (first?.verifiedBy === "user_supplied") {
         await requestApi(
           "/api/app/subscriptions",
           z.object({ subscription: z.object({ id: z.string() }) }),
           "POST",
           {
-            companyName: outcome.domain,
+            companyName: outcome.domain.slice(0, 120),
             documentTitle: first.title,
             category: first.category,
             sourceUrl: first.officialUrl,
           },
         );
+        savePendingLink(null);
       } else {
         const result = await requestApi(
           "/api/app/monitors",
@@ -260,14 +314,14 @@ export function RadarDiscovery({
                 style={{ display: "block", fontWeight: 600, marginBottom: 8 }}
               >
                 {isFr
-                  ? "Quelle entreprise souhaitez-vous suivre ?"
-                  : "Which company would you like to follow?"}
+                  ? "Quel site ou quelle page souhaitez-vous suivre ?"
+                  : "Which site or page would you like to follow?"}
               </label>
               <input
                 id="radar-domain-input"
                 type="text"
                 value={domain}
-                maxLength={directMode ? 2048 : 255}
+                maxLength={2048}
                 onKeyDown={(event) => {
                   if (
                     event.key === "Enter" &&
@@ -283,8 +337,8 @@ export function RadarDiscovery({
                   directMode
                     ? "https://stripe.com/legal/ssa"
                     : isFr
-                      ? "Entrez un domaine, comme stripe.com ou openai.com"
-                      : "Enter a company domain, such as stripe.com or openai.com"
+                      ? "Ex. stripe.com ou exemple.com/cgu"
+                      : "E.g. stripe.com or example.com/terms"
                 }
                 className="domain-input"
               />
@@ -347,9 +401,13 @@ export function RadarDiscovery({
                 className="btn-pill btn-accent"
                 style={{ width: "100%", padding: "13px 20px" }}
               >
-                {isFr
-                  ? "Découvrir les documents officiels →"
-                  : "Discover official documents →"}
+                {directMode
+                  ? isFr
+                    ? "Afficher cette page à suivre →"
+                    : "Preview this page →"
+                  : isFr
+                    ? "Découvrir les documents officiels →"
+                    : "Discover official documents →"}
               </button>
               <div
                 style={{
@@ -359,14 +417,16 @@ export function RadarDiscovery({
                   color: "var(--text-secondary)",
                 }}
               >
-                {isFr
-                  ? "Vous avez déjà le lien exact ? "
-                  : "Already have an exact link? "}
+                {!directMode &&
+                  (isFr
+                    ? "Vous avez déjà le lien exact ? "
+                    : "Already have an exact link? ")}
                 <button
                   type="button"
                   onClick={() => {
                     resetMessages();
-                    setDirectMode((v) => !v);
+                    if (directMode) savePendingLink(null);
+                    setExplicitLink(!directMode);
                     setDomain("");
                   }}
                   style={{
@@ -445,9 +505,13 @@ export function RadarDiscovery({
               {outcome.status === "found" ? (
                 <>
                   <h2 style={{ margin: "0 0 6px", fontSize: "1.2rem" }}>
-                    {isFr
-                      ? "Choisissez les pages à suivre"
-                      : "Choose pages to follow"}
+                    {directMode
+                      ? isFr
+                        ? "Confirmez la page à suivre"
+                        : "Confirm the page to monitor"
+                      : isFr
+                        ? "Choisissez les pages à suivre"
+                        : "Choose pages to follow"}
                   </h2>
                   <div className="candidate-list">
                     {outcome.candidates.map((doc) => {
@@ -557,7 +621,19 @@ export function RadarDiscovery({
                   </strong>{" "}
                   {isFr
                     ? "Essayez un autre thème ou indiquez l'URL HTTPS exacte de la page."
-                    : "Try another topic or provide the exact HTTPS page URL."}
+                    : "Try another topic or provide the exact HTTPS page URL."}{" "}
+                  <button
+                    type="button"
+                    className="btn-pill btn-outline"
+                    onClick={() => {
+                      resetMessages();
+                      setExplicitLink(true);
+                      setDomain("");
+                      setStep("start");
+                    }}
+                  >
+                    {isFr ? "Saisir le lien de la page" : "Enter a page link"}
+                  </button>
                 </div>
               )}
             </div>
@@ -604,7 +680,8 @@ export function RadarDiscovery({
               onClick={() => {
                 resetMessages();
                 setDomain(c.domain);
-                setDirectMode(false);
+                savePendingLink(null);
+                setExplicitLink(false);
                 setStep("start");
               }}
             >

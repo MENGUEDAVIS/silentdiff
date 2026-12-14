@@ -10,6 +10,27 @@ export const DOCUMENT_CATEGORIES = [
 
 export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
 
+// A company search targets a host. Never discard the path or query of a
+// document pasted into that same field. The server validates the full URL.
+export function documentLink(input: string, explicit = false): string | null {
+  const value = input.trim();
+  if (!value) return null;
+  const raw = /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
+    ? value
+    : `https://${value}`;
+  if (explicit) return raw;
+  try {
+    const url = new URL(raw);
+    return url.pathname !== "/" || url.search || url.hash ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function directPath(locale: "en" | "fr") {
+  return `/${locale}?direct=1#explore`;
+}
+
 export const DocumentCandidateSchema = z.object({
   id: z.string().min(1),
   title: z.string(),
@@ -29,6 +50,23 @@ export const DocumentCandidateSchema = z.object({
 export type VerifiedDocumentCandidate = Readonly<
   z.infer<typeof DocumentCandidateSchema>
 >;
+
+// Leave room for every requested topic, preserving the publisher's order.
+export function limitCandidates(items: readonly VerifiedDocumentCandidate[]) {
+  const limit = 6;
+  if (items.length <= limit) return items;
+  const categories = new Set<DocumentCategory>();
+  const selected = new Set<VerifiedDocumentCandidate>();
+  for (const item of items) {
+    if (!categories.has(item.category)) selected.add(item);
+    categories.add(item.category);
+  }
+  for (const item of items) {
+    if (selected.size === limit) break;
+    selected.add(item);
+  }
+  return items.filter((item) => selected.has(item));
+}
 
 export type DiscoveryOutcome =
   | {

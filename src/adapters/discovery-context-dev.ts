@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type {
-  DocumentCategory,
-  VerifiedDocumentCandidate,
+import {
+  limitCandidates,
+  type DocumentCategory,
+  type VerifiedDocumentCandidate,
 } from "@/domain/discovery";
 import { belongsToDomain, validateAndNormalizePublicUrl } from "@/domain/url";
 
@@ -47,7 +48,7 @@ const ScrapeResponseSchema = z.object({
 });
 
 const CATEGORY_SEARCH_TERMS: Readonly<Record<DocumentCategory, string>> = {
-  tos: '"terms of service" OR "terms of use" OR "user agreement"',
+  tos: '"terms of service" OR "terms of use" OR "user agreement" OR "CGU" OR "conditions générales"',
   privacy: '"privacy policy" OR "data protection" OR "privacy notice"',
   pricing: "pricing OR plans OR prices OR premium OR billing",
   api: "API OR developer documentation OR technical docs",
@@ -56,7 +57,7 @@ const CATEGORY_SEARCH_TERMS: Readonly<Record<DocumentCategory, string>> = {
 };
 
 const CATEGORY_PATTERNS: Readonly<Record<DocumentCategory, RegExp>> = {
-  tos: /terms?[-\s_/]*(of[-\s_/]*)?(service|use)|user[-\s_/]*agreement|conditions?[-\s_/]*(of[-\s_/]*)?use|conditions? (?:générales|d.utilisation)/i,
+  tos: /terms?[-\s_/]*(of[-\s_/]*)?(service|use)|terms?[-\s_]+(?:and|&)[-\s_]+conditions?|\/terms(?:$|[.\s/_-])|user[-\s_/]*agreement|conditions?[-\s_/]*(of[-\s_/]*)?use|conditions?[-\s_/]+(?:g[ée]n[ée]rales?|d['’\s_-]utilisation)|(?:^|[^a-z0-9])(?:cgu|cgv|tos)(?:$|[^a-z0-9])/i,
   privacy:
     /privacy|data[-\s_/]*(protection|processing)|confidentiality|confidentialité/i,
   pricing:
@@ -77,6 +78,16 @@ export interface ContextDevDiscoveryOptions {
 export interface ContextDevDiscoveryResult {
   readonly candidates: readonly VerifiedDocumentCandidate[];
   readonly creditsUsed: number;
+  readonly partial?: boolean;
+}
+
+class DiscoveryUnavailable extends Error {
+  constructor(
+    message: string,
+    readonly creditsUsed = 0,
+  ) {
+    super(message);
+  }
 }
 
 export class ContextDevDiscoveryProvider {
@@ -99,31 +110,56 @@ export class ContextDevDiscoveryProvider {
   public async discover(params: {
     readonly domain: string;
     readonly categories: readonly DocumentCategory[];
+    readonly hasExisting?: boolean;
   }): Promise<ContextDevDiscoveryResult> {
     const candidates = new Map<string, VerifiedDocumentCandidate>();
+    const found = new Set<DocumentCategory>();
     let creditsUsed = 0;
 
-    for (const category of params.categories) {
-      const response = await this.search(params.domain, category);
-      creditsUsed += response.creditsUsed;
-      for (const result of response.results) {
-        const candidate = toCandidate(result, params.domain, category);
-        if (candidate) candidates.set(candidate.officialUrl, candidate);
-      }
-    }
-
-    if (candidates.size === 0) {
-      const response = await this.mapDomain(params.domain);
-      creditsUsed += response.creditsUsed;
-      for (const result of response.results) {
-        for (const category of params.categories) {
+    const hasResults = () => candidates.size > 0 || params.hasExisting === true;
+    let partial = false;
+    try {
+      for (const category of params.categories) {
+        const response = await this.search(
+          params.domain,
+          category,
+          hasResults(),
+        );
+        creditsUsed += response.creditsUsed;
+        for (const result of response.results) {
           const candidate = toCandidate(result, params.domain, category);
-          if (candidate) candidates.set(candidate.officialUrl, candidate);
+          if (candidate) {
+            found.add(category);
+            candidates.set(candidate.officialUrl, candidate);
+          }
         }
       }
+
+      const missing = params.categories.filter(
+        (category) => !found.has(category),
+      );
+      if (missing.length) {
+        const response = await this.mapDomain(params.domain, hasResults());
+        creditsUsed += response.creditsUsed;
+        for (const result of response.results) {
+          for (const category of missing) {
+            const candidate = toCandidate(result, params.domain, category);
+            if (candidate) candidates.set(candidate.officialUrl, candidate);
+          }
+        }
+      }
+    } catch (error) {
+      if (!hasResults() || !(error instanceof DiscoveryUnavailable))
+        throw error;
+      creditsUsed += error.creditsUsed;
+      partial = true;
     }
 
-    return { candidates: [...candidates.values()].slice(0, 6), creditsUsed };
+    return {
+      candidates: limitCandidates([...candidates.values()]),
+      creditsUsed,
+      partial,
+    };
   }
 
   public async discoverDirect(rawUrl: string): Promise<{
@@ -148,10 +184,12 @@ export class ContextDevDiscoveryProvider {
     const domain = url.hostname.replace(/^www\./, "");
     const title =
       parsed.data.metadata?.title ||
-      humanizePath(url.pathname) ||
+      humanizePath(documentPath(url)) ||
       humanizeDomain(domain);
     const description = parsed.data.metadata?.description ?? "";
-    const category = inferCategory(`${title} ${url.pathname} ${description}`);
+    const category = inferCategory(
+      `${title} ${documentPath(url)} ${description}`,
+    );
     return {
       candidate: toCandidate(
         { url: url.toString(), title, description },
@@ -166,12 +204,14 @@ export class ContextDevDiscoveryProvider {
   private async search(
     domain: string,
     category: DocumentCategory,
+    optional: boolean,
   ): Promise<{
     readonly results: readonly SearchResult[];
     readonly creditsUsed: number;
   }> {
     const response = await this.request("/web/search", {
       method: "POST",
+      optional,
       body: JSON.stringify({
         query: `site:${domain} (${CATEGORY_SEARCH_TERMS[category]})`,
         numResults: 10,
@@ -179,8 +219,9 @@ export class ContextDevDiscoveryProvider {
     });
     const parsed = SearchResponseSchema.safeParse(response.body);
     if (!parsed.success) {
-      throw new Error(
+      throw new DiscoveryUnavailable(
         "Context.dev web-search returned an unexpected response.",
+        response.creditsUsed,
       );
     }
     return {
@@ -193,7 +234,10 @@ export class ContextDevDiscoveryProvider {
     };
   }
 
-  private async mapDomain(domain: string): Promise<{
+  private async mapDomain(
+    domain: string,
+    optional: boolean,
+  ): Promise<{
     readonly results: readonly SearchResult[];
     readonly creditsUsed: number;
   }> {
@@ -201,10 +245,16 @@ export class ContextDevDiscoveryProvider {
     url.searchParams.set("domain", domain);
     url.searchParams.set("includeSubdomains", "true");
     url.searchParams.set("maxLinks", "200");
-    const response = await this.request(url.toString(), { method: "GET" });
+    const response = await this.request(url.toString(), {
+      method: "GET",
+      optional,
+    });
     const parsed = MapResponseSchema.safeParse(response.body);
     if (!parsed.success) {
-      throw new Error("Context.dev web-map returned an unexpected response.");
+      throw new DiscoveryUnavailable(
+        "Context.dev web-map returned an unexpected response.",
+        response.creditsUsed,
+      );
     }
     return {
       results: parsed.data.urls.map((entry) =>
@@ -222,11 +272,26 @@ export class ContextDevDiscoveryProvider {
 
   private async request(
     pathOrUrl: string,
-    init: { readonly method: "GET" | "POST"; readonly body?: string },
+    init: {
+      readonly method: "GET" | "POST";
+      readonly body?: string;
+      readonly optional?: boolean;
+    },
   ): Promise<{ readonly body: unknown; readonly creditsUsed: number }> {
     // Reserve before each independently billed request. Keep the reservation
     // when an interrupted response leaves the cost unknown.
-    const settle = await this.options.reserveRequest?.();
+    const settle = await this.options
+      .reserveRequest?.()
+      .catch((error: unknown) => {
+        if (
+          init.optional &&
+          error instanceof Error &&
+          "code" in error &&
+          (error.code === "BUDGET_EXCEEDED" || error.code === "RATE_LIMITED")
+        )
+          throw new DiscoveryUnavailable("Discovery reservation denied.");
+        throw error;
+      });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -245,7 +310,9 @@ export class ContextDevDiscoveryProvider {
           body: init.body,
           signal: controller.signal,
         },
-      );
+      ).catch(() => {
+        throw new DiscoveryUnavailable("Context.dev could not be reached.");
+      });
       if (!response.ok) {
         if (
           response.headers.get("x-credits-used") === "0" ||
@@ -255,7 +322,7 @@ export class ContextDevDiscoveryProvider {
         ) {
           await settle?.(0);
         }
-        throw new Error(
+        throw new DiscoveryUnavailable(
           `Context.dev discovery failed with HTTP ${response.status}.`,
         );
       }
@@ -322,7 +389,8 @@ function toCandidate(
     return null;
   }
 
-  const identity = `${result.title} ${parsedUrl.pathname} ${result.description}`;
+  const path = documentPath(parsedUrl);
+  const identity = `${result.title} ${path} ${result.description}`;
   if (
     verifiedBy !== "provider_verified" &&
     !matchesDocumentCategory(requestedCategory, identity)
@@ -333,9 +401,7 @@ function toCandidate(
 
   const officialUrl = canonicalUrl;
   const title =
-    result.title.trim() ||
-    humanizePath(parsedUrl.pathname) ||
-    humanizeDomain(domain);
+    result.title.trim() || humanizePath(path) || humanizeDomain(domain);
   return {
     id: `discovered-${createHash("sha256").update(officialUrl).digest("hex")}`,
     title: title.slice(0, 160),
@@ -349,11 +415,22 @@ function toCandidate(
   };
 }
 
-function humanizePath(pathname: string): string {
+export function documentPath(url: URL): string {
+  const document = url.searchParams.get("document");
+  if (url.pathname === "/" && document && /^[a-z0-9_-]{1,80}$/i.test(document))
+    return `/${document}`;
+  try {
+    return decodeURIComponent(url.pathname);
+  } catch {
+    return url.pathname;
+  }
+}
+
+export function humanizePath(pathname: string): string {
   const segment = pathname.split("/").filter(Boolean).at(-1) ?? "";
   return segment
     .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+    .replace(/(?<![\p{L}\p{N}])\p{L}/gu, (letter) => letter.toUpperCase());
 }
 
 function humanizeDomain(domain: string): string {
@@ -368,7 +445,7 @@ export function matchesDocumentCategory(
   return CATEGORY_PATTERNS[category].test(identity);
 }
 
-function inferCategory(identity: string): DocumentCategory {
+export function inferCategory(identity: string): DocumentCategory {
   return (
     (Object.keys(CATEGORY_PATTERNS) as DocumentCategory[]).find((key) =>
       CATEGORY_PATTERNS[key].test(identity),

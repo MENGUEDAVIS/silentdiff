@@ -125,6 +125,13 @@ export function validateAndNormalizePublicUrl(
     );
   }
 
+  // Hash routers render a different page that the HTTPS reader cannot fetch.
+  if (/^#[!/]/.test(parsed.hash)) {
+    throw new UnsafeUrlError(
+      "URL_FRAGMENT_ROUTE",
+      "A client-side route requires a document URL accessible over HTTPS.",
+    );
+  }
   // Canonicalize without stripping meaningful query parameters or regional paths
   parsed.hash = "";
   parsed.hostname = hostname;
@@ -135,6 +142,8 @@ export function validateAndNormalizePublicUrl(
     parsed.port = "";
   }
   const canonicalUrl = parsed.toString();
+  if (canonicalUrl.length > MAX_URL_LENGTH)
+    throw new UnsafeUrlError("URL_INVALID_LENGTH", "Encoded URL is too long.");
   const configFingerprint = createHash("sha256")
     .update(`v1|page|exact|${canonicalUrl}`, "utf8")
     .digest("hex");

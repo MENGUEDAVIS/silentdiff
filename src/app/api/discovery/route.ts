@@ -7,6 +7,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ContextDevDiscoveryProvider,
+  humanizePath,
+  inferCategory,
+  documentPath,
   matchesDocumentCategory,
 } from "@/adapters/discovery-context-dev";
 import { loadConfig } from "@/config";
@@ -14,6 +17,7 @@ import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { RepositoryError } from "@/db/repository";
 import {
   DOCUMENT_CATEGORIES,
+  limitCandidates,
   type DocumentCategory,
   type VerifiedDocumentCandidate,
 } from "@/domain/discovery";
@@ -35,6 +39,7 @@ const DiscoveryRequestSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("direct"),
     url: z.string().trim().url().max(2048),
+    preview: z.boolean().optional(),
   }),
 ]);
 
@@ -64,6 +69,35 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
+    if (
+      parsed.data.mode === "direct" &&
+      (parsed.data.preview || config.demoMode)
+    ) {
+      // A supplied link is only a preview. The authenticated subscription
+      // endpoint validates DNS, reserves credits and captures the first copy.
+      const { hostname, canonicalUrl } = validateAndNormalizePublicUrl(
+        parsed.data.url,
+      );
+      const url = new URL(canonicalUrl);
+      const path = documentPath(url);
+      const title = humanizePath(path).trim();
+      const supplied: VerifiedDocumentCandidate = {
+        id: "direct",
+        title: (title || hostname).slice(0, 160),
+        category: inferCategory(path),
+        officialUrl: canonicalUrl,
+        description: "",
+        locale: "en",
+        region: "Global",
+        alreadyMonitored: false,
+        verifiedBy: "user_supplied",
+      };
+      return NextResponse.json({
+        domain: hostname,
+        candidates: [supplied],
+        simulated: config.demoMode,
+      });
+    }
     if (!session || session.role !== "user") {
       if (parsed.data.mode === "domain") {
         const domain = normalizeDomain(parsed.data.domain);
@@ -105,25 +139,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     if (parsed.data.mode === "direct") {
       const normalized = validateAndNormalizePublicUrl(parsed.data.url);
-      if (!repository) {
-        const supplied: VerifiedDocumentCandidate = {
-          id: "demo-direct",
-          title: normalized.hostname,
-          category: "other",
-          officialUrl: normalized.canonicalUrl,
-          description: "",
-          locale: "en",
-          region: "Global",
-          alreadyMonitored: false,
-          verifiedBy: "user_supplied",
-        };
-        return NextResponse.json({
-          domain: normalized.hostname,
-          candidates: [supplied],
-          simulated: true,
-        });
-      }
-      if (!provider) {
+      if (!provider || !repository) {
         return NextResponse.json(
           { error: "CONTEXT_DEV_NOT_CONFIGURED" },
           { status: 503 },
@@ -183,7 +199,7 @@ export async function POST(request: Request): Promise<NextResponse> {
             document.curated ||
             matchesDocumentCategory(
               document.category,
-              `${document.documentTitle} ${new URL(document.canonicalUrl).pathname} ${document.description}`,
+              `${document.documentTitle} ${documentPath(new URL(document.canonicalUrl))} ${document.description}`,
             ),
         )
       : demoCatalogueSources()
@@ -214,7 +230,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
     const newlyDiscovered =
       missingCategories.length > 0 && provider
-        ? await provider.discover({ domain, categories: missingCategories })
+        ? await provider.discover({
+            domain,
+            categories: missingCategories,
+            hasExisting:
+              catalogue.candidates.length > 0 || persistedExisting.length > 0,
+          })
         : { candidates: [] };
     const records = repository
       ? await repository.upsertDiscoveredDocuments(
@@ -254,11 +275,14 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     return NextResponse.json({
       domain,
-      candidates: [...candidates.values()].slice(0, 6),
+      candidates: limitCandidates([...candidates.values()]),
+      partial: "partial" in newlyDiscovered && newlyDiscovered.partial,
       source: firstCall ? "catalogue" : "context_dev",
     });
   } catch (error) {
     if (error instanceof UnsafeUrlError) {
+      if (error.code === "URL_FRAGMENT_ROUTE")
+        return NextResponse.json({ error: error.code }, { status: 400 });
       return NextResponse.json(
         {
           error:

@@ -182,7 +182,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: err.code }, { status });
     }
     if (err instanceof UnsafeUrlError)
-      return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
+      return NextResponse.json(
+        {
+          error:
+            err.code === "URL_FRAGMENT_ROUTE" ? err.code : "INVALID_SOURCE",
+        },
+        { status: 400 },
+      );
     return NextResponse.json(
       { error: "MONITOR_ACTIVATION_FAILED" },
       { status: 503 },

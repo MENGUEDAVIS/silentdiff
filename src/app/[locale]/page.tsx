@@ -14,6 +14,7 @@ import { getRuntimePostgresRepository } from "@/db/runtime";
 import {
   discoveryCategories,
   cataloguePath,
+  directPath,
   catalogueSelection,
 } from "@/domain/discovery";
 import { authDestination } from "@/application/auth-destination";
@@ -22,6 +23,7 @@ import { isLocale, MESSAGES } from "@/i18n/messages";
 interface PageProps {
   searchParams: Promise<{
     company?: string;
+    direct?: string;
     categories?: string;
     selected?: string;
     verification?: string;
@@ -81,8 +83,11 @@ export default async function LocalizedHomePage({
   const query = await searchParams;
   const categories = discoveryCategories(query.categories, 3);
   const selected = catalogueSelection(query.selected);
+  const direct = query.direct === "1";
   const domain =
-    typeof query.company === "string" ? query.company.trim().toLowerCase() : "";
+    !direct && typeof query.company === "string"
+      ? query.company.trim().toLowerCase()
+      : "";
   const initialDomain =
     domain && authDestination(cataloguePath(locale, domain, categories), locale)
       ? domain
@@ -97,12 +102,15 @@ export default async function LocalizedHomePage({
       ).candidates
     : [];
   const resume = (language: "fr" | "en") =>
-    initialDomain
-      ? cataloguePath(language, initialDomain, categories, selected)
-      : `/${language}`;
-  const login = initialDomain
-    ? `/${locale}/login?next=${encodeURIComponent(resume(locale))}`
-    : `/${locale}/login`;
+    direct
+      ? directPath(language)
+      : initialDomain
+        ? cataloguePath(language, initialDomain, categories, selected)
+        : `/${language}`;
+  const login =
+    direct || initialDomain
+      ? `/${locale}/login?next=${encodeURIComponent(resume(locale))}`
+      : `/${locale}/login`;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -219,6 +227,7 @@ export default async function LocalizedHomePage({
               demo={config.demoMode}
               role={session?.role}
               initialDomain={initialDomain}
+              initialDirect={direct}
               initialCategories={categories}
               initialResults={initialResults}
               initialSelection={selected}
