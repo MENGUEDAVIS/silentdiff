@@ -54,8 +54,7 @@ export type BaselineTransitionDecision =
       readonly action: "preserve_baseline";
       readonly comparable: false;
       readonly changeClassification:
-        | "insufficient_evidence"
-        | "incomparable_capture_quality";
+        "insufficient_evidence" | "incomparable_capture_quality";
       readonly nextBaseline: DocumentCaptureRecord | null;
       readonly diff: null;
       readonly reason: string;
@@ -104,14 +103,26 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
   const text = input.extractedText.trim();
   const html = input.rawHtml;
 
-  if (input.httpStatus === null || input.httpStatus >= 500 || input.httpStatus === 404 || input.httpStatus === 410) {
-    diagnostics.push(`HTTP status ${String(input.httpStatus)} indicates source unavailable.`);
-    return { quality: "source_unavailable", diagnostics };
+  if (
+    input.httpStatus === 401 ||
+    input.httpStatus === 403 ||
+    input.httpStatus === 429
+  ) {
+    diagnostics.push(
+      `HTTP status ${input.httpStatus} indicates restricted access or rate limiting.`,
+    );
+    return { quality: "access_restricted", diagnostics };
   }
 
-  if (input.httpStatus === 401 || input.httpStatus === 403 || input.httpStatus === 429) {
-    diagnostics.push(`HTTP status ${input.httpStatus} indicates restricted access or rate limiting.`);
-    return { quality: "access_restricted", diagnostics };
+  if (input.httpStatus !== 200) {
+    diagnostics.push(
+      `HTTP ${String(input.httpStatus)} did not return a complete document.`,
+    );
+    return {
+      quality:
+        input.httpStatus === 206 ? "partial_capture" : "source_unavailable",
+      diagnostics,
+    };
   }
 
   for (const pat of RESTRICTED_PATTERNS) {
@@ -128,27 +139,37 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
   const hasJsShell = JS_SHELL_PATTERNS.some((pat) => pat.test(html));
 
   if (html.trim().length > 0 && text.length === 0) {
-    diagnostics.push("Raw HTML received but text extraction produced empty output.");
+    diagnostics.push(
+      "Raw HTML received but text extraction produced empty output.",
+    );
     return {
-      quality: hasJsShell ? "dynamic_content_unavailable" : "content_extraction_failed",
+      quality: hasJsShell
+        ? "dynamic_content_unavailable"
+        : "content_extraction_failed",
       diagnostics,
     };
   }
 
   if (text.length < 80) {
-    diagnostics.push(`Extracted text is too short (${text.length} chars) for reliable comparison.`);
+    diagnostics.push(
+      `Extracted text is too short (${text.length} chars) for reliable comparison.`,
+    );
     if (hasJsShell) {
       return { quality: "dynamic_content_unavailable", diagnostics };
     }
     return {
-      quality: isArchive ? "historical_evidence_insufficient" : "partial_capture",
+      quality: isArchive
+        ? "historical_evidence_insufficient"
+        : "partial_capture",
       diagnostics,
     };
   }
 
   if (input.expectedMarkers && input.expectedMarkers.length > 0) {
     const lowerText = text.toLowerCase();
-    const missing = input.expectedMarkers.filter((m) => !lowerText.includes(m.toLowerCase()));
+    const missing = input.expectedMarkers.filter(
+      (m) => !lowerText.includes(m.toLowerCase()),
+    );
     if (missing.length === input.expectedMarkers.length) {
       diagnostics.push(
         `None of the expected domain markers (${missing.join(", ")}) were present in extracted text.`,
@@ -167,7 +188,9 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
     }
   }
 
-  diagnostics.push(`Complete capture verified (${text.length} chars, HTTP ${input.httpStatus}).`);
+  diagnostics.push(
+    `Complete capture verified (${text.length} chars, HTTP ${input.httpStatus}).`,
+  );
   return { quality: "complete_capture", diagnostics };
 }
 
@@ -241,7 +264,8 @@ export function evaluateBaselineTransition(
     previousBaseline.normalizedText,
     candidate.normalizedText,
   );
-  const isMaterial = diff.hasChanges && (diff.addedCount > 0 || diff.removedCount > 0);
+  const isMaterial =
+    diff.hasChanges && (diff.addedCount > 0 || diff.removedCount > 0);
 
   return {
     action: "advance_baseline",

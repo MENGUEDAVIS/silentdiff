@@ -81,6 +81,7 @@ export class ContextDevMonitorProvider implements MonitorProvider {
     try {
       const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method,
+        redirect: "error",
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           "Content-Type": "application/json",

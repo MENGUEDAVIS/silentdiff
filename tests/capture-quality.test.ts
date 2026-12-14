@@ -11,11 +11,31 @@ describe("Capture quality model & baseline integrity guard", () => {
     sourceUrl: "https://example.com/pricing",
     capturedAtIso: "2026-11-01T00:00:00Z",
     provenance: "context_dev_scrape",
-    extractionConfig: { javascriptRendered: true, browserActionsUsed: false, httpStatus: 200 },
+    extractionConfig: {
+      javascriptRendered: true,
+      browserActionsUsed: false,
+      httpStatus: 200,
+    },
     quality: "complete_capture",
-    normalizedText: "Starter Plan: $10/seat/month.\nPro Plan: $25/seat/month.\nEnterprise: Custom.",
+    normalizedText:
+      "Starter Plan: $10/seat/month.\nPro Plan: $25/seat/month.\nEnterprise: Custom.",
     diagnostics: ["Complete capture verified."],
   });
+
+  it.each([204, 206, 301, 304, 400, 408, 451, 502])(
+    "never accepts a long error or incomplete body with status %i",
+    (httpStatus) => {
+      const extractedText = "Service temporarily unavailable. ".repeat(10);
+      expect(
+        assessCaptureQuality({
+          httpStatus,
+          extractedText,
+          rawHtml: extractedText,
+          provenance: "live_raw_html",
+        }).quality,
+      ).not.toBe("complete_capture");
+    },
+  );
 
   it("classifies source unavailable, access restricted, dynamic unavailable, and historical insufficient accurately", () => {
     expect(
@@ -39,7 +59,8 @@ describe("Capture quality model & baseline integrity guard", () => {
     expect(
       assessCaptureQuality({
         httpStatus: 200,
-        rawHtml: "<html><noscript>Please enable JavaScript to view this page</noscript></html>",
+        rawHtml:
+          "<html><noscript>Please enable JavaScript to view this page</noscript></html>",
         extractedText: "Please enable JavaScript",
         provenance: "live_raw_html",
       }).quality,
@@ -48,7 +69,8 @@ describe("Capture quality model & baseline integrity guard", () => {
     expect(
       assessCaptureQuality({
         httpStatus: 200,
-        rawHtml: "<html><body><div>Header Footer Legal Privacy Terms Company About Contact Blog</div></body></html>",
+        rawHtml:
+          "<html><body><div>Header Footer Legal Privacy Terms Company About Contact Blog</div></body></html>",
         extractedText:
           "Header Footer Legal Privacy Terms Company About Contact Blog Navigation Menu Only Without Any Pricing Table",
         provenance: "wayback_raw_html",
@@ -72,13 +94,20 @@ describe("Capture quality model & baseline integrity guard", () => {
       sourceUrl: "https://example.com/pricing",
       capturedAtIso: "2026-12-01T00:00:00Z",
       provenance: "live_raw_html",
-      extractionConfig: { javascriptRendered: false, browserActionsUsed: false, httpStatus: 200 },
+      extractionConfig: {
+        javascriptRendered: false,
+        browserActionsUsed: false,
+        httpStatus: 200,
+      },
       quality: "dynamic_content_unavailable",
       normalizedText: "Loading pricing...",
       diagnostics: ["JS shell only."],
     });
 
-    const decision = evaluateBaselineTransition(reliableBaseline, partialCandidate);
+    const decision = evaluateBaselineTransition(
+      reliableBaseline,
+      partialCandidate,
+    );
     expect(decision.action).toBe("preserve_baseline");
     expect(decision.comparable).toBe(false);
     expect(decision.changeClassification).toBe("insufficient_evidence");
@@ -92,13 +121,20 @@ describe("Capture quality model & baseline integrity guard", () => {
       sourceUrl: "https://example.com/pricing",
       capturedAtIso: "2025-03-01T00:00:00Z",
       provenance: "wayback_raw_html",
-      extractionConfig: { javascriptRendered: false, browserActionsUsed: false, httpStatus: 200 },
+      extractionConfig: {
+        javascriptRendered: false,
+        browserActionsUsed: false,
+        httpStatus: 200,
+      },
       quality: "historical_evidence_insufficient",
       normalizedText: "Navigation shell without rendered pricing tiers.",
       diagnostics: ["Pricing markers missing in archived capture."],
     });
 
-    const decision = evaluateBaselineTransition(insufficientArchive, reliableBaseline);
+    const decision = evaluateBaselineTransition(
+      insufficientArchive,
+      reliableBaseline,
+    );
     expect(decision.action).toBe("preserve_baseline");
     expect(decision.comparable).toBe(false);
     expect(decision.changeClassification).toBe("incomparable_capture_quality");
@@ -111,15 +147,24 @@ describe("Capture quality model & baseline integrity guard", () => {
       sourceUrl: "https://example.com/pricing",
       capturedAtIso: "2026-12-06T00:00:00Z",
       provenance: "context_dev_scrape",
-      extractionConfig: { javascriptRendered: true, browserActionsUsed: false, httpStatus: 200 },
+      extractionConfig: {
+        javascriptRendered: true,
+        browserActionsUsed: false,
+        httpStatus: 200,
+      },
       quality: "complete_capture",
-      normalizedText: "Starter Plan: $19/seat/month.\nPro Plan: $25/seat/month.\nEnterprise: Custom.",
+      normalizedText:
+        "Starter Plan: $19/seat/month.\nPro Plan: $25/seat/month.\nEnterprise: Custom.",
       diagnostics: ["Complete capture verified."],
     });
 
-    const decision = evaluateBaselineTransition(reliableBaseline, updatedComplete);
+    const decision = evaluateBaselineTransition(
+      reliableBaseline,
+      updatedComplete,
+    );
     expect(decision.action).toBe("advance_baseline");
-    if (decision.action !== "advance_baseline") throw new Error("Expected advance_baseline");
+    if (decision.action !== "advance_baseline")
+      throw new Error("Expected advance_baseline");
     expect(decision.comparable).toBe(true);
     expect(decision.changeClassification).toBe("material_change");
     expect(decision.nextBaseline.versionId).toBe("v2");

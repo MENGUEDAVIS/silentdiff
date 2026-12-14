@@ -1,3 +1,4 @@
+import { requestPublicDocument } from "@/adapters/public-document";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import type { ChangeExplainer } from "@/adapters/ai-explainer";
@@ -24,10 +25,7 @@ import {
   transitionSubscription,
   type SubscriptionStatus,
 } from "@/domain/subscription";
-import {
-  UnsafeUrlError,
-  validateAndNormalizePublicUrl,
-} from "@/domain/url";
+import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
 
 export interface ScheduledMonitorSource {
   readonly sourceId: string;
@@ -177,7 +175,7 @@ export async function fetchPublicDocumentSafely(
     readonly timeoutMs?: number;
   } = {},
 ): Promise<FetchedDocumentSnapshot> {
-  const fetchFn = options.fetchImpl ?? fetch;
+  const fetchFn = options.fetchImpl;
   const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   let currentUrl = validateAndNormalizePublicUrl(rawUrl).canonicalUrl;
 
@@ -185,15 +183,18 @@ export async function fetchPublicDocumentSafely(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetchFn(currentUrl, {
-        method: "GET",
-        redirect: "manual",
-        headers: {
-          "User-Agent": "SilentDiffMonitor/1.0 (+https://silentdiff.example)",
-          Accept: "text/html,application/xhtml+xml,text/plain;q=0.9",
-        },
-        signal: controller.signal,
-      });
+      const response = fetchFn
+        ? await fetchFn(currentUrl, {
+            method: "GET",
+            redirect: "manual",
+            headers: {
+              "User-Agent":
+                "SilentDiffMonitor/1.0 (+https://silentdiff.example)",
+              Accept: "text/html,application/xhtml+xml,text/plain;q=0.9",
+            },
+            signal: controller.signal,
+          })
+        : await requestPublicDocument(currentUrl, controller.signal);
 
       if (
         response.status >= 300 &&
@@ -397,9 +398,7 @@ export function verifyConstantTimeBearerSecret(
   const expectedDigest = createHash("sha256")
     .update(expectedSecret, "utf8")
     .digest();
-  const providedDigest = createHash("sha256")
-    .update(provided, "utf8")
-    .digest();
+  const providedDigest = createHash("sha256").update(provided, "utf8").digest();
   return timingSafeEqual(providedDigest, expectedDigest);
 }
 

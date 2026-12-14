@@ -18,7 +18,10 @@ const MAX_URL_LENGTH = 2048;
  * link-local, CGNAT, multicast, or cloud metadata range.
  */
 export function isBlockedIpAddress(ip: string): boolean {
-  const cleaned = ip.trim().replace(/^\[|\]$/g, "").toLowerCase();
+  const cleaned = ip
+    .trim()
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase();
   const version = net.isIP(cleaned);
   if (version === 0) return false;
 
@@ -35,28 +38,10 @@ export function isBlockedIpAddress(ip: string): boolean {
     return false;
   }
 
-  // IPv6 checks
-  if (cleaned === "::" || cleaned === "::1") return true;
-  if (cleaned.startsWith("fe80:") || cleaned.startsWith("fc") || cleaned.startsWith("fd")) {
-    return true; // link-local & unique local
-  }
-  if (cleaned.startsWith("::ffff:")) {
-    const mapped = cleaned.slice("::ffff:".length);
-    if (net.isIP(mapped) === 4) {
-      return isBlockedIpAddress(mapped);
-    }
-    // Node's URL parser normalizes ::ffff:127.0.0.1 to ::ffff:7f00:1 (hex form)
-    const hexParts = mapped.split(":");
-    if (hexParts.length === 2) {
-      const hi = Number.parseInt(hexParts[0] ?? "", 16);
-      const lo = Number.parseInt(hexParts[1] ?? "", 16);
-      if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-        return isBlockedIpAddress(ipv4);
-      }
-    }
-    return true;
-  }
+  // Limit IPv6 connections to globally routed unicast addresses. This
+  // excludes mapped IPv4, translation, local, link-local and multicast ranges.
+  const prefix = Number.parseInt(cleaned.split(":")[0] ?? "", 16);
+  if (!(prefix >= 0x2000 && prefix <= 0x3fff) || prefix === 0x2002) return true;
   return false;
 }
 
@@ -77,17 +62,25 @@ export function validateAndNormalizePublicUrl(
 ): NormalizedPublicUrl {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.length > MAX_URL_LENGTH) {
-    throw new UnsafeUrlError("URL_INVALID_LENGTH", "URL is empty or exceeds maximum length.");
+    throw new UnsafeUrlError(
+      "URL_INVALID_LENGTH",
+      "URL is empty or exceeds maximum length.",
+    );
   }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new UnsafeUrlError("URL_MALFORMED", "URL is not syntactically valid.");
+    throw new UnsafeUrlError(
+      "URL_MALFORMED",
+      "URL is not syntactically valid.",
+    );
   }
 
-  const allowedProtocols = options.allowHttp ? new Set(["https:", "http:"]) : new Set(["https:"]);
+  const allowedProtocols = options.allowHttp
+    ? new Set(["https:", "http:"])
+    : new Set(["https:"]);
   if (!allowedProtocols.has(parsed.protocol)) {
     throw new UnsafeUrlError(
       "URL_PROTOCOL_FORBIDDEN",
@@ -96,14 +89,20 @@ export function validateAndNormalizePublicUrl(
   }
 
   if (parsed.username || parsed.password) {
-    throw new UnsafeUrlError("URL_USERINFO_FORBIDDEN", "URLs with embedded credentials are forbidden.");
+    throw new UnsafeUrlError(
+      "URL_USERINFO_FORBIDDEN",
+      "URLs with embedded credentials are forbidden.",
+    );
   }
 
   if (!ALLOWED_PORTS.has(parsed.port)) {
-    throw new UnsafeUrlError("URL_PORT_FORBIDDEN", `Port ${parsed.port} is not allowed.`);
+    throw new UnsafeUrlError(
+      "URL_PORT_FORBIDDEN",
+      `Port ${parsed.port} is not allowed.`,
+    );
   }
 
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (
     hostname === "localhost" ||
     hostname.endsWith(".localhost") ||
@@ -112,18 +111,27 @@ export function validateAndNormalizePublicUrl(
     !hostname.includes(".")
   ) {
     if (net.isIP(hostname.replace(/^\[|\]$/g, "")) === 0) {
-      throw new UnsafeUrlError("URL_LOCAL_HOST_FORBIDDEN", `Host ${hostname} is not a public domain.`);
+      throw new UnsafeUrlError(
+        "URL_LOCAL_HOST_FORBIDDEN",
+        `Host ${hostname} is not a public domain.`,
+      );
     }
   }
 
   if (isBlockedIpAddress(hostname)) {
-    throw new UnsafeUrlError("URL_PRIVATE_IP_FORBIDDEN", `IP address ${hostname} is blocked by SSRF policy.`);
+    throw new UnsafeUrlError(
+      "URL_PRIVATE_IP_FORBIDDEN",
+      `IP address ${hostname} is blocked by SSRF policy.`,
+    );
   }
 
   // Canonicalize without stripping meaningful query parameters or regional paths
   parsed.hash = "";
   parsed.hostname = hostname;
-  if ((parsed.protocol === "https:" && parsed.port === "443") || (parsed.protocol === "http:" && parsed.port === "80")) {
+  if (
+    (parsed.protocol === "https:" && parsed.port === "443") ||
+    (parsed.protocol === "http:" && parsed.port === "80")
+  ) {
     parsed.port = "";
   }
   const canonicalUrl = parsed.toString();

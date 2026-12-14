@@ -1,3 +1,4 @@
+import { resolvePublicDocument } from "@/adapters/public-document";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -114,6 +115,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         );
       }
       const normalized = validateAndNormalizePublicUrl(parsed.data.url);
+      await resolvePublicDocument(normalized.canonicalUrl);
       const discovery = await provider.discoverDirect(normalized.canonicalUrl);
       const candidate = discovery.candidate;
       if (!candidate) {
