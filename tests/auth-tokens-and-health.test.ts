@@ -128,6 +128,21 @@ describe("Single-use auth & unsubscribe tokens", () => {
   });
 });
 
+it("keeps the French recovery form in French for invalid input", async () => {
+  const form = new FormData();
+  form.set("locale", "fr");
+  form.set("email", "marie@local");
+  const response = await forgotPasswordPost(
+    new Request("https://example.org/api/auth/forgot-password", {
+      method: "POST",
+      body: form,
+    }),
+  );
+  expect(new URL(response.headers.get("location") ?? "").pathname).toBe(
+    "/fr/forgot-password",
+  );
+});
+
 describe("GET /api/health", () => {
   it("returns HTTP 200 with ok status and never leaks secrets or env values", async () => {
     const prevSecret = process.env.SESSION_SECRET;

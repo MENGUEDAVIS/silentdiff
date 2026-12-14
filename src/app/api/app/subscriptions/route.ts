@@ -1,5 +1,4 @@
 import { UnsafeUrlError } from "@/domain/url";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
@@ -8,7 +7,7 @@ import {
   activateSelectedDocuments,
   type MonitorActivationDocument,
 } from "@/application/monitor-activation";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { requestSession } from "@/application/request-session";
 import {
   addUserSubscription,
   getAdminSettings,
@@ -23,17 +22,6 @@ import { loadConfig } from "@/config";
 import { RepositoryError } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { toLiveSubscription } from "@/application/subscription-view";
-
-async function requireUser() {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  const config = loadConfig();
-  return verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-}
 
 const CreateSubSchema = z.object({
   companyName: z.string().trim().min(1).max(120),
@@ -52,7 +40,7 @@ const PatchSubSchema = z.object({
 });
 
 export async function GET() {
-  const session = await requireUser();
+  const session = await requestSession(loadConfig(), { checkAccount: true });
   if (!session) {
     return NextResponse.json(
       { error: "UNAUTHORIZED", message: "Authentication is required." },
@@ -97,7 +85,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const session = await requireUser();
+  const session = await requestSession(loadConfig(), { checkAccount: true });
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
@@ -210,7 +198,7 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const session = await requireUser();
+  const session = await requestSession(loadConfig(), { checkAccount: true });
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { requestSession } from "@/application/request-session";
 import { getUserAuthStore } from "@/application/user-auth-store";
 import {
   getAdminSettings,
@@ -46,15 +45,8 @@ export default async function AuthenticatedWorkspacePage({
   const { verified, verification, tab, error, monitoring, partial } =
     await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-
+  const session = await requestSession(config);
   if (!session?.role) {
     redirect(`/${safeLocale}/login`);
   }

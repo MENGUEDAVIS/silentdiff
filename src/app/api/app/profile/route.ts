@@ -1,19 +1,12 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { requestSession } from "@/application/request-session";
 import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
 async function requireUserSession() {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
+  const session = await requestSession(config);
   if (!session || session.role !== "user") return null;
   return session;
 }

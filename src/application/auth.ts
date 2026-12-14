@@ -12,7 +12,6 @@ export interface AuthenticatedSession {
 
 /**
  * Signs a compact session token using HMAC-SHA256.
- * Production sessions are additionally checked against revocable PostgreSQL `sessions`.
  */
 export function signSessionToken(
   session: AuthenticatedSession,

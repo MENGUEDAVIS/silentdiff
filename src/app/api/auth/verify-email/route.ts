@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { sessionForConfig } from "@/application/request-session";
+import { SESSION_COOKIE_NAME } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { applyAccountLink } from "@/application/account-mail";
 import { loadConfig } from "@/config";
@@ -56,12 +57,7 @@ export async function GET(request: Request) {
   // Must be signed in as a standard user before validating verification
   const rawSession = readCookieFromRequest(request, SESSION_COOKIE_NAME);
   const config = loadConfig();
-  const session = verifySessionToken(
-    rawSession,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-
+  const session = sessionForConfig(rawSession, config);
   if (!session || session.role !== "user") {
     const resumePath = `/api/auth/verify-email?token=${encodeURIComponent(parsed.data.token)}&locale=${parsed.data.locale}`;
     return NextResponse.redirect(

@@ -55,7 +55,7 @@ function companyNameFromDomain(domain: string): string {
 
 export async function POST(request: Request): Promise<NextResponse> {
   const config = loadConfig();
-  const session = await requestSession(config);
+  const session = await requestSession(config, { checkAccount: true });
   const body: unknown = await request.json().catch(() => null);
   const parsed = DiscoveryRequestSchema.safeParse(body);
   if (!parsed.success) {

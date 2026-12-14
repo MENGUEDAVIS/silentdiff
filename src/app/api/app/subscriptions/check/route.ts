@@ -1,7 +1,6 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { requestSession } from "@/application/request-session";
 import { loadConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { listSubscriptionsForUser } from "@/application/subscription-view";
@@ -16,15 +15,8 @@ const CheckSubSchema = z.object({
  * Strictly isolated to `role === "user"` and SSRF-protected via fetchPublicDocumentSafely.
  */
 export async function POST(request: Request) {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-
+  const session = await requestSession(config, { checkAccount: true });
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }

@@ -48,8 +48,12 @@ export async function POST(request: Request) {
         { status: 400, headers: { "Cache-Control": "no-store" } },
       );
     }
+    const language = z.object({ locale: z.literal("fr") }).safeParse(rawBody)
+      .success
+      ? "fr"
+      : "en";
     return NextResponse.redirect(
-      buildPublicRedirectUrl("/en/forgot-password?sent=1"),
+      buildPublicRedirectUrl(`/${language}/forgot-password?sent=1`),
       303,
     );
   }

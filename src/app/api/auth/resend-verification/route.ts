@@ -1,18 +1,12 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { requestAccountMail } from "@/application/account-mail";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { requestSession } from "@/application/request-session";
 import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
 export async function POST(request: Request) {
   const config = loadConfig();
-  const rawToken = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
+  const session = await requestSession(config);
   if (!session || session.role !== "user")
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const user = await getUserAuthStore().getUserProfile(session.userId);

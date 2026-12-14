@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { requestSession } from "@/application/request-session";
 import { loadConfig } from "@/config";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
@@ -50,16 +49,9 @@ export default async function ChangeDetailPage({
   const { locale, id } = await params;
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-
   const path = `/${safeLocale}/app/changes/${id}`;
+  const session = await requestSession(config);
   if (!session) {
     const next = authDestination(path, safeLocale);
     redirect(
