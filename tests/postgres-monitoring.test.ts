@@ -227,6 +227,12 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await save(id, "change.detected")).toEqual({ duplicate: false });
     expect(await processStoredEvent(repo, config, id, read)).toBe(false);
     expect(await repo.pendingWebhookIds()).toContain(id);
+    await repo.updateInstanceSettings({ killSwitchActive: true });
+    for (let attempt = 0; attempt < 6; attempt++)
+      await processStoredEvent(repo, config, id, read);
+    expect(await repo.getContextWebhookEventStatus(id)).toBe("received");
+    expect(read).toHaveBeenCalledTimes(1);
+    await repo.updateInstanceSettings({ killSwitchActive: false });
     expect(await repo.changes.listForUser(userId)).toHaveLength(0);
     read.mockResolvedValue({
       httpStatus: 200,
@@ -523,5 +529,31 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     ).toBeNull();
     expect((await repo.authenticateContextUser(identity))?.id).toBe(first?.id);
     await repo.updateInstanceSettings({ allowPublicSignups: true });
+  });
+
+  it("shares one explanation across parallel batches of subscribers", async () => {
+    const { sourceId, capture } = await setup();
+    await pool.query(
+      `WITH added AS (
+      INSERT INTO users(email_normalized,email_verified,email_verified_at)
+      SELECT gen_random_uuid()::text || '@example.com',TRUE,NOW() FROM generate_series(1,9) RETURNING id
+    ) INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at)
+      SELECT id,$1,NOW()+INTERVAL '1 day' FROM added`,
+      [sourceId],
+    );
+    await capture(v2.content);
+    const email = new LocalEmailProvider();
+    const explain = vi.fn(async () => {
+      throw new Error("Use fallback");
+    });
+    const deliver = () =>
+      deliverPendingChanges(repo, config, {
+        sourceId,
+        email,
+        explainer: { providerName: "openai", explain },
+      });
+    await Promise.all([deliver(), deliver()]);
+    expect(new Set(email.sent.map((message) => message.to)).size).toBe(11);
+    expect(explain).toHaveBeenCalledTimes(1);
   });
 });

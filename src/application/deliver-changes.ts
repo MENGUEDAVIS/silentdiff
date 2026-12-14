@@ -25,52 +25,54 @@ export async function deliverPendingChanges(
     return { sent, failed };
   const email = options.email ?? createEmailProviderFromConfig(config);
   for (const id of await store.dueChanges(options.sourceId)) {
-    const batch = await store.leaseBatch(id);
-    if (!batch) continue;
-    const { change, recipients } = batch;
-    for (const { subscriptionId, language, leaseId } of recipients) {
-      let summary = change.summaries[language];
-      if (!summary) {
-        const explanation = await explainInLocale({
+    for (let index = 0; index < 5; index++) {
+      const batch = await store.leaseBatch(id);
+      if (!batch) break;
+      const { change, recipients } = batch;
+      for (const { subscriptionId, language, leaseId } of recipients) {
+        let summary = change.summaries[language];
+        if (!summary) {
+          const explanation = await explainInLocale({
+            ...change,
+            language,
+            explainer: options.explainer ?? createExplainerFromConfig(config),
+          });
+          summary = await store.saveSummary(id, language, explanation.summary);
+          change.summaries[language] = summary;
+        }
+        const notificationKey = `change:${id}:${subscriptionId}`;
+        // Replaying an interrupted delivery must generate an identical provider request.
+        const token = deliveryToken(
+          config.sessionSecret,
+          "unsubscribe",
+          notificationKey,
+        );
+        const to = await store.claimSend(
+          id,
+          subscriptionId,
+          leaseId,
+          hashSingleUseToken(token),
+        );
+        if (!to) continue;
+        const message = renderChangeAlertEmail({
           ...change,
-          language,
-          explainer: options.explainer ?? createExplainerFromConfig(config),
+          notificationKey,
+          to,
+          locale: language,
+          summary,
+          viewUrl: `${config.appBaseUrl}/${language}/app/changes/${id}`,
+          unsubscribeUrl: `${config.appBaseUrl}/api/unsubscribe?token=${token}&locale=${language}`,
         });
-        summary = await store.saveSummary(id, language, explanation.summary);
-        change.summaries[language] = summary;
+        try {
+          await email.send(message);
+        } catch {
+          // The individual reservation already records the retry time and attempt limit.
+          failed++;
+          continue;
+        }
+        await store.markSent(id, subscriptionId);
+        sent++;
       }
-      const notificationKey = `change:${id}:${subscriptionId}`;
-      // Replaying an interrupted delivery must generate an identical provider request.
-      const token = deliveryToken(
-        config.sessionSecret,
-        "unsubscribe",
-        notificationKey,
-      );
-      const to = await store.claimSend(
-        id,
-        subscriptionId,
-        leaseId,
-        hashSingleUseToken(token),
-      );
-      if (!to) continue;
-      const message = renderChangeAlertEmail({
-        ...change,
-        notificationKey,
-        to,
-        locale: language,
-        summary,
-        viewUrl: `${config.appBaseUrl}/${language}/app/changes/${id}`,
-        unsubscribeUrl: `${config.appBaseUrl}/api/unsubscribe?token=${token}&locale=${language}`,
-      });
-      try {
-        await email.send(message);
-      } catch {
-        // The individual reservation already records the retry time and attempt limit.
-        failed++;
-        continue;
-      }
-      await store.markSent(id, subscriptionId);
-      sent++;
     }
   }
   return { sent, failed };

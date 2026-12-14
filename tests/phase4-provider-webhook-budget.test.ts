@@ -184,6 +184,31 @@ describe("Webhook ingestion & IdempotentChangeWorker", () => {
     );
     const sig = sign(raw, now);
 
+    for (const data of [
+      {},
+      { monitor_id: "mon_ctx_1", change: { id: "chg_1", monitor_id: "other" } },
+    ]) {
+      const body = Buffer.from(
+        JSON.stringify({
+          id: "evt_999",
+          event: "change.detected",
+          created_at: "2026-12-06T15:00:00Z",
+          data,
+        }),
+      );
+      expect(
+        await ingestContextWebhook({
+          watchId: "watch_valid",
+          rawBody: body,
+          signatureHeader: sign(body, now),
+          eventIdHeader: "evt_999",
+          eventTypeHeader: "change.detected",
+          nowSeconds: now,
+          store,
+        }),
+      ).toMatchObject({ status: 401, error: "MONITOR_ID_MISMATCH" });
+    }
+    expect(events.size).toBe(0);
     // First delivery succeeds
     const r1 = await ingestContextWebhook({
       watchId: "watch_valid",

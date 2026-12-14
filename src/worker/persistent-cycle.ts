@@ -42,8 +42,10 @@ export async function runPersistentMonitorCycle(
         message: "Account email delivery failed.",
       });
   }
+  let webhookRetries = 0;
   if (!killSwitchActive) {
     for (const event of await repository.pendingWebhookIds()) {
+      webhookRetries++;
       if (
         !(await processStoredEvent(repository, config, event, options.read))
       ) {
@@ -71,6 +73,7 @@ export async function runPersistentMonitorCycle(
   const delivery = await deliverPendingChanges(repository, config);
   return {
     ...report,
+    webhookRetries,
     expiredSubscriptions: expired.length,
     delivery,
     errors: [...errors, ...report.errors],

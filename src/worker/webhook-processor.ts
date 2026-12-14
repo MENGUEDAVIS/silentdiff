@@ -120,6 +120,7 @@ export async function ingestContextWebhook(params: {
     data.run?.monitor_id,
   ];
   if (
+    !monitorIds.some(Boolean) ||
     monitorIds.some(
       (value) => value !== undefined && value !== monitor.providerMonitorId,
     )

@@ -1602,11 +1602,20 @@ export class PostgresRepository {
     return { duplicate: true };
   }
 
+  public async deferContextWebhookEvent(deliveryId: string) {
+    await this.db.query(
+      `UPDATE webhook_deliveries SET status='received',processing_started_at=NULL,attempts=GREATEST(0,attempts-1)
+       WHERE delivery_id=$1 AND status='processing'`,
+      [deliveryId],
+    );
+  }
+
   // Limit automatic retries. A newly signed provider delivery can still recover a failed event.
   public async pendingWebhookIds(): Promise<readonly string[]> {
     const { rows } = await this.db.query<{ delivery_id: string }>(
       `SELECT delivery_id FROM webhook_deliveries
        WHERE shared_source_id IS NOT NULL AND payload_json IS NOT NULL AND attempts < 5
+         AND EXISTS (SELECT 1 FROM shared_sources s WHERE s.id=shared_source_id AND s.status='active' AND NOT s.paused_by_admin)
          AND (status IN ('received','failed')
               OR (status='processing' AND processing_started_at < NOW()-INTERVAL '5 minutes'))
        ORDER BY received_at LIMIT 20`,

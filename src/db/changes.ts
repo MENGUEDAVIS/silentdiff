@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DbQueryClient } from "@/db/pool";
+import type { DbPool, DbQueryClient } from "@/db/pool";
 import { computeDeterministicDiff } from "@/domain/diff";
 import type { Locale } from "@/i18n/messages";
 
@@ -30,7 +30,7 @@ interface ChangeRow extends Omit<ChangeSummary, "detectedAt"> {
 }
 
 export class ChangeStore {
-  constructor(private readonly db: DbQueryClient) {}
+  constructor(private readonly db: Pick<DbPool, "query" | "withTransaction">) {}
 
   public async enqueue(tx: DbQueryClient, changeId: string, sourceId: string) {
     await tx.query(
@@ -114,15 +114,25 @@ export class ChangeStore {
 
   // Lease a batch before analysis. An interrupted worker leaves recoverable rows.
   public async leaseBatch(changeId: string) {
-    const { rows } = await this.db.query<{
-      subscriptionId: string;
-      language: Locale;
-      state: string;
-      leaseId: string;
-    }>(
-      `WITH batch AS (
+    const rows = await this.db.withTransaction(async (tx) => {
+      // Serialize selection only. A live lease also covers summary generation outside the transaction.
+      const locked = await tx.query(
+        "SELECT id FROM detected_changes WHERE id=$1 FOR UPDATE SKIP LOCKED",
+        [changeId],
+      );
+      if (!locked.rowCount) return [];
+      const batch = await tx.query<{
+        subscriptionId: string;
+        language: Locale;
+        state: string;
+        leaseId: string;
+      }>(
+        `WITH batch AS (
          SELECT subscription_id FROM change_recipients
          WHERE change_id = $1 AND state = 'pending' AND next_attempt_at <= NOW()
+           AND NOT EXISTS (SELECT 1 FROM change_recipients leased
+             WHERE leased.change_id=$1 AND leased.state='pending' AND leased.lease_id IS NOT NULL
+             AND leased.next_attempt_at>NOW())
          ORDER BY next_attempt_at, subscription_id LIMIT 10 FOR UPDATE SKIP LOCKED
        )
        UPDATE change_recipients r SET
@@ -132,8 +142,10 @@ export class ChangeStore {
        FROM batch LEFT JOIN eligible_monitor_subscriptions e ON e.subscription_id = batch.subscription_id
        WHERE r.change_id = $1 AND r.subscription_id = batch.subscription_id
        RETURNING r.subscription_id AS "subscriptionId", r.language, r.state, r.lease_id AS "leaseId"`,
-      [changeId],
-    );
+        [changeId],
+      );
+      return batch.rows;
+    });
     const recipients = rows.filter((r) => r.state === "pending");
     if (!recipients.length) return null;
     const change = await this.read(changeId);

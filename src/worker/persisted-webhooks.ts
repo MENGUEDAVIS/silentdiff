@@ -32,6 +32,10 @@ export async function processStoredEvent(
       trigger: changed ? "change" : "heartbeat",
       read,
     });
+    if (!result && changed) {
+      await repository.deferContextWebhookEvent(deliveryId);
+      return true;
+    }
     if (result?.status === "preserved_baseline") {
       await repository.failContextWebhookEvent(deliveryId, result.quality);
       return false;

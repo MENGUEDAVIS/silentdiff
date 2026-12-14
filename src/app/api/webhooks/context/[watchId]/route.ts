@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { deliverPendingChanges } from "@/application/deliver-changes";
 import { processStoredEvent } from "@/worker/persisted-webhooks";
 import { PostgresMonitorState } from "@/application/postgres-monitor-state";
@@ -41,14 +41,20 @@ export async function POST(
         { error: result.error },
         { status: result.status },
       );
-    if (!(await processStoredEvent(repository, config, result.eventId))) {
-      return NextResponse.json(
-        { error: "WEBHOOK_PROCESSING_FAILED" },
-        { status: 503 },
-      );
-    }
-    await deliverPendingChanges(repository, config, {
-      sourceId: result.monitorId,
+    // The signed inbox row is durable. Finish slow work after acknowledging the provider.
+    // The scheduled worker also claims unfinished deliveries if this process exits.
+    after(async () => {
+      try {
+        if (await processStoredEvent(repository, config, result.eventId)) {
+          await deliverPendingChanges(repository, config, {
+            sourceId: result.monitorId,
+          });
+        }
+      } catch {
+        console.error(
+          "Webhook processing interrupted. Pending work will be retried.",
+        );
+      }
     });
     return new NextResponse(null, { status: 204 });
   } catch {
