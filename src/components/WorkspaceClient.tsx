@@ -64,16 +64,10 @@ export function WorkspaceClient(props: {
   const [sourceUrl, setSourceUrl] = useState("");
   const [category, setCategory] = useState<DocumentCategory>("pricing");
 
-  // Profile form state
-  const [displayNameInput, setDisplayNameInput] = useState(
-    props.initialProfile.displayName,
-  );
-  const [alertLang, setAlertLang] = useState<"en" | "fr">(
-    props.initialProfile.alertLanguage,
-  );
-  const [emailAlerts, setEmailAlerts] = useState(
-    props.initialProfile.emailAlertsEnabled,
-  );
+  // Untouched preferences follow the server, including opt-outs from another tab.
+  const [displayNameInput, setDisplayNameInput] = useState<string>();
+  const [alertLang, setAlertLang] = useState<"en" | "fr">();
+  const [emailAlerts, setEmailAlerts] = useState<boolean>();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
@@ -238,12 +232,23 @@ export function WorkspaceClient(props: {
         z.object({ profile: z.object({ id: z.string() }) }),
         "PATCH",
         {
-          displayName: displayNameInput,
-          alertLanguage: alertLang,
-          emailAlertsEnabled: emailAlerts,
+          ...(displayNameInput !== undefined &&
+          displayNameInput.trim() !== profile.displayName
+            ? { displayName: displayNameInput }
+            : {}),
+          ...(alertLang && alertLang !== profile.alertLanguage
+            ? { alertLanguage: alertLang }
+            : {}),
+          ...(emailAlerts !== undefined &&
+          emailAlerts !== profile.emailAlertsEnabled
+            ? { emailAlertsEnabled: emailAlerts }
+            : {}),
           ...(newPassword ? { currentPassword, newPassword } : {}),
         },
       );
+      setDisplayNameInput(undefined);
+      setAlertLang(undefined);
+      setEmailAlerts(undefined);
       setCurrentPassword("");
       setNewPassword("");
       setFeedback(
@@ -1354,7 +1359,7 @@ export function WorkspaceClient(props: {
                     id="usr-name"
                     type="text"
                     maxLength={80}
-                    value={displayNameInput}
+                    value={displayNameInput ?? profile.displayName}
                     onChange={(e) => setDisplayNameInput(e.target.value)}
                     className="domain-input"
                   />
@@ -1374,7 +1379,7 @@ export function WorkspaceClient(props: {
                   </label>
                   <select
                     id="usr-lang"
-                    value={alertLang}
+                    value={alertLang ?? profile.alertLanguage}
                     onChange={(e) =>
                       setAlertLang(e.target.value === "fr" ? "fr" : "en")
                     }
@@ -1396,7 +1401,7 @@ export function WorkspaceClient(props: {
                 >
                   <input
                     type="checkbox"
-                    checked={emailAlerts}
+                    checked={emailAlerts ?? profile.emailAlertsEnabled}
                     onChange={(e) => setEmailAlerts(e.target.checked)}
                   />
                   <span>

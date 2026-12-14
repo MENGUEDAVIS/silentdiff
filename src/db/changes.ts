@@ -166,7 +166,8 @@ export class ChangeStore {
     return rows[0].summary;
   }
 
-  // Recheck consent after analysis, in the same statement that authorizes this send.
+  // Recheck consent and language after analysis. Re-lease a changed language
+  // before the first send. A retry must keep the original provider payload.
   public async claimSend(
     changeId: string,
     subscriptionId: string,
@@ -175,7 +176,10 @@ export class ChangeStore {
   ) {
     const { rows } = await this.db.query<{ email: string }>(
       `WITH target AS (
-         SELECT e.email_normalized, e.user_id FROM detected_changes c
+         SELECT e.email_normalized, e.user_id,
+           r.attempts=0 AND e.alert_language<>r.language AS refresh_language
+         FROM detected_changes c
+         JOIN change_recipients r ON r.change_id=c.id AND r.subscription_id=$2
          JOIN shared_sources s ON s.id=c.shared_source_id
          JOIN instance_settings i ON i.id=1 AND NOT i.kill_switch_active
          LEFT JOIN eligible_monitor_subscriptions e ON e.subscription_id=$2
@@ -183,16 +187,20 @@ export class ChangeStore {
          WHERE c.id=$1 AND s.status='active' AND NOT s.paused_by_admin
        ), claim AS (
          UPDATE change_recipients r SET
-           attempts=attempts+1, lease_id=NULL, next_attempt_at=NOW()+INTERVAL '1 minute' * POWER(2,attempts),
+           lease_id=NULL,
+           attempts=CASE WHEN target.refresh_language THEN 0 ELSE attempts+1 END,
+           next_attempt_at=CASE WHEN target.refresh_language THEN NOW() ELSE NOW()+INTERVAL '1 minute' * POWER(2,attempts) END,
            state=CASE WHEN target.user_id IS NULL THEN 'skipped' WHEN attempts=4 THEN 'failed' ELSE 'pending' END
          FROM target WHERE r.change_id=$1 AND r.subscription_id=$2 AND r.state='pending' AND r.lease_id=$4 AND attempts<5
-         RETURNING target.user_id, target.email_normalized
+         RETURNING target.user_id, target.email_normalized, r.attempts
+       ), ready AS (
+         SELECT user_id, email_normalized FROM claim WHERE user_id IS NOT NULL AND attempts>0
        ), token AS (
          INSERT INTO auth_tokens (user_id,purpose,token_hash,expires_at)
-         SELECT user_id,'unsubscribe',$3,NOW()+INTERVAL '90 days' FROM claim
-         WHERE user_id IS NOT NULL ON CONFLICT (token_hash) DO NOTHING
+         SELECT user_id,'unsubscribe',$3,NOW()+INTERVAL '90 days' FROM ready
+         ON CONFLICT (token_hash) DO NOTHING
        )
-       SELECT email_normalized AS email FROM claim WHERE user_id IS NOT NULL`,
+       SELECT email_normalized AS email FROM ready`,
       [changeId, subscriptionId, tokenHash, leaseId],
     );
     return rows[0]?.email;

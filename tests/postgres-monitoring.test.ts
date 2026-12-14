@@ -229,6 +229,10 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       "UPDATE change_recipients SET next_attempt_at=NOW() WHERE change_id=$1",
       [change?.id],
     );
+    await pool.query(
+      "UPDATE users SET alert_language='en' WHERE email_normalized=$1",
+      [attempts[0]?.to],
+    );
     expect(await send()).toEqual({ sent: 1, failed: 0 });
     expect(attempts[2]).toEqual(attempts[0]);
     const url = new URL(attempts[2]?.unsubscribeUrl ?? "");
@@ -240,8 +244,8 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await consume()).toBeNull();
   });
 
-  it("checks consent again after analysis and pauses deliveries during a global stop", async () => {
-    const { sourceId, userId, capture } = await setup();
+  it("checks consent and language again after analysis and pauses deliveries during a global stop", async () => {
+    const { sourceId, userId, other, capture } = await setup();
     await capture(v2.content);
     const email = new LocalEmailProvider();
     const explain = vi.fn(async () => {
@@ -249,6 +253,9 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
         "UPDATE users SET email_alerts_enabled=false WHERE id=$1",
         [userId],
       );
+      await pool.query("UPDATE users SET alert_language='en' WHERE id=$1", [
+        other,
+      ]);
       throw new Error("Use deterministic fallback");
     });
     const send = () =>
@@ -262,7 +269,8 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(explain).not.toHaveBeenCalled();
     await repo.updateInstanceSettings({ killSwitchActive: false });
     expect(await send()).toEqual({ sent: 1, failed: 0 });
-    expect(explain).toHaveBeenCalledTimes(1);
+    expect(explain).toHaveBeenCalledTimes(2);
+    expect(email.sent.map((message) => message.locale)).toEqual(["en"]);
     expect(await repo.changes.listForUser(userId)).toHaveLength(1);
   });
 
