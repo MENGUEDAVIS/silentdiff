@@ -1,3 +1,4 @@
+import nextPlugin from "@next/eslint-plugin-next";
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
@@ -8,6 +9,14 @@ const noNever = {
 
 export default tseslint.config(
   js.configs.recommended,
+  {
+    plugins: { "@next/next": nextPlugin },
+    rules: {
+      ...nextPlugin.configs.recommended.rules,
+      // The small catalogue logos are bundled. Image optimization is disabled in next.config.mjs.
+      "@next/next/no-img-element": "off",
+    },
+  },
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.{ts,tsx}", "tests/**/*.ts", "scripts/**/*.ts"],
