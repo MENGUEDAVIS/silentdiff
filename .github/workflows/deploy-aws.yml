@@ -21,7 +21,7 @@ env:
 
 jobs:
   verify:
-    name: Lint, Typecheck & Behavioral Tests
+    name: Format, Lint, Typecheck & Behavioral Tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -44,6 +44,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
