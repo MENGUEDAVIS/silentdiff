@@ -1,0 +1,76 @@
+import { createHmac } from "node:crypto";
+import type { ChangeExplainer } from "@/adapters/ai-explainer";
+import { renderChangeAlertEmail, type EmailProvider } from "@/adapters/email";
+import {
+  createEmailProviderFromConfig,
+  createExplainerFromConfig,
+  explainInLocale,
+} from "@/application/change-pipeline";
+import { hashSingleUseToken } from "@/application/tokens";
+import type { AppConfig } from "@/config";
+import type { PostgresRepository } from "@/db/repository";
+
+export async function deliverPendingChanges(
+  repository: PostgresRepository,
+  config: AppConfig,
+  options: {
+    sourceId?: string;
+    email?: EmailProvider;
+    explainer?: ChangeExplainer;
+  } = {},
+) {
+  const store = repository.changes;
+  let sent = 0,
+    failed = 0;
+  if ((await repository.getInstanceSettings()).killSwitchActive)
+    return { sent, failed };
+  const email = options.email ?? createEmailProviderFromConfig(config);
+  for (const id of await store.dueChanges(options.sourceId)) {
+    const batch = await store.leaseBatch(id);
+    if (!batch) continue;
+    const { change, recipients } = batch;
+    for (const { subscriptionId, language, leaseId } of recipients) {
+      let summary = change.summaries[language];
+      if (!summary) {
+        const explanation = await explainInLocale({
+          ...change,
+          language,
+          explainer: options.explainer ?? createExplainerFromConfig(config),
+        });
+        summary = await store.saveSummary(id, language, explanation.summary);
+        change.summaries[language] = summary;
+      }
+      const notificationKey = `change:${id}:${subscriptionId}`;
+      // Replaying an interrupted delivery must generate an identical provider request.
+      const token = createHmac("sha256", config.sessionSecret)
+        .update(`unsubscribe:${notificationKey}`)
+        .digest("base64url");
+      const to = await store.claimSend(
+        id,
+        subscriptionId,
+        leaseId,
+        hashSingleUseToken(token),
+      );
+      if (!to) continue;
+      const message = renderChangeAlertEmail({
+        ...change,
+        notificationKey,
+        to,
+        locale: language,
+        summary,
+        viewUrl: `${config.appBaseUrl}/${language}/app/changes/${id}`,
+        unsubscribeUrl: `${config.appBaseUrl}/api/unsubscribe?token=${token}&locale=${language}`,
+      });
+      try {
+        await email.send(message);
+      } catch {
+        // The individual reservation already records the retry time and attempt limit.
+        failed++;
+        continue;
+      }
+      await store.markSent(id, subscriptionId);
+      sent++;
+    }
+  }
+  return { sent, failed };
+}

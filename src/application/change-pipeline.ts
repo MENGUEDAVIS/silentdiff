@@ -58,7 +58,14 @@ export interface PipelineSubscriber {
 
 export interface BaselineStore {
   getBaseline(sourceId: string): Promise<DocumentCaptureRecord | null>;
-  saveBaseline(sourceId: string, record: DocumentCaptureRecord): Promise<void>;
+  saveBaseline(
+    sourceId: string,
+    record: DocumentCaptureRecord,
+    change?: {
+      previous: DocumentCaptureRecord;
+      diff: DeterministicDiffResult;
+    },
+  ): Promise<void>;
   markLastChecked(sourceId: string, checkedAtIso: string): Promise<void>;
 }
 
@@ -175,6 +182,7 @@ export class InMemoryBaselineStore implements BaselineStore {
     record: DocumentCaptureRecord,
   ): Promise<void> {
     this.baselines.set(sourceId, record);
+    this.lastCheckedBySource.set(sourceId, record.capturedAtIso);
   }
 
   public async markLastChecked(
@@ -329,16 +337,17 @@ export async function explainInLocale(params: {
   }
 }
 
-/**
- * End-to-end change detection pipeline:
- * 1. Assesses capture quality and creates an immutable DocumentCaptureRecord.
- * 2. Evaluates baseline transition (preserving baseline on any incomplete capture).
- * 3. On material change between complete captures, produces verified AI/deterministic
- *    explanations and dispatches bilingual alert emails to eligible subscribers.
- */
-export async function processObservedDocumentCapture(
+type CaptureResult =
+  | Exclude<ChangePipelineResult, { status: "change_detected" }>
+  | Omit<
+      Extract<ChangePipelineResult, { status: "change_detected" }>,
+      "explanation" | "explanationsByLocale" | "deliveryReport"
+    >;
+
+// Persist evidence first. A durable store queues recipients in the same transaction.
+export async function recordObservedDocument(
   input: ProcessObservedCaptureInput,
-): Promise<ChangePipelineResult> {
+): Promise<CaptureResult> {
   const nowUtc = input.nowUtc ?? new Date();
   const capturedAtIso = input.capturedAtIso ?? nowUtc.toISOString();
   const versionId = input.versionId ?? `cap_${randomBytes(8).toString("hex")}`;
@@ -391,10 +400,6 @@ export async function processObservedDocumentCapture(
       input.source.sourceId,
       decision.nextBaseline,
     );
-    await input.baselineStore.markLastChecked(
-      input.source.sourceId,
-      capturedAtIso,
-    );
     return {
       status: "initialized_baseline",
       sourceId: input.source.sourceId,
@@ -423,18 +428,34 @@ export async function processObservedDocumentCapture(
     };
   }
 
-  // Material change verified between two complete captures
+  if (!previousBaseline)
+    throw new Error("Missing previous baseline for a material change.");
   await input.baselineStore.saveBaseline(
     input.source.sourceId,
     decision.nextBaseline,
+    { previous: previousBaseline, diff: decision.diff },
   );
-  await input.baselineStore.markLastChecked(
-    input.source.sourceId,
-    capturedAtIso,
-  );
+  return {
+    status: "change_detected",
+    sourceId: input.source.sourceId,
+    quality: candidate.quality,
+    capture: candidate,
+    previousBaseline,
+    baseline: decision.nextBaseline,
+    diff: decision.diff,
+    reason: decision.reason,
+    diagnostics: candidate.diagnostics,
+  };
+}
 
-  const oldText = previousBaseline?.normalizedText ?? "";
-  const newText = candidate.normalizedText;
+export async function processObservedDocumentCapture(
+  input: ProcessObservedCaptureInput,
+): Promise<ChangePipelineResult> {
+  const decision = await recordObservedDocument(input);
+  if (decision.status !== "change_detected") return decision;
+  const nowUtc = input.nowUtc ?? new Date();
+  const oldText = decision.previousBaseline.normalizedText;
+  const newText = decision.capture.normalizedText;
   const defaultLocale: Locale = input.defaultLanguage ?? "en";
 
   const subscribers = input.subscriberDirectory
@@ -588,13 +609,7 @@ export async function processObservedDocumentCapture(
   }
 
   return {
-    status: "change_detected",
-    sourceId: input.source.sourceId,
-    quality: candidate.quality,
-    capture: candidate,
-    previousBaseline: previousBaseline ?? decision.nextBaseline,
-    baseline: decision.nextBaseline,
-    diff: decision.diff,
+    ...decision,
     explanation: primaryExplanation,
     explanationsByLocale,
     deliveryReport: {
@@ -604,8 +619,6 @@ export async function processObservedDocumentCapture(
       failed,
       items,
     },
-    reason: decision.reason,
-    diagnostics: candidate.diagnostics,
   };
 }
 

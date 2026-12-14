@@ -1,3 +1,6 @@
+import type { DocumentCaptureRecord } from "@/domain/capture-quality";
+import type { DeterministicDiffResult } from "@/domain/diff";
+import { ChangeStore } from "@/db/changes";
 import { readAdminOverview } from "@/db/admin-overview";
 import type { AppConfig } from "@/config";
 import { randomUUID } from "node:crypto";
@@ -816,7 +819,11 @@ export class PostgresRepository {
     private readonly pool: DbPool,
     private readonly limits?: AppConfig["enforcedLimits"],
     private readonly db: Pick<DbPool, "query" | "withTransaction"> = pool,
-  ) {}
+  ) {
+    this.changes = new ChangeStore(db);
+  }
+
+  public readonly changes: ChangeStore;
 
   private effectiveSettings(row: InstanceSettingsRow): InstanceSettingsRecord {
     const settings = mapInstanceSettings(row);
@@ -1226,14 +1233,10 @@ export class PostgresRepository {
       status: UserSubscriptionStatus;
       expires_at: PgTimestamp;
     }>(
-      `SELECT us.id AS subscription_id, us.user_id, u.email_normalized,
-              u.alert_language, u.email_alerts_enabled, us.status, us.expires_at
-       FROM user_subscriptions us
-       INNER JOIN users u ON u.id = us.user_id
-       WHERE us.shared_source_id = $1
-         AND us.status IN ('active', 'expiring', 'paused')
-         AND u.status = 'active'
-       ORDER BY us.created_at`,
+      `SELECT subscription_id, user_id, email_normalized,
+              alert_language, email_alerts_enabled, status, expires_at
+       FROM eligible_monitor_subscriptions
+       WHERE shared_source_id = $1 ORDER BY created_at`,
       [id],
     );
     return result.rows.map((row) => ({
@@ -1409,10 +1412,7 @@ export class PostgresRepository {
     const id = parseOrThrow(z.string().trim().min(1), sourceId);
     const result = await this.db.query<{ subscriber_count: number | string }>(
       `SELECT COUNT(*) AS subscriber_count
-       FROM user_subscriptions
-       WHERE shared_source_id = $1
-         AND status IN ('active', 'expiring')
-         AND expires_at > NOW()`,
+       FROM eligible_monitor_subscriptions WHERE shared_source_id = $1`,
       [id],
     );
     const count = Number(result.rows[0]?.subscriber_count ?? Number.NaN);
@@ -1776,9 +1776,10 @@ export class PostgresRepository {
 
   public async updateSharedSourceBaseline(
     input: UpdateSharedSourceBaselineInput,
+    client: DbQueryClient = this.db,
   ): Promise<SharedSourceRecord | null> {
     const validated = parseOrThrow(UpdateSharedSourceBaselineSchema, input);
-    const result = await this.db.query<SharedSourceRow>(
+    const result = await client.query<SharedSourceRow>(
       `UPDATE shared_sources
        SET last_checked_at = $2::timestamptz,
            last_baseline_quality = $3,
@@ -2062,13 +2063,99 @@ export class PostgresRepository {
   // Snapshots, Detected Changes & Webhook Deliveries
   // -------------------------------------------------------------------------
 
+  public async recordObservation(
+    sourceId: string,
+    current: DocumentCaptureRecord,
+    change?: { previous: DocumentCaptureRecord; diff: DeterministicDiffResult },
+  ): Promise<void> {
+    await this.db.withTransaction(async (tx) => {
+      const { rows } = await tx.query<{ last_baseline_hash: string | null }>(
+        "SELECT last_baseline_hash FROM shared_sources WHERE id=$1 FOR UPDATE",
+        [sourceId],
+      );
+      if (
+        !rows[0] ||
+        rows[0].last_baseline_hash !== (change?.previous.contentHash ?? null)
+      ) {
+        throw new RepositoryError(
+          "INTERNAL_ERROR",
+          "The monitoring baseline changed during capture.",
+        );
+      }
+      const save = async (record: DocumentCaptureRecord) => {
+        if (
+          record.quality !== "complete_capture" ||
+          record.extractionConfig.httpStatus !== 200
+        ) {
+          throw new RepositoryError(
+            "INVALID_INPUT",
+            "A complete capture is required.",
+          );
+        }
+        const saved = await this.recordSnapshot(
+          {
+            sharedSourceId: sourceId,
+            capturedAtIso: record.capturedAtIso,
+            provenance: record.provenance,
+            quality: record.quality,
+            httpStatus: record.extractionConfig.httpStatus,
+            javascriptRendered: record.extractionConfig.javascriptRendered,
+            browserActionsUsed: record.extractionConfig.browserActionsUsed,
+            contentHash: record.contentHash,
+            normalizedText: record.normalizedText,
+            diagnostics: { observations: record.diagnostics },
+          },
+          tx,
+        );
+        return saved.id;
+      };
+      let oldSnapshotId: string | undefined;
+      if (change) {
+        // Older releases kept only the last text. Archive that version lazily.
+        const old = await tx.query<{ id: string }>(
+          `SELECT id FROM document_snapshots
+           WHERE shared_source_id=$1 AND content_hash=$2 ORDER BY captured_at DESC, id DESC LIMIT 1`,
+          [sourceId, change.previous.contentHash],
+        );
+        oldSnapshotId = old.rows[0]?.id ?? (await save(change.previous));
+      }
+      const newSnapshotId = await save(current);
+      if (change && oldSnapshotId) {
+        const detected = await this.recordDetectedChange(
+          {
+            sharedSourceId: sourceId,
+            oldSnapshotId,
+            newSnapshotId,
+            addedCount: change.diff.addedCount,
+            removedCount: change.diff.removedCount,
+            diff: change.diff,
+            detectedAtIso: current.capturedAtIso,
+          },
+          tx,
+        );
+        await this.changes.enqueue(tx, detected.id, sourceId);
+      }
+      await this.updateSharedSourceBaseline(
+        {
+          sharedSourceId: sourceId,
+          checkedAtIso: current.capturedAtIso,
+          quality: current.quality,
+          contentHash: current.contentHash,
+          normalizedText: current.normalizedText,
+        },
+        tx,
+      );
+    });
+  }
+
   public async recordSnapshot(
     input: RecordSnapshotInput,
+    client: DbQueryClient = this.db,
   ): Promise<DocumentSnapshotRecord> {
     const validated = parseOrThrow(RecordSnapshotSchema, input);
     const capturedAtIso = validated.capturedAtIso ?? new Date().toISOString();
 
-    const result = await this.db.query<DocumentSnapshotRow>(
+    const result = await client.query<DocumentSnapshotRow>(
       `INSERT INTO document_snapshots (
          shared_source_id,
          captured_at,
@@ -2107,11 +2194,12 @@ export class PostgresRepository {
 
   public async recordDetectedChange(
     input: RecordDetectedChangeInput,
+    client: DbQueryClient = this.db,
   ): Promise<DetectedChangeRecord> {
     const validated = parseOrThrow(RecordDetectedChangeSchema, input);
     const detectedAtIso = validated.detectedAtIso ?? new Date().toISOString();
 
-    const result = await this.db.query<DetectedChangeRow>(
+    const result = await client.query<DetectedChangeRow>(
       `INSERT INTO detected_changes (
          shared_source_id,
          old_snapshot_id,

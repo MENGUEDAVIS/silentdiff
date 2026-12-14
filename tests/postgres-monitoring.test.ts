@@ -1,0 +1,190 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { LocalEmailProvider, type EmailMessage } from "@/adapters/email";
+import { recordObservedDocument } from "@/application/change-pipeline";
+import { deliverPendingChanges } from "@/application/deliver-changes";
+import { PostgresMonitorState } from "@/application/postgres-monitor-state";
+import { hashSingleUseToken } from "@/application/tokens";
+import { loadConfig } from "@/config";
+import { testDatabaseUrl } from "@/config/test-database";
+import { runMigrations } from "@/db/migrate";
+import { createDbPool, type DbPool } from "@/db/pool";
+import { PostgresRepository } from "@/db/repository";
+import { loadVerifiedFixture } from "@/fixtures/registry";
+
+const database = testDatabaseUrl();
+const config = loadConfig({
+  NODE_ENV: "test",
+  APP_BASE_URL: "https://silentdiff.example",
+});
+const v1 = loadVerifiedFixture("northstar-pricing-v1"),
+  v2 = loadVerifiedFixture("northstar-pricing-v2");
+
+describe.skipIf(!database)("PostgreSQL monitoring", () => {
+  let pool: DbPool, repo: PostgresRepository;
+
+  beforeAll(async () => {
+    if (!database) throw new Error("Missing test database.");
+    const schema = `sd_${randomUUID().replaceAll("-", "")}`;
+    const admin = createDbPool(database);
+    try {
+      await admin.query(`CREATE SCHEMA ${schema}`);
+    } finally {
+      await admin.end();
+    }
+    const url = new URL(database);
+    url.searchParams.set("options", `-csearch_path=${schema}`);
+    expect((await runMigrations(url.href)).length).toBeGreaterThan(0);
+    expect(await runMigrations(url.href)).toEqual([]);
+    pool = createDbPool(url.href);
+    repo = new PostgresRepository(pool);
+  });
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  async function setup() {
+    const sourceId = randomUUID(),
+      userId = randomUUID(),
+      other = randomUUID(),
+      unverified = randomUUID();
+    const source = {
+      sourceId,
+      companyName: v1.companyName,
+      documentTitle: "Pricing",
+      sourceUrl: `${v1.sourceUrl}/${sourceId}`,
+    };
+    await pool.query(
+      `INSERT INTO shared_sources (id,company_name,domain,document_title,category,canonical_url)
+      VALUES ($1,$2,'example.com','Pricing','pricing',$3)`,
+      [sourceId, source.companyName, source.sourceUrl],
+    );
+    for (const id of [userId, other, unverified]) {
+      await pool.query(
+        `INSERT INTO users(id,email_normalized,email_verified,email_verified_at)
+         VALUES ($1,$2,$3,CASE WHEN $3 THEN NOW() END)`,
+        [id, `${id}@example.com`, id !== unverified],
+      );
+      await pool.query(
+        `INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at) VALUES ($1,$2,NOW()+INTERVAL '7 days')`,
+        [id, sourceId],
+      );
+    }
+    const baselineStore = new PostgresMonitorState(repo, config.sessionSecret);
+    const capture = (text: string, httpStatus = 200) =>
+      recordObservedDocument({
+        source,
+        baselineStore,
+        httpStatus,
+        rawHtml: "",
+        extractedText: text,
+        provenance: "live_raw_html",
+      });
+    expect((await capture(v1.content)).status).toBe("initialized_baseline");
+    return { sourceId, userId, other, unverified, baselineStore, capture };
+  }
+
+  it("rolls back a failed enqueue and retains both documents for the right subscribers after restart", async () => {
+    const { sourceId, userId, other, unverified, baselineStore, capture } =
+      await setup();
+    await expect(
+      pool.query(
+        `INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at) VALUES ($1,$2,NOW())`,
+        [userId, sourceId],
+      ),
+    ).rejects.toMatchObject({ code: "23505" });
+    expect((await capture(v2.content, 503)).status).toBe("preserved_baseline");
+    vi.spyOn(repo.changes, "enqueue").mockRejectedValueOnce(
+      new Error("Unavailable"),
+    );
+    await expect(capture(v2.content)).rejects.toThrow("Unavailable");
+    expect((await baselineStore.getBaseline(sourceId))?.contentHash).toBe(
+      v1.sha256,
+    );
+    expect(
+      (
+        await pool.query(
+          "SELECT id FROM document_snapshots WHERE shared_source_id=$1",
+          [sourceId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect((await capture(v2.content)).status).toBe("change_detected");
+    expect((await capture(v2.content)).status).toBe("no_change");
+    const changes = new PostgresRepository(pool).changes;
+    const [change] = await changes.listForUser(userId);
+    if (!change) throw new Error("Expected an archived change");
+    expect(await changes.listForUser(other)).toEqual([change]);
+    expect(await changes.findForUser(other, change.id)).toMatchObject({
+      oldText: v1.content,
+      newText: v2.content,
+      diff: { oldSha256: v1.sha256, newSha256: v2.sha256 },
+    });
+    expect(await changes.findForUser(unverified, change.id)).toBeNull();
+    expect(await changes.findForUser(randomUUID(), change.id)).toBeNull();
+    expect(await changes.findForUser(userId, "invalid")).toBeNull();
+    expect(await changes.findForUser(userId, randomUUID())).toBeNull();
+    expect((await capture(v1.content)).status).toBe("change_detected");
+    expect(await changes.listForUser(other)).toHaveLength(2);
+  });
+  it("retries only failed recipients with the same message and a single-use opt-out link", async () => {
+    const { sourceId, userId, capture } = await setup();
+    await capture(v2.content);
+    const mail = new LocalEmailProvider();
+    const attempts: EmailMessage[] = [];
+    const email = {
+      providerName: mail.providerName,
+      send: async (message: EmailMessage) => {
+        attempts.push(message);
+        if (attempts.length === 1) throw new Error("Temporary outage");
+        return mail.send(message);
+      },
+    };
+    const send = () => deliverPendingChanges(repo, config, { sourceId, email });
+    await Promise.all([send(), send(), send()]);
+    expect(attempts).toHaveLength(2);
+    const [change] = await repo.changes.listForUser(userId);
+    expect(attempts[0]?.text).toContain(`/fr/app/changes/${change?.id}`);
+    expect(attempts[0]?.text).toContain("$9");
+    expect(attempts[0]?.text).toContain("$19");
+    await pool.query(
+      "UPDATE change_recipients SET next_attempt_at=NOW() WHERE change_id=$1",
+      [change?.id],
+    );
+    expect(await send()).toEqual({ sent: 1, failed: 0 });
+    expect(attempts[2]).toEqual(attempts[0]);
+    const url = new URL(attempts[2]?.unsubscribeUrl ?? "");
+    expect(url.pathname).toBe("/api/unsubscribe");
+    const hash = hashSingleUseToken(url.searchParams.get("token") ?? "");
+    const consume = () =>
+      repo.consumeAuthToken(hash, "unsubscribe", new Date().toISOString());
+    expect(await consume()).toBeTruthy();
+    expect(await consume()).toBeNull();
+  });
+
+  it("checks consent again after analysis and pauses deliveries during a global stop", async () => {
+    const { sourceId, userId, capture } = await setup();
+    await capture(v2.content);
+    const email = new LocalEmailProvider();
+    const explain = vi.fn(async () => {
+      await pool.query(
+        "UPDATE users SET email_alerts_enabled=false WHERE id=$1",
+        [userId],
+      );
+      throw new Error("Use deterministic fallback");
+    });
+    const send = () =>
+      deliverPendingChanges(repo, config, {
+        sourceId,
+        email,
+        explainer: { providerName: "openai", explain },
+      });
+    await repo.updateInstanceSettings({ killSwitchActive: true });
+    expect(await send()).toEqual({ sent: 0, failed: 0 });
+    expect(explain).not.toHaveBeenCalled();
+    await repo.updateInstanceSettings({ killSwitchActive: false });
+    expect(await send()).toEqual({ sent: 1, failed: 0 });
+    expect(explain).toHaveBeenCalledTimes(1);
+    expect(await repo.changes.listForUser(userId)).toHaveLength(1);
+  });
+});

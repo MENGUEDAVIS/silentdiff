@@ -1,3 +1,4 @@
+import type { DeterministicDiffResult } from "@/domain/diff";
 import { z } from "zod";
 import type {
   BaselineStore,
@@ -69,19 +70,9 @@ export class PostgresMonitorState
   public async saveBaseline(
     sourceId: string,
     record: DocumentCaptureRecord,
+    change?: { previous: DocumentCaptureRecord; diff: DeterministicDiffResult },
   ): Promise<void> {
-    const updated = await this.repository.updateSharedSourceBaseline({
-      sharedSourceId: sourceId,
-      checkedAtIso: record.capturedAtIso,
-      quality: record.quality,
-      contentHash: record.contentHash,
-      normalizedText: record.normalizedText,
-    });
-    if (!updated) {
-      throw new Error(
-        "Cannot save a baseline for an unknown monitored source.",
-      );
-    }
+    await this.repository.recordObservation(sourceId, record, change);
   }
 
   public async markLastChecked(
