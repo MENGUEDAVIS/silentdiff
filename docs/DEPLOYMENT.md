@@ -250,6 +250,24 @@ Before deploying:
    check alone. On failure it requests startup error counts without printing
    container logs.
 
+Pushes to `main` deploy changes to `src/`, `public/` or the build inputs listed
+in `.github/workflows/deploy-aws.yml`. Documentation, test and workflow changes
+alone run CI without replacing the container. To check the active and failed
+revisions without building or deploying an image, run:
+
+```bash
+gh workflow run deploy-aws.yml --ref main -f operation=inspect
+```
+
+Manual runs default to `inspect`. Choose `deploy` to publish a revision, including
+a change to deployment settings alone. The inspection uses
+`lightsail:GetContainerServiceDeployments`. The optional startup counts also
+require `lightsail:GetContainerLog`.
+
+Before replacing an older instance that stores accounts in process memory, check
+the active revision and preserve any required records. PostgreSQL migrations
+operate only on data already stored in the database.
+
 PostgreSQL stores user accounts, profile changes, OAuth-created user records,
 verification/reset/unsubscribe tokens, the public-signup setting, discovered
 documents, subscriptions, shared sources, monitoring baselines, and webhook

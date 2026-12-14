@@ -11,8 +11,7 @@ permissions:
 
 jobs:
   quality:
-    # The deployment workflow supplies this required check only on main.
-    name: ${{ github.event_name == 'pull_request' && 'Lint, Typecheck & Behavioral Tests' || 'quality' }}
+    name: Lint, Typecheck & Behavioral Tests
     runs-on: ubuntu-latest
     services:
       postgres:
