@@ -1,9 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { z } from "zod";
+import { ApiError, problemMessage, requestApi } from "@/components/api";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import {
   buildDiscoveryOutcome,
+  cataloguePath,
+  DocumentCandidateSchema,
   type DocumentCategory,
   type DiscoveryOutcome,
   type VerifiedDocumentCandidate,
@@ -23,20 +28,67 @@ const CATEGORIES: readonly {
   { id: "other", en: "Other public changes", fr: "Autres changements publics" },
 ];
 
-export function RadarDiscovery({ locale }: { locale: Locale }) {
+export function RadarDiscovery({
+  locale,
+  demo,
+  role,
+  initialDomain,
+  initialCategories,
+  initialResults,
+  verificationPending,
+}: {
+  locale: Locale;
+  demo: boolean;
+  role?: "user" | "instance_admin";
+  initialDomain: string;
+  initialCategories: readonly DocumentCategory[];
+  initialResults: readonly VerifiedDocumentCandidate[];
+  verificationPending: boolean;
+}) {
   const isFr = locale === "fr";
-  const [domain, setDomain] = useState("stripe.com");
-  const [selectedCats, setSelectedCats] = useState<DocumentCategory[]>([
-    "tos",
-    "pricing",
-  ]);
+  const [domain, setDomain] = useState(initialDomain || "stripe.com");
+  const [selectedCats, setSelectedCats] = useState<DocumentCategory[]>(
+    initialCategories.slice(0, 2),
+  );
   const [directMode, setDirectMode] = useState(false);
-  const [step, setStep] = useState<"start" | "loading" | "results">("start");
-  const [outcome, setOutcome] = useState<DiscoveryOutcome | null>(null);
+  const [step, setStep] = useState<"start" | "loading" | "results">(
+    initialResults.length ? "results" : "start",
+  );
+  const [outcome, setOutcome] = useState<DiscoveryOutcome | null>(
+    initialResults.length
+      ? buildDiscoveryOutcome(initialDomain, initialResults)
+      : null,
+  );
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [activationBusy, setActivationBusy] = useState(false);
+  const [activated, setActivated] = useState<string[]>([]);
+  const [login, setLogin] = useState<string | null>(null);
+  const [verify, setVerify] = useState(verificationPending);
 
+  function resetMessages() {
+    setDiscoveryError(null);
+    setLogin(null);
+    setVerify(false);
+  }
+  function showFailure(error: unknown) {
+    if (error instanceof ApiError) {
+      if (error.code === "UNAUTHORIZED") {
+        const company = error.domain ?? outcome?.domain;
+        const next =
+          company && !directMode
+            ? cataloguePath(locale, company, selectedCats)
+            : null;
+        setLogin(
+          next
+            ? `/${locale}/login?next=${encodeURIComponent(next)}`
+            : `/${locale}/login`,
+        );
+      }
+      if (error.code === "EMAIL_VERIFICATION_REQUIRED") setVerify(true);
+    }
+    setDiscoveryError(problemMessage(error, locale));
+  }
   function toggleCategory(id: DocumentCategory) {
     setSelectedCats((prev) => {
       if (prev.includes(id)) return prev.filter((c) => c !== id);
@@ -46,124 +98,148 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
   }
 
   async function runDiscovery() {
-    if (!domain.trim()) return;
+    if (!domain.trim() || step === "loading") return;
     setStep("loading");
-    setDiscoveryError(null);
+    resetMessages();
     setOutcome(null);
     setSelectedDocIds([]);
+    setActivated([]);
     try {
-      const response = await fetch("/api/discovery", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          directMode
-            ? { mode: "direct", url: domain.trim() }
-            : {
-                mode: "domain",
-                domain: domain.trim(),
-                categories: selectedCats,
-              },
-        ),
-      });
-      const data = (await response.json()) as {
-        domain?: string;
-        candidates?: VerifiedDocumentCandidate[];
-        error?: string;
-      };
-      if (!response.ok) {
-        setDiscoveryError(
-          response.status === 401
-            ? isFr
-              ? "Connectez-vous pour rechercher les pages officielles."
-              : "Sign in to search official pages."
-            : (data.error ??
-                (isFr ? "La recherche a échoué." : "Discovery failed.")),
-        );
-        setStep("start");
-        return;
-      }
-      const next = buildDiscoveryOutcome(
-        data.domain ?? domain.trim(),
-        data.candidates ?? [],
+      const data = await requestApi(
+        "/api/discovery",
+        z.object({
+          domain: z.string(),
+          candidates: z.array(DocumentCandidateSchema),
+        }),
+        "POST",
+        directMode
+          ? { mode: "direct", url: domain.trim() }
+          : { mode: "domain", domain: domain.trim(), categories: selectedCats },
       );
-      setOutcome(next);
+      setOutcome(buildDiscoveryOutcome(data.domain, data.candidates));
       setStep("results");
-    } catch {
-      setDiscoveryError(
-        isFr
-          ? "Impossible de joindre le service de découverte."
-          : "Could not reach the discovery service.",
-      );
+    } catch (error) {
+      showFailure(error);
       setStep("start");
     }
   }
-
   function toggleDoc(id: string) {
-    setSelectedDocIds((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
-      if (prev.length >= 3) return prev;
-      return [...prev, id];
-    });
+    setSelectedDocIds((prev) =>
+      prev.includes(id)
+        ? prev.filter((value) => value !== id)
+        : prev.length < 3
+          ? [...prev, id]
+          : prev,
+    );
   }
 
   async function activateSelectedDocuments() {
-    if (selectedDocIds.length === 0 || activationBusy) return;
-    setActivationBusy(true);
-    setDiscoveryError(null);
-    try {
-      const response = await fetch("/api/app/monitors", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ documentIds: selectedDocIds }),
-      });
-      const data = (await response.json()) as {
-        error?: string;
-        activated?: readonly unknown[];
-        failed?: readonly unknown[];
-      };
-      if (!response.ok && response.status !== 207) {
-        setDiscoveryError(
-          response.status === 401
-            ? isFr
-              ? "Connectez-vous pour activer le suivi."
-              : "Sign in to activate monitoring."
-            : (data.error ??
-                (isFr
-                  ? "Impossible d'activer le suivi."
-                  : "Could not activate monitoring.")),
-        );
-        return;
-      }
-      if (!data.activated?.length) {
-        setDiscoveryError(
-          data.failed?.length
-            ? isFr
-              ? "Aucun suivi n'a été activé. Réessayez dans quelques instants."
-              : "No monitors were activated. Try again shortly."
-            : isFr
-              ? "Sélectionnez au moins une page."
-              : "Select at least one page.",
-        );
-        return;
-      }
+    if (!selectedDocIds.length || activationBusy || outcome?.status !== "found")
+      return;
+    const docs = outcome.candidates.filter((d) =>
+      selectedDocIds.includes(d.id),
+    );
+    if (role !== "user") {
       window.location.assign(
-        `/${locale}/app?monitoring=activated${data.failed?.length ? "&partial=1" : ""}`,
+        `/${locale}/login?next=${encodeURIComponent(
+          cataloguePath(
+            locale,
+            outcome.domain,
+            docs.map((d) => d.category),
+          ),
+        )}`,
       );
-    } catch {
-      setDiscoveryError(
-        isFr
-          ? "Impossible de joindre le service de suivi."
-          : "Could not reach the monitoring service.",
-      );
+      return;
+    }
+    setActivationBusy(true);
+    resetMessages();
+    try {
+      const first = docs[0];
+      if (demo && first?.verifiedBy === "user_supplied") {
+        await requestApi(
+          "/api/app/subscriptions",
+          z.object({ subscription: z.object({ id: z.string() }) }),
+          "POST",
+          {
+            companyName: outcome.domain,
+            documentTitle: first.title,
+            category: first.category,
+            sourceUrl: first.officialUrl,
+          },
+        );
+      } else {
+        const result = await requestApi(
+          "/api/app/monitors",
+          z.object({
+            activated: z.array(z.object({ sourceUrl: z.string() })),
+            failed: z.array(
+              z.object({ sourceUrl: z.string(), code: z.string() }),
+            ),
+          }),
+          "POST",
+          { documentIds: selectedDocIds },
+        );
+        if (result.failed.length) {
+          const success = new Set(
+            result.activated.map((item) => item.sourceUrl),
+          );
+          const complete = docs
+            .filter((doc) => success.has(doc.officialUrl))
+            .map((doc) => doc.id);
+          setActivated((previous) => [...previous, ...complete]);
+          setSelectedDocIds((previous) =>
+            previous.filter((id) => !complete.includes(id)),
+          );
+          const failures = result.failed.map((item) => {
+            const title =
+              docs.find((doc) => doc.officialUrl === item.sourceUrl)?.title ??
+              item.sourceUrl;
+            return `${title} · ${problemMessage(item.code, locale)}`;
+          });
+          setDiscoveryError(
+            [
+              result.activated.length
+                ? isFr
+                  ? `${result.activated.length} suivi(s) activé(s). Les autres restent sélectionnés.`
+                  : `${result.activated.length} monitor(s) activated. The rest are still selected.`
+                : isFr
+                  ? "Aucun suivi activé."
+                  : "No monitors activated.",
+              ...failures,
+            ].join("\n"),
+          );
+          return;
+        }
+        if (result.activated.length !== docs.length)
+          throw new ApiError("MONITOR_ACTIVATION_FAILED");
+      }
+      window.location.assign(`/${locale}/app?monitoring=activated`);
+    } catch (error) {
+      showFailure(error);
     } finally {
       setActivationBusy(false);
     }
   }
-
   return (
     <div>
       <div className="radar-stage">
         <div className="radar-card">
+          {demo && (
+            <p className="notice-inline">
+              {isFr
+                ? "Démo en mémoire. Seuls le catalogue et les liens fournis sont disponibles. Aucun e-mail n’est envoyé."
+                : "In-memory demo. Only catalogue pages and supplied URLs are available. No emails are sent."}
+            </p>
+          )}
+          {verify && (
+            <p className="notice-inline">
+              <Link href={`/${locale}/app`}>
+                {isFr
+                  ? "Confirmez votre adresse depuis votre espace pour activer le suivi."
+                  : "Verify your email in your workspace to start monitoring."}
+              </Link>
+            </p>
+          )}
           {step === "start" && (
             <div className="step-anim">
               <label
@@ -178,7 +254,18 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                 id="radar-domain-input"
                 type="text"
                 value={domain}
-                onChange={(e) => setDomain(e.target.value)}
+                maxLength={directMode ? 2048 : 255}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    (directMode || selectedCats.length)
+                  )
+                    void runDiscovery();
+                }}
+                onChange={(e) => {
+                  setDomain(e.target.value);
+                  resetMessages();
+                }}
                 placeholder={
                   directMode
                     ? "https://stripe.com/legal/ssa"
@@ -204,8 +291,8 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                     }}
                   >
                     {isFr
-                      ? "Choisissez jusqu'à deux thèmes. Nous recherchons les pages officielles vérifiées."
-                      : "Pick up to two topics. We find verified official pages for you."}
+                      ? "Choisissez jusqu’à deux thèmes. Vérifiez les pages proposées avant de lancer le suivi."
+                      : "Pick up to two topics and review the suggested pages before monitoring."}
                   </p>
                   <div className="category-grid">
                     {CATEGORIES.map((cat) => {
@@ -228,16 +315,14 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
               )}
 
               <div className="discovery-meta">
-                <span>
-                  {isFr
-                    ? `${selectedCats.length} sur 2 thèmes sélectionnés`
-                    : `${selectedCats.length} of 2 topics selected`}
-                </span>
-                <span>
-                  {isFr
-                    ? "Suivi gratuit 30 jours, renouvellement manuel"
-                    : "Free 30-day monitoring, manual renewal"}
-                </span>
+                {!directMode && (
+                  <span>
+                    {isFr
+                      ? `${selectedCats.length} sur 2 thèmes sélectionnés`
+                      : `${selectedCats.length} of 2 topics selected`}
+                  </span>
+                )}
+                <span>{isFr ? "Renouvellement manuel" : "Manual renewal"}</span>
               </div>
 
               <button
@@ -253,15 +338,6 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                   ? "Découvrir les documents officiels →"
                   : "Discover official documents →"}
               </button>
-              {discoveryError ? (
-                <p
-                  role="alert"
-                  style={{ color: "var(--err-text)", margin: "10px 0 0" }}
-                >
-                  {discoveryError}
-                </p>
-              ) : null}
-
               <div
                 style={{
                   textAlign: "center",
@@ -276,6 +352,7 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                 <button
                   type="button"
                   onClick={() => {
+                    resetMessages();
                     setDirectMode((v) => !v);
                     setDomain("");
                   }}
@@ -315,8 +392,8 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                 }}
               >
                 {isFr
-                  ? "Recherche Context.dev sur le domaine et ses sous-domaines. Aucun suivi n'est créé avant votre confirmation."
-                  : "Searching this domain and its subdomains with Context.dev. Nothing activates until you confirm."}
+                  ? "Recherche en cours. Aucun suivi ne démarre sans votre confirmation."
+                  : "Searching for pages. Monitoring starts only after you confirm."}
               </p>
             </div>
           )}
@@ -333,7 +410,11 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
               >
                 <button
                   type="button"
-                  onClick={() => setStep("start")}
+                  disabled={activationBusy}
+                  onClick={() => {
+                    resetMessages();
+                    setStep("start");
+                  }}
                   className="btn-pill btn-outline"
                   style={{ padding: "6px 14px", fontSize: "0.8125rem" }}
                 >
@@ -351,7 +432,8 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                   </h2>
                   <div className="candidate-list">
                     {outcome.candidates.map((doc) => {
-                      const checked = selectedDocIds.includes(doc.id);
+                      const done = activated.includes(doc.id);
+                      const checked = done || selectedDocIds.includes(doc.id);
                       return (
                         <label
                           key={doc.id}
@@ -360,6 +442,11 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                           <input
                             type="checkbox"
                             checked={checked}
+                            disabled={
+                              activationBusy ||
+                              done ||
+                              (!checked && selectedDocIds.length >= 3)
+                            }
                             onChange={() => toggleDoc(doc.id)}
                           />
                           <div>
@@ -367,18 +454,27 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                               {doc.title}{" "}
                               <span
                                 className={
-                                  doc.verifiedBy === "provider_discovered"
+                                  doc.verifiedBy === "provider_discovered" ||
+                                  doc.verifiedBy === "user_supplied"
                                     ? "badge badge-blue"
                                     : "badge badge-ok"
                                 }
                               >
-                                {doc.verifiedBy === "provider_discovered"
+                                {done
                                   ? isFr
-                                    ? "Page trouvée"
-                                    : "Found page"
-                                  : isFr
-                                    ? "Vérifié"
-                                    : "Verified"}
+                                    ? "Activé"
+                                    : "Active"
+                                  : doc.verifiedBy === "user_supplied"
+                                    ? isFr
+                                      ? "Lien fourni"
+                                      : "Supplied link"
+                                    : doc.verifiedBy === "provider_discovered"
+                                      ? isFr
+                                        ? "Page trouvée"
+                                        : "Found page"
+                                      : isFr
+                                        ? "Vérifié"
+                                        : "Verified"}
                               </span>
                             </div>
                             <div
@@ -413,18 +509,24 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
                       padding: "13px 20px",
                       marginTop: 12,
                       opacity:
-                        activationBusy || selectedDocIds.length === 0
-                          ? 0.6
-                          : 1,
+                        activationBusy || selectedDocIds.length === 0 ? 0.6 : 1,
                     }}
                   >
                     {activationBusy
                       ? isFr
                         ? "Activation du suivi…"
                         : "Activating monitoring…"
-                      : isFr
-                        ? `Activer le suivi (${selectedDocIds.length}) →`
-                        : `Activate monitoring (${selectedDocIds.length}) →`}
+                      : role !== "user"
+                        ? isFr
+                          ? "Se connecter pour suivre →"
+                          : "Sign in to monitor →"
+                        : demo
+                          ? isFr
+                            ? "Simuler le suivi →"
+                            : "Simulate monitoring →"
+                          : isFr
+                            ? `Activer le suivi (${selectedDocIds.length}) →`
+                            : `Activate monitoring (${selectedDocIds.length}) →`}
                   </button>
                 </>
               ) : (
@@ -441,10 +543,32 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
               )}
             </div>
           )}
+          {discoveryError && (
+            <p
+              role="alert"
+              style={{
+                color: "var(--err-text)",
+                whiteSpace: "pre-line",
+                overflowWrap: "anywhere",
+                margin: "10px 0 0",
+              }}
+            >
+              {discoveryError}
+            </p>
+          )}
+          {login && (
+            <Link href={login} className="btn-pill btn-outline">
+              {isFr ? "Se connecter" : "Sign in"}
+            </Link>
+          )}
+          {activated.length > 0 && step === "results" && (
+            <Link href={`/${locale}/app`} className="btn-pill btn-outline">
+              {isFr ? "Voir mes suivis" : "View my monitors"}
+            </Link>
+          )}
         </div>
       </div>
 
-      {/* Real company logos fetched via Context.dev Brand API */}
       <div className="brand-strip">
         <div className="brand-strip-label">
           {isFr
@@ -456,8 +580,10 @@ export function RadarDiscovery({ locale }: { locale: Locale }) {
             <button
               key={c.slug}
               type="button"
+              disabled={activationBusy || step === "loading"}
               className="brand-pick"
               onClick={() => {
+                resetMessages();
                 setDomain(c.domain);
                 setDirectMode(false);
                 setStep("start");

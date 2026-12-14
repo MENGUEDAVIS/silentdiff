@@ -34,7 +34,7 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
       return cataloguePath(
         locale,
         hostname,
-        discoveryCategories(url.searchParams.get("categories")),
+        discoveryCategories(url.searchParams.get("categories"), 3),
       );
     } catch {
       return null;

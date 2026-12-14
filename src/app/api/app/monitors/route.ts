@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { requestSession } from "@/application/request-session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
@@ -6,7 +6,10 @@ import {
   activateSelectedDocuments,
   type MonitorActivationDocument,
 } from "@/application/monitor-activation";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import {
+  addUserSubscription,
+  getAdminSettings,
+} from "@/application/runtime-state";
 import { loadConfig } from "@/config";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { RepositoryError } from "@/db/repository";
@@ -22,35 +25,16 @@ const RequestSchema = z.object({
 
 export async function POST(request: Request): Promise<NextResponse> {
   const config = loadConfig();
-  const cookieStore = await cookies();
-  const session = verifySessionToken(
-    cookieStore.get(SESSION_COOKIE_NAME)?.value,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
+  const session = await requestSession(config);
   if (!session || session.role !== "user") {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
-  if (config.demoMode) {
-    return NextResponse.json(
-      { error: "MONITORING_DISABLED_IN_DEMO" },
-      { status: 503 },
-    );
-  }
-  if (!config.contextDevApiKey) {
-    return NextResponse.json(
-      { error: "CONTEXT_DEV_NOT_CONFIGURED" },
-      { status: 503 },
-    );
-  }
-
   const body: unknown = await request.json().catch(() => null);
   const parsed = RequestSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
 
-  const repository = getRuntimePostgresRepository();
   const staticById = new Map<string, MonitorActivationDocument>();
   for (const company of PUBLIC_CATALOGUE_COMPANIES) {
     for (const document of company.documents) {
@@ -68,6 +52,37 @@ export async function POST(request: Request): Promise<NextResponse> {
   const unknownIds = parsed.data.documentIds.filter(
     (id) => !staticById.has(id),
   );
+  if (config.demoMode) {
+    if (unknownIds.length)
+      return NextResponse.json(
+        { error: "DISCOVERY_CANDIDATE_NOT_FOUND" },
+        { status: 404 },
+      );
+    if (getAdminSettings().killSwitchActive)
+      return NextResponse.json(
+        { error: "KILL_SWITCH_ACTIVE" },
+        { status: 423 },
+      );
+    const activated = parsed.data.documentIds.flatMap((id) => {
+      const doc = staticById.get(id);
+      if (!doc) return [];
+      const subscription = addUserSubscription({
+        ...doc,
+        userId: session.userId,
+      });
+      return [{ sourceUrl: subscription.sourceUrl, subscription }];
+    });
+    return NextResponse.json(
+      { activated, failed: [], simulated: true },
+      { status: 201 },
+    );
+  }
+  if (!config.contextDevApiKey)
+    return NextResponse.json(
+      { error: "CONTEXT_DEV_NOT_CONFIGURED" },
+      { status: 503 },
+    );
+  const repository = getRuntimePostgresRepository();
   try {
     const discovered = unknownIds.length
       ? await repository.getDiscoveredDocumentsByIds(unknownIds)

@@ -1,12 +1,11 @@
 import { resolvePublicDocument } from "@/adapters/public-document";
-import { cookies } from "next/headers";
+import { requestSession } from "@/application/request-session";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ContextDevDiscoveryProvider,
   matchesDocumentCategory,
 } from "@/adapters/discovery-context-dev";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import { loadConfig } from "@/config";
 import {
   PUBLIC_CATALOGUE_COMPANIES,
@@ -56,16 +55,7 @@ function companyNameFromDomain(domain: string): string {
 
 export async function POST(request: Request): Promise<NextResponse> {
   const config = loadConfig();
-  const cookieStore = await cookies();
-  const session = verifySessionToken(
-    cookieStore.get(SESSION_COOKIE_NAME)?.value,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-  if (!session || session.role !== "user") {
-    return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
-  }
-
+  const session = await requestSession(config);
   const body: unknown = await request.json().catch(() => null);
   const parsed = DiscoveryRequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -73,6 +63,22 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   try {
+    if (!session || session.role !== "user") {
+      if (parsed.data.mode === "domain") {
+        const domain = normalizeDomain(parsed.data.domain);
+        const candidates = lookupVerifiedCatalogueCandidates(
+          domain,
+          parsed.data.categories,
+        );
+        if (candidates.length)
+          return NextResponse.json({ domain, candidates, source: "catalogue" });
+        return NextResponse.json(
+          { error: "UNAUTHORIZED", domain },
+          { status: 401 },
+        );
+      }
+      return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+    }
     const repository = config.demoMode ? null : getRuntimePostgresRepository();
     let firstCall = true;
     const provider =
@@ -96,11 +102,24 @@ export async function POST(request: Request): Promise<NextResponse> {
         : null;
 
     if (parsed.data.mode === "direct") {
+      const normalized = validateAndNormalizePublicUrl(parsed.data.url);
       if (!repository) {
-        return NextResponse.json(
-          { error: "DISCOVERY_DISABLED_IN_DEMO" },
-          { status: 503 },
-        );
+        const supplied: VerifiedDocumentCandidate = {
+          id: "demo-direct",
+          title: normalized.hostname,
+          category: "other",
+          officialUrl: normalized.canonicalUrl,
+          description: "",
+          locale: "en",
+          region: "Global",
+          alreadyMonitored: false,
+          verifiedBy: "user_supplied",
+        };
+        return NextResponse.json({
+          domain: normalized.hostname,
+          candidates: [supplied],
+          simulated: true,
+        });
       }
       if (!provider) {
         return NextResponse.json(
@@ -108,7 +127,6 @@ export async function POST(request: Request): Promise<NextResponse> {
           { status: 503 },
         );
       }
-      const normalized = validateAndNormalizePublicUrl(parsed.data.url);
       await resolvePublicDocument(normalized.canonicalUrl);
       const discovery = await provider.discoverDirect(normalized.canonicalUrl);
       const candidate = discovery.candidate;

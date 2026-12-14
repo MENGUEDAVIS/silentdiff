@@ -267,6 +267,24 @@ export default async function LoginPage({
             </div>
           ) : null}
 
+          {config.demoMode && (
+            <form
+              method="post"
+              action="/api/auth/demo-login"
+              style={{ marginBottom: 14 }}
+            >
+              <input type="hidden" name="locale" value={safeLocale} />
+              {safeNext && <input type="hidden" name="next" value={safeNext} />}
+              <p className="notice-inline">
+                {isFr
+                  ? "Le compte de démonstration est partagé. Utilisez uniquement des adresses publiques. Les suivis et e-mails sont simulés."
+                  : "This demo account is shared. Use public URLs only. Monitoring and emails are simulated."}
+              </p>
+              <button className="btn-pill btn-outline" type="submit">
+                {isFr ? "Essayer la démo" : "Try the demo"}
+              </button>
+            </form>
+          )}
           {oauthEnabled && (
             <>
               <a

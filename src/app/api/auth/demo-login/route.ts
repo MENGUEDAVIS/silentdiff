@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
+import { authDestination } from "@/application/auth-destination";
 import { loadConfig } from "@/config";
 
 export async function POST(request: Request) {
@@ -40,7 +41,9 @@ export async function POST(request: Request) {
     config.sessionSecret,
   );
 
-  const destination = isAdmin ? `/${locale}/admin` : `/${locale}/app`;
+  const destination = isAdmin
+    ? `/${locale}/admin`
+    : (authDestination(form?.get("next"), locale) ?? `/${locale}/app`);
   const response = NextResponse.redirect(
     buildPublicRedirectUrl(destination),
     303,

@@ -2,7 +2,10 @@ import { z } from "zod";
 import type { Locale } from "@/i18n/messages";
 
 export class ApiError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly domain?: string,
+  ) {
     super(code);
   }
 }
@@ -24,10 +27,15 @@ export async function requestApi<T>(
   const data: unknown = await response.json();
   if (!response.ok) {
     const problem = z
-      .object({ error: z.string().optional(), delivery: z.string().optional() })
+      .object({
+        domain: z.string().optional(),
+        error: z.string().optional(),
+        delivery: z.string().optional(),
+      })
       .safeParse(data);
     throw new ApiError(
       problem.data?.error ?? problem.data?.delivery ?? "UNKNOWN",
+      problem.data?.domain,
     );
   }
   return schema.parse(data);
@@ -44,6 +52,14 @@ export function problemMessage(error: unknown, locale: Locale) {
       return fr
         ? "Ce compte n’a pas accès à cette action."
         : "This account cannot perform this action.";
+    case "INVALID_DOMAIN":
+      return fr
+        ? "Saisissez un domaine comme stripe.com ou une entreprise du catalogue."
+        : "Enter a domain such as stripe.com or a company in the catalogue.";
+    case "INVALID_URL":
+      return fr
+        ? "Saisissez l’adresse HTTPS d’une page publique."
+        : "Enter a public HTTPS page URL.";
     case "INVALID_INPUT":
     case "INVALID_SOURCE":
       return fr

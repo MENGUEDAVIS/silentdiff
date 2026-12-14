@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { loadPublicConfig } from "@/config";
+import { requestSession } from "@/application/request-session";
+import { cataloguePath } from "@/domain/discovery";
+import { loadConfig, loadPublicConfig } from "@/config";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { isLocale, MESSAGES } from "@/i18n/messages";
 
@@ -12,11 +14,11 @@ interface PageProps {
   params: Promise<{ locale: string }>;
 }
 
-export async function generateStaticParams() {
-  return [{ locale: "en" }, { locale: "fr" }];
-}
+export const dynamic = "force-dynamic";
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
   const { appBaseUrl } = loadPublicConfig();
@@ -55,6 +57,11 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const msg = MESSAGES[locale];
+  const session = await requestSession(loadConfig());
+  const destination = (next: string) =>
+    session?.role === "user"
+      ? next
+      : `/${locale}/login?next=${encodeURIComponent(next)}`;
   const isFr = locale === "fr";
   const otherLocale = isFr ? "en" : "fr";
 
@@ -68,36 +75,74 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
           </Link>
           <ResponsiveNavigation locale={locale}>
             <nav className="nav-links" aria-label="Primary">
-            <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
-            <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
-            <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
-            <a href="https://github.com/MENGUEDAVIS/silentdiff" target="_blank" rel="noreferrer">
-              {msg.nav.github}
-            </a>
-          </nav>
-          <div className="header-actions">
-            <Link href={`/${otherLocale}/companies`} className="btn-pill btn-outline mono">
-              {otherLocale.toUpperCase()}
-            </Link>
-            <ThemeToggle locale={locale} />
-            <Link href={`/${locale}/login`} className="btn-pill btn-ink">
-              {msg.nav.startFree}
-            </Link>
-          </div>
+              <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
+              <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
+              <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
+              <a
+                href="https://github.com/MENGUEDAVIS/silentdiff"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {msg.nav.github}
+              </a>
+            </nav>
+            <div className="header-actions">
+              <Link
+                href={`/${otherLocale}/companies`}
+                className="btn-pill btn-outline mono"
+              >
+                {otherLocale.toUpperCase()}
+              </Link>
+              <ThemeToggle locale={locale} />
+              <Link
+                href={
+                  session
+                    ? `/${locale}/${session.role === "instance_admin" ? "admin" : "app"}`
+                    : `/${locale}/login`
+                }
+                className="btn-pill btn-ink"
+              >
+                {session
+                  ? isFr
+                    ? "Mon espace"
+                    : "Dashboard"
+                  : msg.nav.startFree}
+              </Link>
+            </div>
           </ResponsiveNavigation>
         </div>
       </header>
 
       <main className="container public-inner-page">
-        <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
+        <div
+          style={{
+            fontSize: "0.75rem",
+            fontWeight: 700,
+            textTransform: "uppercase",
+            color: "var(--accent-text)",
+            marginBottom: 8,
+          }}
+        >
           {isFr ? "Catalogue public" : "Public catalogue"}
         </div>
-        <h1 style={{ margin: "0 0 10px", fontSize: "2.125rem", letterSpacing: "-0.025em" }}>
+        <h1
+          style={{
+            margin: "0 0 10px",
+            fontSize: "2.125rem",
+            letterSpacing: "-0.025em",
+          }}
+        >
           {isFr
             ? "Entreprises suivies dans le catalogue partagé"
             : "Companies tracked in the shared catalogue"}
         </h1>
-        <p style={{ margin: "0 0 28px", color: "var(--text-secondary)", maxWidth: 640 }}>
+        <p
+          style={{
+            margin: "0 0 28px",
+            color: "var(--text-secondary)",
+            maxWidth: 640,
+          }}
+        >
           {isFr
             ? "Sources publiques officielles vérifiées. Aucun partenariat officiel n'est impliqué avec les entreprises listées."
             : "Verified official public sources. Monitoring public documents does not imply any official partnership with listed companies."}
@@ -118,29 +163,54 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
                 flexWrap: "wrap",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 14,
+                  minWidth: 0,
+                }}
+              >
                 <img
                   src={company.logoUrl}
                   alt={company.name}
                   width={28}
                   height={28}
                   style={{ objectFit: "contain" }}
-                  className={company.invertInDark ? "logo-invert-dark" : undefined}
+                  className={
+                    company.invertInDark ? "logo-invert-dark" : undefined
+                  }
                 />
                 <div>
                   <strong>{company.name}</strong>
-                  <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                  <div
+                    className="mono"
+                    style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}
+                  >
                     {company.domain}
                   </div>
                 </div>
               </div>
 
-              <div style={{ flex: "1 1 240px", minWidth: 0, fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+              <div
+                style={{
+                  flex: "1 1 240px",
+                  minWidth: 0,
+                  fontSize: "0.875rem",
+                  color: "var(--text-secondary)",
+                }}
+              >
                 {company.documents.map((d) => d.title).join(", ")}
               </div>
 
               <Link
-                href={`/${locale}/login`}
+                href={destination(
+                  cataloguePath(
+                    locale,
+                    company.domain,
+                    company.documents.map((document) => document.category),
+                  ),
+                )}
                 className="btn-pill btn-outline"
                 style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
               >

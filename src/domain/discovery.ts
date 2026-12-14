@@ -1,17 +1,34 @@
+import { z } from "zod";
+export const DOCUMENT_CATEGORIES = [
+  "tos",
+  "privacy",
+  "pricing",
+  "api",
+  "licenses",
+  "other",
+] as const;
+
 export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
 
-export interface VerifiedDocumentCandidate {
-  readonly id: string;
-  readonly title: string;
-  readonly category: DocumentCategory;
-  readonly officialUrl: string;
-  readonly description: string;
-  readonly locale: string;
-  readonly region: string;
-  readonly alreadyMonitored: boolean;
-  readonly verifiedBy:
-    "curated_catalogue" | "provider_verified" | "provider_discovered";
-}
+export const DocumentCandidateSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  category: z.enum(DOCUMENT_CATEGORIES),
+  officialUrl: z.string().url(),
+  description: z.string(),
+  locale: z.string(),
+  region: z.string(),
+  alreadyMonitored: z.boolean(),
+  verifiedBy: z.enum([
+    "curated_catalogue",
+    "provider_verified",
+    "provider_discovered",
+    "user_supplied",
+  ]),
+});
+export type VerifiedDocumentCandidate = Readonly<
+  z.infer<typeof DocumentCandidateSchema>
+>;
 
 export type DiscoveryOutcome =
   | {
@@ -55,21 +72,17 @@ export function buildDiscoveryOutcome(
   });
 }
 
-export const DOCUMENT_CATEGORIES = [
-  "tos",
-  "privacy",
-  "pricing",
-  "api",
-  "licenses",
-  "other",
-] as const;
-
-export function discoveryCategories(raw: unknown): DocumentCategory[] {
+export function discoveryCategories(
+  raw: unknown,
+  limit: 2 | 3 = 2,
+): DocumentCategory[] {
   const categories = typeof raw === "string" ? raw.split(",") : [];
   const valid = categories.filter((item): item is DocumentCategory =>
     DOCUMENT_CATEGORIES.some((category) => category === item),
   );
-  return valid.length ? [...new Set(valid)].slice(0, 2) : ["tos", "pricing"];
+  return valid.length
+    ? [...new Set(valid)].slice(0, limit)
+    : ["tos", "pricing"];
 }
 
 export function cataloguePath(
