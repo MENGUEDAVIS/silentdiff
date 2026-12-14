@@ -9,7 +9,6 @@ import {
   type VerifiedChangeExplanation,
 } from "@/adapters/ai-explainer";
 import {
-  createEmailProvider,
   IdempotentEmailDispatcher,
   LocalEmailProvider,
   hashRecipientForLog,
@@ -272,12 +271,6 @@ export function createExplainerFromConfig(
           })
         : null;
   }
-}
-
-export function createEmailProviderFromConfig(
-  config: AppConfig,
-): EmailProvider {
-  return createEmailProvider(config);
 }
 
 function isSubscriberEligible(

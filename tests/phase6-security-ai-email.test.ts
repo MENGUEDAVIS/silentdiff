@@ -238,10 +238,19 @@ describe("Bilingual Email Delivery, XSS Escaping, Idempotency & Unsubscribe", ()
   it("selects Resend from configuration and fails closed when its key is missing", () => {
     const config = {
       emailProvider: "resend" as const,
+      nodeEnv: "production" as const,
+      demoMode: false,
       resendApiKey: "re_test_key",
       emailFrom: "alerts@silentdiff.example",
     };
     expect(createEmailProvider(config).providerName).toBe("resend");
+    expect(() =>
+      createEmailProvider({ ...config, emailProvider: "local" }),
+    ).toThrow("Configure Resend");
+    expect(
+      createEmailProvider({ ...config, emailProvider: "local", demoMode: true })
+        .providerName,
+    ).toBe("local");
     expect(() =>
       createEmailProvider({ ...config, resendApiKey: undefined }),
     ).toThrow("RESEND_API_KEY is required");

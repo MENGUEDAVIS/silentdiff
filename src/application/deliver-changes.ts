@@ -1,7 +1,10 @@
 import type { ChangeExplainer } from "@/adapters/ai-explainer";
-import { renderChangeAlertEmail, type EmailProvider } from "@/adapters/email";
 import {
-  createEmailProviderFromConfig,
+  createEmailProvider,
+  renderChangeAlertEmail,
+  type EmailProvider,
+} from "@/adapters/email";
+import {
   createExplainerFromConfig,
   explainInLocale,
 } from "@/application/change-pipeline";
@@ -23,7 +26,7 @@ export async function deliverPendingChanges(
     failed = 0;
   if ((await repository.getInstanceSettings()).killSwitchActive)
     return { sent, failed };
-  const email = options.email ?? createEmailProviderFromConfig(config);
+  let email = options.email;
   for (const id of await store.dueChanges(options.sourceId)) {
     for (let index = 0; index < 5; index++) {
       const batch = await store.leaseBatch(id);
@@ -64,6 +67,7 @@ export async function deliverPendingChanges(
           unsubscribeUrl: `${config.appBaseUrl}/api/unsubscribe?token=${token}&locale=${language}`,
         });
         try {
+          email ??= createEmailProvider(config);
           await email.send(message);
         } catch {
           // The individual reservation already records the retry time and attempt limit.

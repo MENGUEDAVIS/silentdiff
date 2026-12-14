@@ -1,3 +1,4 @@
+import { ConfigError, type AppConfig } from "@/config";
 import type { DeterministicDiffResult } from "@/domain/diff";
 import { z } from "zod";
 import { createHash } from "node:crypto";
@@ -336,19 +337,18 @@ export function getSharedLocalEmailProvider(): LocalEmailProvider {
   return globalThis.__silentdiffLocalEmailProviderV1;
 }
 
-export interface EmailProviderConfig {
-  readonly emailProvider: "local" | "resend";
-  readonly resendApiKey: string | undefined;
-  readonly emailFrom: string;
-}
+export type EmailProviderConfig = Pick<
+  AppConfig,
+  "emailProvider" | "resendApiKey" | "emailFrom" | "nodeEnv" | "demoMode"
+>;
 
 export function createEmailProvider(
   options: EmailProviderConfig,
 ): EmailProvider {
   switch (options.emailProvider) {
     case "resend":
-      if (!options.resendApiKey) {
-        throw new Error(
+      if (!options.resendApiKey?.trim()) {
+        throw new ConfigError(
           "RESEND_API_KEY is required when EMAIL_PROVIDER=resend.",
         );
       }
@@ -357,6 +357,9 @@ export function createEmailProvider(
         from: options.emailFrom,
       });
     case "local":
+      if (options.nodeEnv === "production" && !options.demoMode) {
+        throw new ConfigError("Configure Resend for production delivery.");
+      }
       return getSharedLocalEmailProvider();
   }
 }

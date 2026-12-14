@@ -12,7 +12,7 @@ import {
   issueToken,
 } from "@/application/tokens";
 import { getUserAuthStore } from "@/application/user-auth-store";
-import type { AppConfig } from "@/config";
+import { ConfigError, type AppConfig } from "@/config";
 import type { AccountMailPurpose, AccountMailStore } from "@/db/account-mail";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import type { Locale } from "@/i18n/messages";
@@ -73,8 +73,8 @@ export async function deliverAccountMail(
   );
   try {
     await (provider ?? createEmailProvider(config)).send(message);
-  } catch {
-    return "queued";
+  } catch (error) {
+    return error instanceof ConfigError ? "unavailable" : "queued";
   }
   await store.finish(id);
   return "sent";

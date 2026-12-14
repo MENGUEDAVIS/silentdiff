@@ -763,6 +763,49 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await repo.listUserSubscriptions(user.id)).toHaveLength(10);
   });
 
+  it("keeps account mail and alerts retryable when production has only an in-memory inbox", async () => {
+    const { sourceId, unverified, capture } = await setup();
+    const settings = {
+      ...config,
+      nodeEnv: "production" as const,
+      demoMode: false,
+    };
+    const status = await requestAccountMail(
+      settings,
+      {
+        userId: unverified,
+        email: unverified + "@example.com",
+        purpose: "verify_email",
+        locale: "fr",
+      },
+      repo.accountMail,
+    );
+    expect(status).toBe("unavailable");
+    await capture(v2.content);
+    expect(await deliverPendingChanges(repo, settings, { sourceId })).toEqual({
+      sent: 0,
+      failed: 2,
+    });
+    const { rows } = await pool.query<{ id: string }>(
+      "UPDATE auth_tokens SET delivery_after=NOW() WHERE user_id=$1 AND delivery_after IS NOT NULL RETURNING id",
+      [unverified],
+    );
+    const token = rows[0];
+    if (!token) throw new Error("Missing account email");
+    const email = new LocalEmailProvider();
+    expect(
+      await deliverAccountMail(settings, repo.accountMail, token.id, email),
+    ).toBe("sent");
+    await pool.query(
+      "UPDATE change_recipients SET next_attempt_at=NOW() WHERE change_id IN (SELECT id FROM detected_changes WHERE shared_source_id=$1)",
+      [sourceId],
+    );
+    expect(
+      await deliverPendingChanges(repo, settings, { sourceId, email }),
+    ).toEqual({ sent: 2, failed: 0 });
+    expect(email.sent).toHaveLength(3);
+  });
+
   it("rejects an operator limit below the number of running monitors", async () => {
     for (let i = 0; i < 2; i++) {
       const { sourceId } = await setup();
