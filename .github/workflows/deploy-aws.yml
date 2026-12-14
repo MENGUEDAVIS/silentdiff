@@ -21,7 +21,7 @@ env:
 
 jobs:
   verify:
-    name: Format, Lint, Typecheck & Behavioral Tests
+    name: Lint, Typecheck & Behavioral Tests
     runs-on: ubuntu-latest
     services:
       postgres:
