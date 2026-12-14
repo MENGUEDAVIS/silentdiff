@@ -1,3 +1,4 @@
+import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { AccountMailStore } from "@/db/account-mail";
 import {
   computeExpiryUtc,
@@ -20,6 +21,8 @@ export type RepositoryErrorCode =
   | "EMAIL_VERIFICATION_REQUIRED"
   | "KILL_SWITCH_ACTIVE"
   | "BUDGET_EXCEEDED"
+  | "SUBSCRIPTION_LIMIT"
+  | "ACTIVE_MONITORS_EXCEED_LIMIT"
   | "RATE_LIMITED"
   | "NOT_FOUND"
   | "INTERNAL_ERROR";
@@ -890,6 +893,25 @@ export class PostgresRepository {
     patch: UpdateInstanceSettingsInput,
   ): Promise<InstanceSettingsRecord> {
     const validated = parseOrThrow(UpdateInstanceSettingsSchema, patch);
+    if (
+      validated.maxActiveMonitors !== undefined &&
+      !validated.killSwitchActive
+    ) {
+      if (this.db === this.pool) {
+        return this.withContextMonitorLocks([], (locked) =>
+          locked.updateInstanceSettings(validated),
+        );
+      }
+      const { rows } = await this.db.query<{ active: number }>(
+        "SELECT COUNT(*)::int AS active FROM shared_sources WHERE context_monitor_id IS NOT NULL AND context_monitor_state='active'",
+      );
+      if (!rows[0] || rows[0].active > validated.maxActiveMonitors) {
+        throw new RepositoryError(
+          "ACTIVE_MONITORS_EXCEED_LIMIT",
+          "Pause active monitors before lowering the limit.",
+        );
+      }
+    }
     const result = await this.db.query<InstanceSettingsRow>(
       `UPDATE instance_settings
        SET monthly_credit_cap = COALESCE($1, monthly_credit_cap),
@@ -1438,6 +1460,56 @@ export class PostgresRepository {
       "RATE_LIMITED",
       "Monitor operation is busy. Retry shortly.",
     );
+  }
+
+  // Activations and resumptions hold the capacity lock through the provider call.
+  // Recheck the same quota under a user row lock in the transaction that writes it.
+  public async assertUserCapacity(
+    userId: string,
+    urls: readonly string[],
+    client?: DbQueryClient,
+  ) {
+    const check = async (tx: DbQueryClient) => {
+      const user = await tx.query(
+        "SELECT id FROM users WHERE id=$1 AND email_verified AND email_verified_at IS NOT NULL AND status='active' FOR UPDATE",
+        [userId],
+      );
+      if (!user.rowCount)
+        throw new RepositoryError(
+          "EMAIL_VERIFICATION_REQUIRED",
+          "A verified email is required.",
+        );
+      const { rows } = await tx.query<{ canonical_url: string }>(
+        `SELECT s.canonical_url FROM user_subscriptions us JOIN shared_sources s ON s.id=us.shared_source_id
+         WHERE us.user_id=$1 AND us.status IN ('active','expiring') AND us.expires_at>NOW()`,
+        [userId],
+      );
+      const current = new Set(rows.map((row) => row.canonical_url));
+      const next = new Set([
+        ...current,
+        ...urls.map((url) => validateAndNormalizePublicUrl(url).canonicalUrl),
+      ]);
+      if (next.size === current.size) return;
+      const catalogue = new Set(
+        PUBLIC_CATALOGUE_COMPANIES.flatMap((company) =>
+          company.documents.map(
+            (doc) =>
+              validateAndNormalizePublicUrl(doc.officialUrl).canonicalUrl,
+          ),
+        ),
+      );
+      if (
+        next.size > 10 ||
+        [...next].filter((url) => !catalogue.has(url)).length > 3
+      ) {
+        throw new RepositoryError(
+          "SUBSCRIPTION_LIMIT",
+          "Active subscription limit reached.",
+        );
+      }
+    };
+    if (client) return check(client);
+    return this.db.withTransaction(check);
   }
 
   public async assertContextMonitorCapacity(
@@ -1994,6 +2066,11 @@ export class PostgresRepository {
         );
       }
 
+      await this.assertUserCapacity(
+        validated.userId,
+        [normalizedUrl.canonicalUrl],
+        tx,
+      );
       const upsertedSource = await this.upsertSharedSourceWithClient(tx, {
         companyName: validated.companyName,
         domain: effectiveDomain,
@@ -2068,6 +2145,14 @@ export class PostgresRepository {
         (row.kill_switch_active || this.limits?.killSwitchActive)
       ) {
         throw new RepositoryError("KILL_SWITCH_ACTIVE", "Monitoring paused.");
+      }
+      if (activating) {
+        const { rows } = await tx.query<{ canonical_url: string }>(
+          "SELECT s.canonical_url FROM shared_sources s JOIN user_subscriptions us ON us.shared_source_id=s.id WHERE us.id=$1 AND us.user_id=$2",
+          [id, userId],
+        );
+        if (!rows[0]) return null;
+        await this.assertUserCapacity(userId, [rows[0].canonical_url], tx);
       }
       let expiresAt: string | null = null;
       if (action === "renew") {

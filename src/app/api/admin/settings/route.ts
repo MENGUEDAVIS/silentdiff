@@ -17,7 +17,7 @@ import {
   toggleSharedSourceStatus,
   updateAdminSettings,
 } from "@/application/runtime-state";
-import { UpdateInstanceSettingsSchema } from "@/db/repository";
+import { RepositoryError, UpdateInstanceSettingsSchema } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
@@ -71,7 +71,22 @@ export async function PATCH(request: Request) {
     });
   }
   const repository = getRuntimePostgresRepository();
-  const settings = await repository.updateInstanceSettings(parsed.data);
+  let settings;
+  try {
+    settings = await repository.updateInstanceSettings(parsed.data);
+  } catch (error) {
+    if (
+      error instanceof RepositoryError &&
+      error.code === "ACTIVE_MONITORS_EXCEED_LIMIT"
+    ) {
+      return NextResponse.json({ error: error.code }, { status: 409 });
+    }
+    return NextResponse.json(
+      { error: "SETTINGS_UNAVAILABLE" },
+      { status: 503 },
+    );
+  }
+
   const pending =
     parsed.data.killSwitchActive !== undefined ||
     parsed.data.monthlyCreditCap !== undefined

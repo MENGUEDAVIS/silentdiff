@@ -117,6 +117,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   } catch (error) {
     if (error instanceof RepositoryError) {
+      if (error.code === "SUBSCRIPTION_LIMIT")
+        return NextResponse.json({ error: error.code }, { status: 409 });
       const status =
         error.code === "EMAIL_VERIFICATION_REQUIRED"
           ? 403

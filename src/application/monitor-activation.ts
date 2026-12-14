@@ -244,6 +244,10 @@ export async function activateSelectedDocuments(params: {
   return params.repository.withContextMonitorLocks(
     documents.map((document) => document.sourceUrl),
     async (repository) => {
+      await repository.assertUserCapacity(
+        userId,
+        documents.map((doc) => doc.sourceUrl),
+      );
       const result = await activateMonitorsForUser({
         repository,
         provider,

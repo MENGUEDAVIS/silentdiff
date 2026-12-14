@@ -547,6 +547,8 @@ describe("PostgresRepository", () => {
           rows: [{ default_window_days: 30, kill_switch_active: false }],
         };
       }
+      if (text.includes("SELECT s.canonical_url FROM user_subscriptions"))
+        return { rowCount: 0, rows: [] };
       if (text.includes("INSERT INTO shared_sources")) {
         return {
           rowCount: 1,

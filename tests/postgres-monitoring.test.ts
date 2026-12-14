@@ -1,3 +1,4 @@
+import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import {
   deliverAccountMail,
   requestAccountMail,
@@ -555,5 +556,51 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     await Promise.all([deliver(), deliver()]);
     expect(new Set(email.sent.map((message) => message.to)).size).toBe(11);
     expect(explain).toHaveBeenCalledTimes(1);
+  });
+
+  it("enforces deduplicated per-account limits under concurrent additions", async () => {
+    const user = await repo.createUser({
+      email: `${randomUUID()}@example.com`,
+      emailVerified: true,
+    });
+    const subscribe = (sourceUrl: string) =>
+      repo.subscribeUserToSource({
+        userId: user.id,
+        companyName: "Example",
+        documentTitle: "Plans",
+        sourceUrl,
+        category: "pricing",
+      });
+    const additions = await Promise.allSettled(
+      Array.from({ length: 4 }, () =>
+        subscribe(`https://example.com/${randomUUID()}`),
+      ),
+    );
+    expect(additions.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+    expect(additions.find((r) => r.status === "rejected")).toMatchObject({
+      reason: { code: "SUBSCRIPTION_LIMIT" },
+    });
+    const catalogue = PUBLIC_CATALOGUE_COMPANIES.flatMap((c) => c.documents);
+    await Promise.allSettled(catalogue.map((d) => subscribe(d.officialUrl)));
+    expect(await repo.listUserSubscriptions(user.id)).toHaveLength(10);
+    const [existing] = await repo.listUserSubscriptions(user.id);
+    if (!existing) throw new Error("Missing subscription");
+    await subscribe(existing.canonicalUrl);
+    expect(await repo.listUserSubscriptions(user.id)).toHaveLength(10);
+  });
+
+  it("rejects an operator limit below the number of running monitors", async () => {
+    for (let i = 0; i < 2; i++) {
+      const { sourceId } = await setup();
+      await pool.query(
+        "UPDATE shared_sources SET context_monitor_id=id::text,context_monitor_state='active' WHERE id=$1",
+        [sourceId],
+      );
+    }
+    const settings = await repo.getInstanceSettings();
+    await expect(
+      repo.updateInstanceSettings({ maxActiveMonitors: 1 }),
+    ).rejects.toMatchObject({ code: "ACTIVE_MONITORS_EXCEED_LIMIT" });
+    expect(await repo.getInstanceSettings()).toEqual(settings);
   });
 });

@@ -180,6 +180,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ subscription: created }, { status: 201 });
   } catch (err) {
     if (err instanceof RepositoryError) {
+      if (err.code === "SUBSCRIPTION_LIMIT")
+        return NextResponse.json({ error: err.code }, { status: 409 });
       const status =
         err.code === "EMAIL_VERIFICATION_REQUIRED"
           ? 403
@@ -230,6 +232,8 @@ export async function PATCH(request: Request) {
       });
     } catch (error) {
       if (error instanceof RepositoryError) {
+        if (error.code === "SUBSCRIPTION_LIMIT")
+          return NextResponse.json({ error: error.code }, { status: 409 });
         const status =
           error.code === "KILL_SWITCH_ACTIVE"
             ? 423

@@ -49,11 +49,9 @@ export async function transitionMonitor<T>(params: {
     await repository.reserveMonitorCredits(url, new Date());
   }
 
-  let applied = false;
   try {
     if (activating) {
       await provider.resumeMonitor(monitorId);
-      applied = true;
       const baseline = await repository.getSharedSourceBaseline(sourceId);
       if (
         baseline?.quality !== "complete_capture" ||
@@ -68,7 +66,6 @@ export async function transitionMonitor<T>(params: {
       }
     } else {
       await provider.pauseMonitor(monitorId);
-      applied = true;
     }
     return await save(target);
   } catch (error) {
@@ -77,7 +74,6 @@ export async function transitionMonitor<T>(params: {
       if (activating) {
         await provider.pauseMonitor(monitorId);
       } else if (
-        applied &&
         binding.state === "active" &&
         !binding.pausedByAdmin &&
         !(await repository.getInstanceSettings()).killSwitchActive
@@ -121,7 +117,7 @@ export async function updateSubscription(params: {
       const url = current.canonicalUrl;
       const binding = await repository.getContextMonitorBinding(url);
       if (activating) {
-        await repository.assertVerifiedUser(userId);
+        await repository.assertUserCapacity(userId, [url]);
         if (
           binding.pausedByAdmin ||
           (await repository.getInstanceSettings()).killSwitchActive
@@ -146,7 +142,8 @@ export async function updateSubscription(params: {
         (await repository.countActiveMonitorSubscribers(
           current.sharedSourceId,
           id,
-        )) === 0;
+        )) === 0 &&
+        !(await repository.monitoringDemand(current.sharedSourceId)).pinned;
       if (!needsResume && !needsPause) return save();
       return transitionMonitor({
         repository,
