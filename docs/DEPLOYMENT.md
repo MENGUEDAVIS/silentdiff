@@ -40,7 +40,6 @@ Generate strong random secrets:
 ```bash
 openssl rand -hex 32   # use for SESSION_SECRET
 openssl rand -hex 24   # use for POSTGRES_PASSWORD
-openssl rand -hex 24   # use for ADMIN_ACCESS_KEY
 ```
 
 Edit `.env` and set the production values:
@@ -58,7 +57,6 @@ DATABASE_URL=postgres://silentdiff:<generated-postgres-password>@postgres:5432/s
 
 # Core security secrets
 SESSION_SECRET=<generated-session-secret>
-ADMIN_ACCESS_KEY=<generated-admin-access-key>
 
 # Mode: set to "false" when using live Context.dev monitoring
 SILENTDIFF_DEMO_MODE=false
@@ -130,16 +128,24 @@ docker compose -f docker-compose.prod.yml exec app ./node_modules/.bin/tsx src/d
 
 ## 6. Seed and Verify the Operator Admin Account
 
-The `admins` table is strictly isolated from the `users` table.
+Create the operator in PostgreSQL after the app is healthy. From the repository
+root, run these commands in Bash. Use a unique password of at least 10 characters.
+The setup script is mounted read-only for this one command.
 
-1. Seed your initial operator row in PostgreSQL (replace the email and scrypt hash, or sign in via the admin console):
-   ```bash
-   docker compose -f docker-compose.prod.yml exec postgres \
-     psql -U silentdiff -d silentdiff -c \
-     "SELECT id, email, display_name, created_at FROM admins;"
-   ```
-2. Visit `https://radar.example.com/en/admin` (or `/fr/admin`) and authenticate using your configured `ADMIN_ACCESS_KEY` and operator credentials.
-3. Rotate the initial password immediately from the Admin Profile panel.
+```bash
+read -r -p 'Operator email > ' operator_email
+read -r -s -p 'Operator password > ' operator_password
+printf '\n'
+printf '%s\n' "$operator_password" | docker compose -f docker-compose.prod.yml \
+  run --rm -T --no-deps -v "$PWD/scripts/seed-admin.ts:/app/scripts/seed-admin.ts:ro" \
+  app ./node_modules/.bin/tsx scripts/seed-admin.ts --email "$operator_email" --password-stdin
+unset operator_password
+```
+
+Open `https://radar.example.com/en/admin/login` or `/fr/admin/login` and sign in
+with that email and password. Running the command again leaves the account
+unchanged unless you pass `--update`. `ADMIN_ACCESS_KEY` applies only to the
+demo. The `admins` and `users` tables hold separate accounts.
 
 ## 7. Update Context.dev OAuth Callback URL
 
