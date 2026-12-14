@@ -243,9 +243,12 @@ Before deploying:
    non-empty `DATABASE_URL` and passes it to the Lightsail container. On
    container startup, the migration runner applies the schema before serving
    requests. A missing or unreachable database prevents the app from starting.
-5. Lightsail runs the scheduler in the web container. After deployment, compare
-   the `X-SilentDiff-Revision` header from `GET /api/health` with the full Git
-   commit ID. The deploy job submits the image before the rollout finishes.
+5. Lightsail runs the scheduler in the web container. The deploy job checks the
+   Lightsail deployment state and requires two successful `GET /api/health`
+   responses with `X-SilentDiff-Revision` matching the full Git commit ID.
+   If the role cannot read deployment status, the job warns and uses the public
+   check alone. On failure it requests startup error counts without printing
+   container logs.
 
 PostgreSQL stores user accounts, profile changes, OAuth-created user records,
 verification/reset/unsubscribe tokens, the public-signup setting, discovered

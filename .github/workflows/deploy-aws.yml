@@ -85,6 +85,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy new image to AWS Lightsail Container Service
+        id: deploy
         env:
           IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
         run: |
@@ -150,4 +151,76 @@ jobs:
             };
             fs.writeFileSync(process.argv[1], JSON.stringify(payload), { mode: 0o600 });
           ' "$DEPLOY_FILE"
-          aws lightsail create-container-service-deployment --cli-input-json "file://${DEPLOY_FILE}" --region "$AWS_REGION" --query 'containerService.{state:state,url:url}' --output json
+          echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          deployment=$(aws lightsail create-container-service-deployment \
+            --cli-input-json "file://${DEPLOY_FILE}" --region "$AWS_REGION" \
+            --query 'containerService.{state:state,url:url,version:nextDeployment.version}' --output json)
+          echo "$deployment"
+          echo "version=$(jq -r '.version // empty' <<< "$deployment")" >> "$GITHUB_OUTPUT"
+
+      - name: Confirm the revision served by Lightsail
+        id: rollout
+        shell: bash
+        timeout-minutes: 21
+        env:
+          IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          DEPLOY_VERSION: ${{ steps.deploy.outputs.version }}
+          AWS_MAX_ATTEMPTS: "1"
+        run: |
+          health=$(mktemp)
+          trap 'rm -f "$health"' EXIT
+          target="containers.web.image=='$IMAGE_URI'"
+          if [[ "$DEPLOY_VERSION" =~ ^[0-9]+$ ]]; then
+            target+=" && version==\`$DEPLOY_VERSION\`"
+          fi
+
+          matches=0
+          for attempt in {1..60}; do
+            if ! state=$(aws lightsail get-container-service-deployments \
+              --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+              --query "max_by(deployments[?$target], &version).state" \
+              --output text --cli-connect-timeout 4 --cli-read-timeout 6 2>/dev/null); then
+              state=UNKNOWN
+              if (( attempt == 1 )); then
+                echo "::warning::Cannot read Lightsail deployment status. Checking the public revision only."
+              fi
+            fi
+            echo "Lightsail deployment state: $state"
+            if [[ "$state" == FAILED || "$state" == INACTIVE ]]; then
+              echo "::error::Lightsail did not activate the requested deployment."
+              exit 1
+            fi
+            if [[ "$state" == ACTIVE || "$state" == UNKNOWN ]] &&
+              result=$(curl --fail --silent --max-time 8 --output "$health" \
+                --write-out '%{http_code} %header{x-silentdiff-revision}' \
+                https://silentdiff.ndjanajerry.com/api/health) &&
+              [[ "$result" == "200 $GITHUB_SHA" ]] &&
+              jq -e '.status == "ok" and .service == "silentdiff"' "$health" >/dev/null; then
+              matches=$((matches + 1))
+              if (( matches == 2 )); then
+                echo "The public endpoint is serving $GITHUB_SHA."
+                exit 0
+              fi
+            else
+              matches=0
+            fi
+            if (( SECONDS >= 1080 || attempt == 60 )); then break; fi
+            sleep 15
+          done
+          echo "::error::The public health check did not confirm the expected revision."
+          exit 1
+
+      - name: Count startup errors without publishing container logs
+        if: failure() && steps.rollout.outcome == 'failure'
+        env:
+          START_TIME: ${{ steps.deploy.outputs.started }}
+        run: |
+          aws lightsail get-container-log --region "$AWS_REGION" \
+            --service-name "$LIGHTSAIL_SERVICE" --container-name web --start-time "$START_TIME" \
+            --query "{
+              configuration:length(logEvents[?contains(message,'ConfigError')]),
+              migrations:length(logEvents[?contains(message,'Migration failed')]),
+              dependencies:length(logEvents[?contains(message,'MODULE_NOT_FOUND')]),
+              imagePulls:length(logEvents[?contains(message,'pull') && contains(message,'image')]),
+              ready:length(logEvents[?contains(message,'Ready in')])
+            }" --output json 2>/dev/null || echo "::warning::Startup counts unavailable."
