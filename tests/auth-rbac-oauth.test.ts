@@ -3,7 +3,7 @@ import { POST as demoLogin } from "@/app/api/auth/demo-login/route";
 import { POST as logout } from "@/app/api/auth/logout/route";
 import { POST as resetPassword } from "@/app/api/auth/reset-password/route";
 import { createHash } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OAUTH_PKCE_COOKIE,
   SESSION_COOKIE_NAME,
@@ -25,24 +25,24 @@ import { GET as startContextOAuth } from "@/app/api/auth/context/start/route";
 import { POST as userLogin } from "@/app/api/auth/request-link/route";
 
 describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE", () => {
-  const originalEnv = { ...process.env };
-
+  const sessionSecret = "test-session-secret-min-32-characters-long-1234";
+  const adminKey = "test-operator-key-999";
   beforeEach(() => {
-    process.env = {
-      ...originalEnv,
+    const env = {
       NODE_ENV: "test",
       APP_BASE_URL: "http://localhost:3000",
-      SESSION_SECRET: "test-session-secret-min-32-characters-long-1234",
-      ADMIN_ACCESS_KEY: "test-operator-key-999",
+      SESSION_SECRET: sessionSecret,
+      ADMIN_ACCESS_KEY: adminKey,
       SILENTDIFF_DEMO_MODE: "true",
       CONTEXT_DEV_API_KEY: "ctxt_test_key_for_unit_tests",
     };
-    delete process.env.CONTEXT_OAUTH_CLIENT_ID;
-    delete process.env.CONTEXT_OAUTH_CLIENT_SECRET;
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_ID", undefined);
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_SECRET", undefined);
   });
 
   afterEach(() => {
-    process.env = { ...originalEnv };
+    vi.unstubAllEnvs();
   });
 
   it("hashes and verifies passwords with scrypt constant-time comparison", () => {
@@ -206,7 +206,7 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
     expect(match).toBeTruthy();
     const verified = verifySessionToken(
       decodeURIComponent(match![1]!),
-      process.env.SESSION_SECRET!,
+      sessionSecret,
       Math.floor(Date.now() / 1000),
     );
     expect(verified?.role).toBe("instance_admin");
@@ -245,8 +245,8 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
   });
 
   it("builds a valid PKCE S256 Context.dev OAuth URL when configured", async () => {
-    process.env.CONTEXT_OAUTH_CLIENT_ID = "ctxt_app_test123";
-    process.env.CONTEXT_OAUTH_CLIENT_SECRET = "ctxt_cs_secret456";
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_ID", "ctxt_app_test123");
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_SECRET", "ctxt_cs_secret456");
 
     const res = await startContextOAuth(
       new Request("http://localhost:3000/api/auth/context/start?locale=fr"),
@@ -328,18 +328,15 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       ?.split(";")[0]
       ?.split("=")[1];
     expect(
-      verifySessionToken(
-        cookie,
-        process.env.SESSION_SECRET ?? "",
-        Math.floor(Date.now() / 1000),
-      )?.userId,
+      verifySessionToken(cookie, sessionSecret, Math.floor(Date.now() / 1000))
+        ?.userId,
     ).toBe("usr_local_1");
-    process.env.SILENTDIFF_DEMO_MODE = "false";
-    process.env.CONTEXT_DEV_API_KEY = "local-test";
-    process.env.DATABASE_URL = "postgres://localhost/silentdiff_test";
+    vi.stubEnv("SILENTDIFF_DEMO_MODE", "false");
+    vi.stubEnv("CONTEXT_DEV_API_KEY", "local-test");
+    vi.stubEnv("DATABASE_URL", "postgres://localhost/silentdiff_test");
     expect((await demoLogin(request())).status).toBe(403);
     form.set("role", "instance_admin");
-    form.set("adminKey", process.env.ADMIN_ACCESS_KEY ?? "");
+    form.set("adminKey", adminKey);
     expect((await demoLogin(request())).status).toBe(403);
   });
 });

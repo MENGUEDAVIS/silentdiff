@@ -13,6 +13,7 @@
 !src/app/apple-icon.png
 !src/db/migrations/*.sql
 src/config/test-database.ts
+src/config/script.ts
 !public/favicon.ico
 !public/logo.png
 !public/logos/*.svg

@@ -35,12 +35,10 @@ import {
 } from "@/app/api/admin/settings/route";
 
 describe("production operator access and settings", () => {
-  const originalEnv = { ...process.env };
   const sessionSecret = "settings-test-session-secret-with-more-than-32-chars";
 
   beforeEach(() => {
-    process.env = {
-      ...originalEnv,
+    const env = {
       NODE_ENV: "test",
       APP_BASE_URL: "http://localhost:3000",
       SESSION_SECRET: sessionSecret,
@@ -48,6 +46,7 @@ describe("production operator access and settings", () => {
       CONTEXT_DEV_API_KEY: "ctx_test_key",
       DATABASE_URL: "postgres://test:test@localhost:5432/silentdiff",
     };
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     mocks.cookieValue = signSessionToken(
       {
         userId: "admin-test",
@@ -89,7 +88,7 @@ describe("production operator access and settings", () => {
   });
 
   afterEach(() => {
-    process.env = { ...originalEnv };
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 

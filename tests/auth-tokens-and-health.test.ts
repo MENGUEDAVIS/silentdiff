@@ -145,8 +145,7 @@ it("keeps the French recovery form in French for invalid input", async () => {
 
 describe("GET /api/health", () => {
   it("returns HTTP 200 with ok status and never leaks secrets or env values", async () => {
-    const prevSecret = process.env.SESSION_SECRET;
-    process.env.SESSION_SECRET = "super-secret-canary-value-123456";
+    vi.stubEnv("SESSION_SECRET", "super-secret-canary-value-123456");
     try {
       const res = await healthGet();
       expect(res.status).toBe(200);
@@ -169,11 +168,7 @@ describe("GET /api/health", () => {
         "timestamp",
       ]);
     } finally {
-      if (prevSecret === undefined) {
-        delete process.env.SESSION_SECRET;
-      } else {
-        process.env.SESSION_SECRET = prevSecret;
-      }
+      vi.unstubAllEnvs();
     }
   });
 });

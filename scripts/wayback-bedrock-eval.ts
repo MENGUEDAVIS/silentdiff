@@ -1,24 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
-import { loadConfig } from "@/config";
+import { loadScriptConfig } from "@/config/script";
 import { computeDeterministicDiff } from "@/domain/diff";
-
-function loadEnv(): Record<string, string | undefined> {
-  const merged: Record<string, string | undefined> = { ...process.env };
-  const envPath = path.resolve(process.cwd(), ".env");
-  if (fs.existsSync(envPath)) {
-    for (const rawLine of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith("#") || !line.includes("=")) continue;
-      const idx = line.indexOf("=");
-      const k = line.slice(0, idx).trim();
-      const v = line.slice(idx + 1).trim().replace(/^["']|["']$/g, "");
-      if (k && !(k in process.env)) merged[k] = v;
-    }
-  }
-  return merged;
-}
 
 function htmlToPlainLines(html: string): string {
   const stripped = html
@@ -51,7 +33,7 @@ async function fetchWaybackCapture(targetUrl: string, year: string): Promise<{ t
 }
 
 async function main() {
-  const cfg = loadConfig(loadEnv());
+  const cfg = loadScriptConfig();
   const target = "https://linear.app/pricing";
   console.log(`=== Live Wayback Machine + Deterministic Diff + AWS Bedrock Eval ===`);
   console.log(`Target: ${target}`);

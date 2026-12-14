@@ -1,30 +1,12 @@
-import fs from "node:fs";
-import path from "node:path";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import { listWaybackHistory } from "@/adapters/wayback";
-import { loadConfig } from "@/config";
+import { loadScriptConfig } from "@/config/script";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
 
-function loadDotEnvIntoRecord(): Record<string, string | undefined> {
-  const merged: Record<string, string | undefined> = { ...process.env };
-  const envPath = path.resolve(process.cwd(), ".env");
-  if (fs.existsSync(envPath)) {
-    for (const rawLine of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith("#") || !line.includes("=")) continue;
-      const idx = line.indexOf("=");
-      const k = line.slice(0, idx).trim();
-      const v = line.slice(idx + 1).trim().replace(/^["']|["']$/g, "");
-      if (k && !(k in process.env)) merged[k] = v;
-    }
-  }
-  return merged;
-}
-
 async function main() {
-  const cfg = loadConfig(loadDotEnvIntoRecord());
+  const cfg = loadScriptConfig();
   console.log("=== SilentDiff Live Smoke Test ===");
 
   // 1. Context.dev read-only monitor limits (0 credits)
