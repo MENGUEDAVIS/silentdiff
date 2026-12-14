@@ -161,6 +161,7 @@ export function AdminConsoleClient(props: {
   initialAnalytics: AdminAnalyticsSnapshot;
   aiProvider: string;
   aiModel: string;
+  automaticSummaries: boolean;
   hasContextKey: boolean;
   hasBedrockKey: boolean;
   demo: boolean;
@@ -586,7 +587,9 @@ export function AdminConsoleClient(props: {
                       color: "var(--text-secondary)",
                     }}
                   >
-                    {isFr ? "Fournisseur IA actif" : "Active AI Provider"}
+                    {isFr
+                      ? "Fournisseur IA configuré"
+                      : "Configured AI provider"}
                   </div>
                   <div
                     className="mono"
@@ -1032,14 +1035,43 @@ export function AdminConsoleClient(props: {
                     AWS Bedrock
                   </div>
                   <span
-                    className={`badge ${props.aiProvider === "bedrock" && props.hasBedrockKey ? "badge-ok" : "badge-warn"}`}
+                    className={`badge ${props.hasBedrockKey ? "badge-ok" : "badge-warn"}`}
                   >
-                    {props.aiProvider === "bedrock" && props.hasBedrockKey
-                      ? props.aiModel
+                    {props.hasBedrockKey
+                      ? isFr
+                        ? "Clé configurée"
+                        : "Key configured"
                       : isFr
-                        ? "Non configuré"
-                        : "Not configured"}
+                        ? "Clé absente"
+                        : "Missing key"}
                   </span>
+                  <div style={{ fontSize: "0.8125rem", marginTop: 6 }}>
+                    {props.aiProvider !== "bedrock" ? (
+                      isFr ? (
+                        "Bedrock n’est pas sélectionné."
+                      ) : (
+                        "Bedrock is not selected."
+                      )
+                    ) : (
+                      <>
+                        {props.aiModel} ·{" "}
+                        {props.automaticSummaries && props.hasBedrockKey
+                          ? isFr
+                            ? "Résumés automatiques activés"
+                            : "Automatic summaries on"
+                          : isFr
+                            ? "Résumés automatiques désactivés"
+                            : "Automatic summaries off"}
+                        {!props.automaticSummaries && (
+                          <div>
+                            {isFr
+                              ? "Pour tester, définissez ENABLE_AI_EXPLAINER=true puis redéployez."
+                              : "To test, set ENABLE_AI_EXPLAINER=true and redeploy."}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1068,6 +1100,7 @@ export function AdminConsoleClient(props: {
                     props.demo ||
                     settings.killSwitchActive ||
                     !props.hasBedrockKey ||
+                    !props.automaticSummaries ||
                     props.aiProvider !== "bedrock"
                   }
                   onClick={() => runProbe("probe_bedrock")}

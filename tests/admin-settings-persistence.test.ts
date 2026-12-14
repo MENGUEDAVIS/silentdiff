@@ -32,6 +32,7 @@ vi.mock("@/db/runtime", () => ({
 import {
   GET as getAdminSettings,
   PATCH as patchAdminSettings,
+  POST as postAdminSettings,
 } from "@/app/api/admin/settings/route";
 
 describe("production operator access and settings", () => {
@@ -89,7 +90,87 @@ describe("production operator access and settings", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  function probeBedrock() {
+    return postAdminSettings(
+      new Request("https://app.example/api/admin/settings", {
+        method: "POST",
+        body: JSON.stringify({ action: "probe_bedrock", locale: "fr" }),
+      }),
+    );
+  }
+
+  it.each([
+    [403, "bedrock:InvokeModel"],
+    [400, "modèle"],
+    [429, "quota"],
+    [503, "HTTP 503"],
+    [200, "citations"],
+  ] as const)(
+    "diagnoses Bedrock HTTP %i without leaking the provider response",
+    async (status, reason) => {
+      vi.stubEnv("AI_PROVIDER", "bedrock");
+      vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "test-key");
+      vi.stubEnv("ENABLE_AI_EXPLAINER", "true");
+      const network = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(new Response("private AWS response", { status }));
+      vi.stubGlobal("fetch", network);
+      const response = await probeBedrock();
+      const result: unknown = await response.json();
+      expect(result).toMatchObject({
+        ok: false,
+        message: expect.stringContaining(reason),
+      });
+      expect(JSON.stringify(result)).not.toMatch(
+        /private AWS response|test-key/,
+      );
+      expect(network).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("recognizes the AWS account restriction separately from bad model requests", async () => {
+    vi.stubEnv("AI_PROVIDER", "bedrock");
+    vi.stubEnv("ENABLE_AI_EXPLAINER", "true");
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "test-key");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          Response.json(
+            { message: "Operation not allowed", detail: "private metadata" },
+            { status: 400 },
+          ),
+        ),
+    );
+    const result: unknown = await (await probeBedrock()).json();
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("AWS Support"),
+    });
+    expect(JSON.stringify(result)).not.toContain("private metadata");
+  });
+
+  it("does not contact Bedrock for a stale operator, an emergency stop, disabled summaries or a missing key", async () => {
+    vi.stubEnv("AI_PROVIDER", "bedrock");
+    vi.stubEnv("ENABLE_AI_EXPLAINER", "true");
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "test-key");
+    const network = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", network);
+    mocks.findAdminByEmail.mockResolvedValueOnce(null);
+    expect((await probeBedrock()).status).toBe(403);
+    mocks.getInstanceSettings.mockResolvedValueOnce({ killSwitchActive: true });
+    expect((await probeBedrock()).status).toBe(423);
+    vi.stubEnv("ENABLE_AI_EXPLAINER", "false");
+    expect(await (await probeBedrock()).json()).toMatchObject({ ok: false });
+    vi.stubEnv("ENABLE_AI_EXPLAINER", "true");
+    vi.stubEnv("AWS_BEARER_TOKEN_BEDROCK", "");
+    expect(await (await probeBedrock()).json()).toMatchObject({ ok: false });
+    expect(network).not.toHaveBeenCalled();
   });
 
   it("writes the public-signup switch to PostgreSQL and returns its persisted value", async () => {

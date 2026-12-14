@@ -53,6 +53,40 @@ const ProbeSchema = z.object({
   ]),
 });
 
+function bedrockFailure(
+  status: number | undefined,
+  fr: boolean,
+  restricted: boolean,
+) {
+  if (restricted)
+    return fr
+      ? "AWS refuse l’appel Bedrock (HTTP 400, Operation not allowed). Demandez à AWS Support de vérifier les restrictions du compte."
+      : "AWS blocked the Bedrock call (HTTP 400, Operation not allowed). Ask AWS Support to review the account restrictions.";
+  if (!status)
+    return fr
+      ? "Aucune réponse de Bedrock. Vérifiez la région et la connexion."
+      : "No response from Bedrock. Check the region and connection.";
+  if (status === 401 || status === 403)
+    return fr
+      ? `Bedrock a refusé l’accès (HTTP ${status}). Vérifiez la clé et le droit bedrock:InvokeModel.`
+      : `Bedrock denied access (HTTP ${status}). Check the key and bedrock:InvokeModel permission.`;
+  if (status === 400 || status === 404)
+    return fr
+      ? `Requête Bedrock refusée (HTTP ${status}). Vérifiez le modèle et la région.`
+      : `Bedrock rejected the request (HTTP ${status}). Check the model and region.`;
+  if (status === 429)
+    return fr
+      ? "Bedrock est temporairement indisponible ou le quota est atteint (HTTP 429)."
+      : "Bedrock is not ready or its quota was reached (HTTP 429).";
+  if (status >= 200 && status < 300)
+    return fr
+      ? "Bedrock a répondu, mais le format ou les citations du résumé n’ont pas pu être validés."
+      : "Bedrock responded, but the summary format or quotations could not be verified.";
+  return fr
+    ? `Erreur Bedrock (HTTP ${status}).`
+    : `Bedrock error (HTTP ${status}).`;
+}
+
 export async function GET() {
   const auth = await requireAdmin();
   if (!auth) {
@@ -273,11 +307,26 @@ export async function POST(request: Request) {
         const v1 = loadVerifiedFixture("northstar-pricing-v1");
         const v2 = loadVerifiedFixture("northstar-pricing-v2");
         const diff = computeDeterministicDiff(v1.content, v2.content);
+        // The production explainer deliberately falls back on any failure.
+        // Only expose a known error category and status, never AWS error bodies.
+        let status: number | undefined;
+        let restricted = false;
         const explainer = new ByokChangeExplainer({
           provider: "bedrock",
           model: auth.config.aiModel,
           awsRegion: auth.config.awsRegion,
           awsBearerTokenBedrock: auth.config.awsBearerTokenBedrock,
+          fetchImpl: async (url, init) => {
+            const response = await fetch(url, init);
+            status = response.status;
+            if (status === 400) {
+              const error: unknown = await response.json().catch(() => null);
+              restricted = z
+                .object({ message: z.literal("Operation not allowed") })
+                .safeParse(error).success;
+            }
+            return response;
+          },
         });
         const res = await explainer.explain({
           oldText: v1.content,
@@ -292,9 +341,7 @@ export async function POST(request: Request) {
           message:
             res.analysisStatus === "completed"
               ? `Bedrock (${res.model}) · ${res.summary}`
-              : fr
-                ? "Bedrock n’a produit aucun résumé vérifiable."
-                : "Bedrock returned no verifiable summary.",
+              : bedrockFailure(status, fr, restricted),
         });
       }
 

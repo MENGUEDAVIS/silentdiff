@@ -182,7 +182,7 @@ jobs:
               SILENTDIFF_STORAGE: "postgresql",
               SILENTDIFF_RUN_WORKER: "true",
               SILENTDIFF_RELEASE: process.env.GITHUB_SHA,
-              ENABLE_AI_EXPLAINER: String(secrets.ENABLE_AI_EXPLAINER ?? "true"),
+              ENABLE_AI_EXPLAINER: String(secrets.ENABLE_AI_EXPLAINER ?? "false"),
               ENABLE_GLOBAL_KILL_SWITCH: String(secrets.ENABLE_GLOBAL_KILL_SWITCH ?? "false"),
               CONTEXT_DEV_MONTHLY_CREDIT_CAP: secrets.CONTEXT_DEV_MONTHLY_CREDIT_CAP == null ? "" : String(secrets.CONTEXT_DEV_MONTHLY_CREDIT_CAP),
               CONTEXT_DEV_MAX_ACTIVE_MONITORS: secrets.CONTEXT_DEV_MAX_ACTIVE_MONITORS == null ? "" : String(secrets.CONTEXT_DEV_MAX_ACTIVE_MONITORS),

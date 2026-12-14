@@ -83,6 +83,11 @@ app without a separate worker or cron trigger.
 
 AI summaries are optional. To use Bedrock, set `ENABLE_AI_EXPLAINER=true`,
 `AI_PROVIDER=bedrock`, `AI_MODEL`, `AWS_REGION` and `AWS_BEARER_TOKEN_BEDROCK`.
+The admin test makes one billable request using fictional data. If AWS returns
+`Operation not allowed`, ask [AWS Support](https://repost.aws/knowledge-center/bedrock-invokemodel-api-error)
+to check account restrictions. SilentDiff falls back to the exact diff when
+a summary cannot be verified.
+
 For production mail, configure Resend and a verified sender. The local inbox
 is for in-memory development previews.
 
