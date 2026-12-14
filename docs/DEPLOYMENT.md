@@ -60,6 +60,7 @@ SESSION_SECRET=<generated-session-secret>
 
 # Mode: set to "false" when using live Context.dev monitoring
 SILENTDIFF_DEMO_MODE=false
+SILENTDIFF_RUN_WORKER=false
 CONTEXT_DEV_API_KEY=<your-context-dev-api-key>
 CONTEXT_OAUTH_CLIENT_ID=<your-context-oauth-client-id>
 CONTEXT_OAUTH_CLIENT_SECRET=<your-context-oauth-client-secret>
@@ -68,7 +69,6 @@ CONTEXT_DEV_MAX_ACTIVE_MONITORS=85
 
 # Feature flags (exact "true" or "false" only)
 ENABLE_AI_EXPLAINER=false
-ENABLE_GOOGLE_OAUTH=false
 ENABLE_GLOBAL_KILL_SWITCH=false
 
 # Email delivery (use Resend in production)
@@ -77,7 +77,16 @@ EMAIL_FROM=alerts@radar.example.com
 RESEND_API_KEY=<your-resend-api-key>
 ```
 
-Restrict file permissions on `.env`:
+Compose starts one dedicated worker. After each cycle, it waits five minutes
+before the next run. Set `SILENTDIFF_RUN_WORKER=true` only when running the
+app without a separate worker or cron trigger.
+
+AI summaries are optional. To use Bedrock, set `ENABLE_AI_EXPLAINER=true`,
+`AI_PROVIDER=bedrock`, `AI_MODEL`, `AWS_REGION` and `AWS_BEARER_TOKEN_BEDROCK`.
+For production mail, configure Resend and a verified sender. The local inbox
+is for in-memory development previews.
+
+Restrict file permissions on `.env`.
 
 ```bash
 chmod 600 .env
@@ -149,7 +158,7 @@ demo. The `admins` and `users` tables hold separate accounts.
 
 ## 7. Update Context.dev OAuth Callback URL
 
-In the Context.dev dashboard (`https://context.dev/dashboard/oauth-apps`), update your OAuth App redirect URI to match your custom subdomain:
+OAuth sign-in is optional. Monitoring and discovery use the instance’s API key and credit allowance. In the Context.dev dashboard (`https://context.dev/dashboard/oauth-apps`), update your OAuth App redirect URI to match your custom subdomain:
 
 ```text
 https://radar.example.com/api/auth/context/callback
@@ -168,10 +177,10 @@ For production monitoring:
    `SESSION_SECRET` must be a strong, persistent secret because it encrypts each
    monitor's webhook secret in PostgreSQL; do not rotate it without a planned
    secret re-encryption procedure.
-2. Keep the instance's PostgreSQL database available. Migrations `0004` and
-   `0005` persist discovered candidates, shared monitor bindings, capture
-   baselines, and webhook events. The application resolves candidate IDs on the
-   server; a browser cannot choose an arbitrary upstream monitor ID.
+2. Keep PostgreSQL available. The server looks up candidate IDs, validates
+   URLs, and stores monitor bindings, baselines, and webhook events. Operator
+   additions become searchable by domain. Direct submissions and historical
+   entries with unknown provenance stay out of domain search.
 3. Discovery alone does not start monitoring. The signed-in user explicitly
    selects up to three verified pages. SilentDiff creates or reuses one
    Context.dev monitor per canonical URL, captures a complete baseline, and
@@ -179,10 +188,18 @@ For production monitoring:
 4. If the first capture is incomplete, the new subscription and monitor are
    paused and the activation request reports failure. The dashboard exposes a
    paused-monitor status; investigate the source before resuming.
-5. Webhook events are verified against the raw request body and persisted
-   before processing. The endpoint returns `204` only for completed work or an
-   already-processed duplicate. Busy or failed events return `503`, allowing
-   Context.dev's configured retry policy or a manual replay to recover them.
+5. SilentDiff verifies the signature over the raw body. A `204` response
+   confirms durable receipt or a duplicate delivery. Processing continues
+   after the response. The worker retries unfinished events and makes up to
+   five attempts per email. Check worker logs for delivery failures.
+6. Each account can have ten active subscriptions, including up to three
+   pages outside the built-in and operator catalogues. After expiry, existing
+   watches can stay active for 24 hours without a subscriber. Expired
+   subscriptions receive no alerts.
+7. The budget ledger reserves one daily check per monitored URL through
+   the end of the UTC month. An uncertain creation keeps its reservation
+   while the worker checks for a matching monitor. The ledger estimates
+   commitments and cannot report a provider account balance.
 
 ## 8. Updating and Maintenance
 
@@ -226,6 +243,9 @@ Before deploying:
    non-empty `DATABASE_URL` and passes it to the Lightsail container. On
    container startup, the migration runner applies the schema before serving
    requests. A missing or unreachable database prevents the app from starting.
+5. Lightsail runs the scheduler in the web container. After deployment, compare
+   the `X-SilentDiff-Revision` header from `GET /api/health` with the full Git
+   commit ID. The deploy job submits the image before the rollout finishes.
 
 PostgreSQL stores user accounts, profile changes, OAuth-created user records,
 verification/reset/unsubscribe tokens, the public-signup setting, discovered

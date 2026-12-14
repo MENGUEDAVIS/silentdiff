@@ -31,7 +31,7 @@ SilentDiff is designed around one principle: **make the complexity invisible, no
 
 - **Company-first discovery:** Enter a company domain (for example `stripe.com` or `openai.com`), select up to two topics, and confirm verified official documents. SilentDiff never fabricates or guesses URLs.
 - **Deterministic diff first:** Every change is detected and hashed deterministically before any AI layer runs. If AI is disabled or fails, exact diffs remain intact.
-- **Evidence-cited AI explanations (optional):** Every claim produced by an LLM must quote an exact substring verified against the stored snapshots; hallucinated or prompt-injected output is rejected automatically.
+- **Evidence-cited AI explanations (optional):** SilentDiff checks quoted passages against the stored versions. Review the exact changes before relying on a summary.
 - **Full hosted & self-hosted parity:** Self-hosted operators run the exact same open-source codebase, including workspace monitoring, budget caps, kill switches, and administration controls.
 - **Bilingual & accessible:** Native English (`/en`) and French (`/fr`) server-rendered routes, intentional light and dark themes, keyboard navigation, and WCAG 2.2 AA target.
 
@@ -54,9 +54,9 @@ SilentDiff is designed around one principle: **make the complexity invisible, no
 ## Quickstart
 
 ### Prerequisites
-- **Node.js** 20+ (verified on Node.js 24 LTS)
+- **Node.js** 22 or 24
 - **pnpm** 11+
-- **Docker & Docker Compose** (for PostgreSQL 16 and local Mailpit inbox)
+- **Docker & Docker Compose** (for PostgreSQL 16)
 
 ### 1. Run locally in Demo Mode (zero paid credentials required)
 
@@ -64,22 +64,24 @@ SilentDiff is designed around one principle: **make the complexity invisible, no
 git clone https://github.com/MENGUEDAVIS/silentdiff.git
 cd silentdiff
 cp .env.example .env
-pnpm install
+pnpm install --frozen-lockfile
 pnpm test
 pnpm dev
 ```
 
-Open `http://localhost:3000/en` or `http://localhost:3000/fr`. With `SILENTDIFF_DEMO_MODE=true`, you can test the public Radar Stage discovery flow, browse the public companies catalogue, and sign in to the local authenticated workspace backed by SHA-256 verified simulation fixtures.
+Open `http://localhost:3000/en` or `http://localhost:3000/fr`. The demo simulates monitoring and sends no email. It keeps data in memory until restart.
 
-### 2. Run with PostgreSQL 16 and Mailpit
+### 2. Run with PostgreSQL 16
+
+In your local `.env`, set `SILENTDIFF_DEMO_MODE=false`, a stable random `SESSION_SECRET`, `DATABASE_URL` and `CONTEXT_DEV_API_KEY`. External discovery and monitoring share the instance’s credits. OAuth verifies the user’s identity.
 
 ```bash
-docker compose up -d
-pnpm db:migrate
+docker compose up -d --wait postgres
+pnpm exec tsx --env-file=.env src/db/migrate.ts
 pnpm dev
 ```
 
-Mailpit's local web inbox is available at `http://localhost:8025` for inspecting outgoing bilingual emails without sending real messages.
+Run `pnpm exec tsx --env-file=.env src/worker/cli.ts --interval-ms=300000` in a second terminal. `EMAIL_PROVIDER=local` keeps development messages in memory. Configure Resend with a verified sender to receive confirmation links and alerts. See the [deployment guide](./docs/DEPLOYMENT.md) to create an administrator.
 
 ---
 
@@ -100,7 +102,7 @@ Deploy SilentDiff on your own infrastructure at your own cost using your preferr
 | Layer | Supported Providers | Environment Variables |
 |---|---|---|
 | **Web Monitoring** | Context.dev Monitors API, Offline Fixture Mode | `CONTEXT_DEV_API_KEY`, `SILENTDIFF_DEMO_MODE`, `CONTEXT_DEV_MONTHLY_CREDIT_CAP`, `CONTEXT_DEV_MAX_ACTIVE_MONITORS` |
-| **AI Explanation (Optional)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, or `disabled` | `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION` |
+| **AI Explanation (Optional)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, or `disabled` | `ENABLE_AI_EXPLAINER`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION`, `AWS_BEARER_TOKEN_BEDROCK` |
 | **Email Alerts** | **Resend** or **Local** (in-memory preview) | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` |
 
 ### Example `.env` for AWS Bedrock or Self-Hosted BYOK
@@ -108,18 +110,20 @@ Deploy SilentDiff on your own infrastructure at your own cost using your preferr
 ```bash
 # Monitoring engine
 SILENTDIFF_DEMO_MODE=false
-CONTEXT_DEV_API_KEY=ctx_live_...
+CONTEXT_DEV_API_KEY=<instance-api-key>
 CONTEXT_DEV_MONTHLY_CREDIT_CAP=10000
 CONTEXT_DEV_MAX_ACTIVE_MONITORS=85
 
 # AI explanation (choose one: bedrock | anthropic | openai | gemini | grok | disabled)
+ENABLE_AI_EXPLAINER=true
 AI_PROVIDER=bedrock
 AI_MODEL=amazon.nova-lite-v1:0
 AWS_REGION=us-east-1
+AWS_BEARER_TOKEN_BEDROCK=<bedrock-api-key>
 
 # Email alerts (resend | local)
 EMAIL_PROVIDER=resend
-RESEND_API_KEY=re_...
+RESEND_API_KEY=<resend-api-key>
 EMAIL_FROM=alerts@yourdomain.com
 ```
 
@@ -136,7 +140,7 @@ flowchart LR
   Context -- "HMAC-SHA256 Signed Webhook" --> Next
   PG --> Worker["Idempotent Change Worker"]
   Worker --> AI["Optional BYOK / AWS Bedrock Explainer (Span-Verified)"]
-  Worker --> Mail["Resend / SMTP Bilingual Alerts"]
+  Worker --> Mail["Resend Bilingual Alerts"]
 ```
 
 ### Repository Layout
@@ -165,7 +169,7 @@ SilentDiff enforces strict quality and security invariants from day one (see [SE
 - **OWASP A01 (Broken Access Control):** Server-side HMAC session validation and strict `ownerUserId` authorization on all `/[locale]/app/*` and `/api/app/*` routes.
 - **OWASP A10 (SSRF):** Strict HTTPS validation rejecting userinfo, unsafe ports, localhost, RFC1918/loopback/link-local/CGNAT/cloud metadata IPs (`169.254.169.254`), and hex-normalized IPv4-mapped IPv6 (`::ffff:7f00:1`).
 - **Webhook Integrity:** Raw-body HMAC-SHA256 verification (`X-Context-Signature: t=<unix>,v1=<hex>`) with `crypto.timingSafeEqual`, 300-second replay tolerance, and unique `X-Context-Id` deduplication.
-- **LLM01 (Prompt Injection):** Monitored content is treated strictly as untrusted data; every AI citation is verified against immutable snapshots with automatic fallback to deterministic diffs.
+- **LLM01 (Prompt Injection):** Monitored content is treated strictly as untrusted data; the application checks citations against the stored snapshots and falls back to the deterministic diff when validation fails.
 - **Single Config Module:** ESLint forbids raw `process.env` access outside `src/config/`, forbidding `any` and `as never` across the codebase.
 
 ### Verification Commands
@@ -182,7 +186,7 @@ pnpm build                      # Production Next.js build
 
 ## Design & Attribution
 
-SilentDiff's Radar Stage visual direction was researched using **Inspo by Context.dev** and Context.dev's public design language, then implemented from scratch around SilentDiff's Blue Radar brand mark. Company logos in the public catalogue are retrieved via the Context.dev Brand API.
+SilentDiff's Radar Stage visual direction was researched using **Inspo by Context.dev** and Context.dev's public design language, then implemented from scratch around SilentDiff's Blue Radar brand mark. The public catalogue uses bundled logos.
 
 ---
 

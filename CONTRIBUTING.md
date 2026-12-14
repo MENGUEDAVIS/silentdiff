@@ -5,9 +5,9 @@ Thank you for your interest in contributing to **SilentDiff**. Whether you are f
 ## 1. Local Development Setup
 
 ### Prerequisites
-- Node.js 20+ (Node.js 24 LTS recommended)
+- Node.js 22 or 24
 - `pnpm` 11+
-- Docker & Docker Compose (optional, required for PostgreSQL integration and local Mailpit testing)
+- PostgreSQL 16 for integration tests. Docker Compose can run it locally.
 
 ### Initial Setup
 
@@ -21,6 +21,17 @@ pnpm dev
 ```
 
 Keep `SILENTDIFF_DEMO_MODE=true` in `.env` during offline development. No paid Context.dev, AI, or email credentials are required to run unit tests or explore the local application.
+
+To include the PostgreSQL tests, use a disposable local `silentdiff_test` database.
+The suite creates schemas there. The connection must use `127.0.0.1`.
+
+```bash
+docker compose up -d --wait postgres
+docker compose exec -T postgres createdb -U silentdiff silentdiff_test
+SILENTDIFF_TEST_DATABASE_URL=postgres://silentdiff:silentdiff@127.0.0.1:5432/silentdiff_test pnpm test
+```
+
+Create the database once. Both CI and the deployment workflow run this suite.
 
 ---
 

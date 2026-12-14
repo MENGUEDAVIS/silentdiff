@@ -28,6 +28,7 @@ services:
       - .env
     environment:
       NODE_ENV: production
+      SILENTDIFF_RUN_WORKER: "false"
       APP_BASE_URL: https://${APP_DOMAIN:?Set APP_DOMAIN in .env}
       DATABASE_URL: postgres://${POSTGRES_USER:-silentdiff}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-silentdiff}
     healthcheck:
