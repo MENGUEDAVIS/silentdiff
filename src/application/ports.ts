@@ -10,7 +10,7 @@ export interface ProviderMonitorRecord {
   readonly provider: "context_dev" | "fixture";
   readonly providerMonitorId: string;
   readonly webhookSecret: string;
-  readonly status: "active" | "paused";
+  readonly status: "active" | "paused" | "failed";
   readonly initialRunId?: string;
 }
 

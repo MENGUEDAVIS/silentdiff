@@ -16,10 +16,11 @@ import {
   type ProviderMonitorRun,
 } from "@/application/ports";
 
+const MonitorStatus = z.enum(["active", "paused", "failed"]);
 const CreateMonitorResponseSchema = z.object({
   id: z.string().min(1),
-  status: z.enum(["active", "paused"]).default("active"),
-  initial_run_id: z.string().optional(),
+  status: MonitorStatus.default("active"),
+  initial_run_id: z.string().nullish(),
   webhook: z
     .object({
       secret: z.string().min(1),
@@ -136,7 +137,7 @@ export class ContextDevMonitorProvider implements MonitorProvider {
   ): Promise<ProviderMonitorRecord> {
     const raw = await this.requestJson("POST", "/monitors", {
       mode: "web",
-      name: input.name,
+      name: Array.from(input.name).slice(0, 200).join(""),
       target: {
         type: "page",
         url: input.canonicalUrl,
@@ -169,7 +170,7 @@ export class ContextDevMonitorProvider implements MonitorProvider {
       providerMonitorId: parsed.data.id,
       webhookSecret: parsed.data.webhook.secret,
       status: parsed.data.status,
-      initialRunId: parsed.data.initial_run_id,
+      initialRunId: parsed.data.initial_run_id ?? undefined,
     };
   }
 
@@ -192,7 +193,7 @@ export class ContextDevMonitorProvider implements MonitorProvider {
           .array(
             z.object({
               id: z.string().min(1),
-              status: z.enum(["active", "paused"]),
+              status: MonitorStatus,
               tags: z.array(z.string()),
               webhook: z.object({ url: z.string() }),
               target: z.object({ url: z.string() }),

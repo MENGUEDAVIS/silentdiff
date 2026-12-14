@@ -18,18 +18,19 @@ export async function processStoredEvent(
     );
   try {
     const envelope = ContextWebhookEnvelopeSchema.parse(event.payloadJson);
+    const { run, change } = envelope.data;
     const changed =
-      event.eventType === "change.detected" || envelope.data.change;
-    if (
-      !changed &&
-      envelope.data.run?.status &&
-      envelope.data.run.status !== "completed"
-    ) {
+      event.eventType === "change.detected" ||
+      change ||
+      run?.change_detected ||
+      run?.change_id;
+    if (!changed && run?.status && run.status !== "completed") {
       await repository.completeContextWebhookEvent(deliveryId);
       return true;
     }
     const result = await checkSource(repository, config, event.sourceId, {
-      trigger: changed ? "change" : "heartbeat",
+      // Only a successful capture can move the next scheduled check.
+      trigger: changed ? "change" : "scheduled",
       read,
     });
     if (!result && changed) {

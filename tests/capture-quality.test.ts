@@ -22,6 +22,25 @@ describe("Capture quality model & baseline integrity guard", () => {
     diagnostics: ["Complete capture verified."],
   });
 
+  it("distinguishes a login screen returning HTTP 200 from a policy with a sign-in menu", () => {
+    const page = {
+      rawHtml:
+        '<form><input type=email><input type="password"><button>Se connecter</button></form>',
+      extractedText:
+        "Connexion requise. Pour consulter ce document, veuillez vous connecter à votre compte. Courriel Mot de passe Se connecter",
+      httpStatus: 200,
+      provenance: "live_raw_html" as const,
+    };
+    expect(assessCaptureQuality(page).quality).toBe("access_restricted");
+    expect(
+      assessCaptureQuality({
+        ...page,
+        extractedText:
+          page.extractedText + reliableBaseline.normalizedText.repeat(32),
+      }).quality,
+    ).toBe("complete_capture");
+  });
+
   it("rejects an excessive number of lines before a baseline can be created", () => {
     expect(
       assessCaptureQuality({

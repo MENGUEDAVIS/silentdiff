@@ -94,7 +94,8 @@ export async function reconcileMonitors(
               ...item,
               appBaseUrl: config.appBaseUrl,
             });
-            if (remote?.status === "active")
+            // Failed monitors are still scheduled by Context.dev.
+            if (remote && remote.status !== "paused")
               await provider.pauseMonitor(remote.id);
             await locked.endUnboundCreation(item.watchToken, "uncertain");
           } catch {

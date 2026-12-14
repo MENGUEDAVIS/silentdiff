@@ -23,6 +23,8 @@ export const ContextWebhookEnvelopeSchema = z.object({
     run: z
       .object({
         status: z.string().optional(),
+        change_detected: z.boolean().nullish(),
+        change_id: z.string().min(1).nullish(),
         id: z.string().min(1),
         monitor_id: z.string().min(1).optional(),
       })

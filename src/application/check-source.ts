@@ -49,7 +49,7 @@ export async function checkSource(
   config: AppConfig,
   sourceId: string,
   options: {
-    trigger: "manual" | "scheduled" | "change" | "heartbeat";
+    trigger: "manual" | "scheduled" | "change";
     userId?: string;
     read?: ReadDocument;
     now?: Date;
@@ -89,10 +89,6 @@ export async function checkSource(
           )
         )
           return null;
-      }
-      if (options.trigger === "heartbeat" && source.lastBaselineHash) {
-        await locked.markSharedSourceChecked(sourceId, now.toISOString());
-        return null;
       }
       return captureSource(
         source,

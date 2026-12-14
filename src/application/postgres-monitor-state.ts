@@ -1,4 +1,7 @@
-import type { DeterministicDiffResult } from "@/domain/diff";
+import {
+  normalizeDocumentText,
+  type DeterministicDiffResult,
+} from "@/domain/diff";
 import { z } from "zod";
 import type {
   BaselineStore,
@@ -43,6 +46,11 @@ export class PostgresMonitorState
       stored.normalizedText === null
     ) {
       return null;
+    }
+    if (
+      normalizeDocumentText(stored.normalizedText).sha256 !== stored.contentHash
+    ) {
+      throw new Error("Stored monitoring baseline failed its integrity check.");
     }
     const quality = CaptureQualitySchema.safeParse(stored.quality);
     if (!quality.success) {

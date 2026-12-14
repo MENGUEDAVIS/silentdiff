@@ -195,7 +195,7 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
             {
               id: "mon_lost",
               tags: [tag],
-              status: "active",
+              status: "failed",
               target: { url },
               webhook: {
                 url: `${config.appBaseUrl}/api/webhooks/context/${webhook}`,
@@ -342,6 +342,70 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await repo.changes.listForUser(userId)).toHaveLength(1);
   });
 
+  it("does not publish a change from a damaged baseline", async () => {
+    const { sourceId, userId, capture } = await setup();
+    await pool.query(
+      "UPDATE shared_sources SET last_baseline_text=$2 WHERE id=$1",
+      [sourceId, v2.content],
+    );
+    await expect(capture(v1.content)).rejects.toThrow("integrity check");
+    expect(await repo.changes.listForUser(userId)).toEqual([]);
+  });
+
+  it("keeps the daily check due after a heartbeat and honors run-level changes once per subscriber", async () => {
+    const { sourceId, userId, other } = await setup();
+    const email = new LocalEmailProvider();
+    const read = vi.fn(async () => ({
+      httpStatus: 200,
+      rawHtml: "",
+      extractedText: v2.content,
+      provenance: "live_raw_html" as const,
+    }));
+    const complete = async (changed: boolean) => {
+      const deliveryId = randomUUID();
+      await repo.persistContextWebhookEvent({
+        deliveryId,
+        eventType: "run.completed",
+        sourceId,
+        watchToken: "local",
+        payloadSha256: v1.sha256,
+        payloadJson: {
+          id: deliveryId,
+          event: "run.completed",
+          created_at: v1.observedAtUtc,
+          data: {
+            change: null,
+            run: {
+              id: randomUUID(),
+              status: "completed",
+              change_detected: changed,
+              change_id: changed ? randomUUID() : null,
+            },
+          },
+        },
+      });
+      return processStoredEvent(repo, config, deliveryId, read);
+    };
+    await pool.query(
+      "UPDATE shared_sources SET last_checked_at=NOW()-INTERVAL '23 hours' WHERE id=$1",
+      [sourceId],
+    );
+    const last = (await repo.getSharedSource(sourceId))?.lastCheckedAt;
+    expect(await complete(false)).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    expect((await repo.getSharedSource(sourceId))?.lastCheckedAt).toBe(last);
+    expect(
+      await deliverPendingChanges(repo, config, { sourceId, email }),
+    ).toEqual({ sent: 0, failed: 0 });
+    await Promise.all([complete(true), complete(true)]);
+    expect(await repo.changes.listForUser(userId)).toHaveLength(1);
+    await deliverPendingChanges(repo, config, { sourceId, email });
+    await deliverPendingChanges(repo, config, { sourceId, email });
+    expect(email.sent.map(({ to }) => to).sort()).toEqual(
+      [`${userId}@example.com`, `${other}@example.com`].sort(),
+    );
+  });
+
   it("replays incomplete webhooks safely and shares a baseline with manual checks", async () => {
     const { sourceId, userId, unverified } = await setup();
     const save = async (
@@ -407,7 +471,7 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
         read,
       }),
     ).toBeNull();
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
     read.mockResolvedValue({
       httpStatus: 200,
       rawHtml: "",

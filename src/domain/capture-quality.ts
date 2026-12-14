@@ -145,6 +145,19 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
     }
   }
 
+  // A login redirect can end in a successful HTTP 200. A password input
+  // in a long policy's navigation alone is insufficient to reject the page.
+  if (
+    text.length < 2_000 &&
+    /<input\b[^<>]*\btype\s*=\s*["']?password\b/i.test(html) &&
+    /\b(?:sign in|log in|login|connexion|se connecter|vous connecter)\b/i.test(
+      text,
+    )
+  ) {
+    diagnostics.push("Login form instead of the public document.");
+    return { quality: "access_restricted", diagnostics };
+  }
+
   // Long policies often load a CAPTCHA library in the background. Keep
   // rejecting short screens, visible prompts and actual challenge widgets.
   if (

@@ -94,44 +94,54 @@ describe("SharedMonitorCoordinator concurrency", () => {
 });
 
 describe("ContextDevMonitorProvider contract & error handling", () => {
-  it("parses valid Context.dev monitor creation and handles 402 USAGE_EXCEEDED explicitly", async () => {
-    const mockFetch = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            id: "mon_live_1",
-            status: "active",
-            initial_run_id: "run_1",
-            webhook: { secret: "whsec_real_secret_123456" },
+  it.each(["run_1", null])(
+    "accepts initial_run_id %s and handles HTTP 402",
+    async (runId) => {
+      const mockFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              id: "mon_live_1",
+              status: "active",
+              initial_run_id: runId,
+              webhook: { secret: "whsec_real_secret_123456" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ error_code: "USAGE_EXCEEDED" }), {
+            status: 402,
           }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error_code: "USAGE_EXCEEDED" }), {
-          status: 402,
-        }),
+        );
+
+      const adapter = new ContextDevMonitorProvider({
+        apiKey: "ctx_test_key",
+        fetchImpl: mockFetch,
+      });
+
+      const created = await adapter.createMonitor({
+        name: "A".repeat(199) + "🌍 Terms",
+        canonicalUrl: "https://stripe.com/pricing",
+        webhookUrl: "https://silentdiff.example/api/webhooks/context/watch_1",
+        intervalDays: 1,
+      });
+      expect(created.providerMonitorId).toBe("mon_live_1");
+      expect(created.initialRunId).toBe(runId ?? undefined);
+      expect(
+        JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body)),
+      ).toMatchObject({
+        name: "A".repeat(199) + "🌍",
+        target: { url: "https://stripe.com/pricing" },
+      });
+      expect(created.webhookSecret).toBe("whsec_real_secret_123456");
+
+      await expect(adapter.getActiveMonitorCount()).rejects.toThrow(
+        ProviderError,
       );
-
-    const adapter = new ContextDevMonitorProvider({
-      apiKey: "ctx_test_key",
-      fetchImpl: mockFetch,
-    });
-
-    const created = await adapter.createMonitor({
-      name: "Stripe Pricing",
-      canonicalUrl: "https://stripe.com/pricing",
-      webhookUrl: "https://silentdiff.example/api/webhooks/context/watch_1",
-      intervalDays: 1,
-    });
-    expect(created.providerMonitorId).toBe("mon_live_1");
-    expect(created.webhookSecret).toBe("whsec_real_secret_123456");
-
-    await expect(adapter.getActiveMonitorCount()).rejects.toThrow(
-      ProviderError,
-    );
-  });
+    },
+  );
 });
 
 describe("Webhook ingestion & IdempotentChangeWorker", () => {
