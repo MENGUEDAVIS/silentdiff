@@ -1,3 +1,4 @@
+import { UnsafeUrlError } from "@/domain/url";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -194,9 +195,16 @@ export async function POST(request: Request) {
                 : 503;
       return NextResponse.json({ error: err.code }, { status });
     }
+    if (err instanceof UnsafeUrlError)
+      return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
+    if (loadConfig().demoMode && getAdminSettings().killSwitchActive)
+      return NextResponse.json(
+        { error: "KILL_SWITCH_ACTIVE" },
+        { status: 423 },
+      );
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "FAILED" },
-      { status: 409 },
+      { error: "MONITOR_ACTIVATION_FAILED" },
+      { status: 503 },
     );
   }
 }
