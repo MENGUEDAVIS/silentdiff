@@ -10,8 +10,8 @@ export async function readAdminOverview(db: DbQueryClient) {
     SELECT s.id, s.company_name AS "companyName", s.domain,
            s.logo_url AS "logoUrl", s.invert_in_dark AS "invertInDark",
            s.document_title AS "documentTitle", s.category, s.canonical_url AS "sourceUrl",
-           s.status, s.paused_by_admin AS "pausedByAdmin", s.check_frequency AS "checkFrequency",
-           COALESCE(to_char(s.last_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'), '') AS "lastCheckedAt",
+           s.status, s.context_monitor_state AS "monitorState", s.paused_by_admin AS "pausedByAdmin", s.check_frequency AS "checkFrequency",
+           COALESCE(to_char(s.last_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS "lastCheckedAt",
            COUNT(u.subscription_id)::int AS "subscriberCount"
       FROM shared_sources s
       LEFT JOIN eligible_monitor_subscriptions u ON u.shared_source_id = s.id
@@ -46,8 +46,7 @@ export async function readAdminOverview(db: DbQueryClient) {
   const analytics: AdminAnalyticsSnapshot = {
     totalUsers: today.users,
     totalAdmins: today.admins,
-    uniqueSharedSources: sources.rows.filter((row) => row.status === "active")
-      .length,
+    uniqueSharedSources: sources.rows.length,
     totalActiveSubscriptions: total,
     deduplicationSavingsPct: total
       ? Math.round((100 * (total - followed)) / total)

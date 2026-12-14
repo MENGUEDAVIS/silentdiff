@@ -41,6 +41,7 @@ export interface UserAccountRecord {
 
 export interface SharedMonitoredSource {
   pausedByAdmin?: boolean;
+  monitorState?: "active" | "paused" | "not_configured" | "failed";
   id: string;
   companyName: string;
   domain: string;

@@ -35,7 +35,13 @@ export default async function InstanceAdminPage({ params }: AdminPageProps) {
       initialSettings={settings}
       initialSharedSources={sharedSources}
       initialAnalytics={analytics}
-      aiProvider={config.aiProvider}
+      demo={config.demoMode}
+      forcedStop={
+        !config.demoMode && Boolean(config.enforcedLimits?.killSwitchActive)
+      }
+      aiProvider={
+        config.flags.enableAiExplainer ? config.aiProvider : "disabled"
+      }
       aiModel={config.aiModel ?? "default"}
       hasContextKey={Boolean(config.contextDevApiKey)}
       hasBedrockKey={Boolean(config.awsBearerTokenBedrock)}

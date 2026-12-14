@@ -38,6 +38,7 @@ const ToggleSourceSchema = z.object({
 });
 
 const ProbeSchema = z.object({
+  locale: z.enum(["fr", "en"]).default("en"),
   action: z.enum([
     "probe_context",
     "probe_bedrock",
@@ -202,6 +203,7 @@ export async function POST(request: Request) {
 
   const probeParsed = ProbeSchema.safeParse(body);
   if (probeParsed.success) {
+    const fr = probeParsed.data.locale === "fr";
     if (auth.config.demoMode)
       return NextResponse.json(
         { ok: false, error: "MONITORING_DISABLED_IN_DEMO" },
@@ -222,7 +224,9 @@ export async function POST(request: Request) {
         if (!auth.config.contextDevApiKey) {
           return NextResponse.json({
             ok: false,
-            message: "CONTEXT_DEV_API_KEY not configured.",
+            message: fr
+              ? "La clé Context.dev est absente."
+              : "Context.dev key is missing.",
           });
         }
         const provider = new ContextDevMonitorProvider({
@@ -231,15 +235,23 @@ export async function POST(request: Request) {
         const limits = await provider.getActiveMonitorCount();
         return NextResponse.json({
           ok: true,
-          message: `Context.dev OK: ${limits.used}/${limits.limit} monitors used (0 credits spent).`,
+          message: fr
+            ? `Context.dev · ${limits.used} suivis sur ${limits.limit}.`
+            : `Context.dev · ${limits.used} of ${limits.limit} monitors used.`,
         });
       }
 
       if (probeParsed.data.action === "probe_bedrock") {
-        if (!auth.config.awsBearerTokenBedrock) {
+        if (
+          !auth.config.flags.enableAiExplainer ||
+          auth.config.aiProvider !== "bedrock" ||
+          !auth.config.awsBearerTokenBedrock
+        ) {
           return NextResponse.json({
             ok: false,
-            message: "AWS_BEARER_TOKEN_BEDROCK not configured.",
+            message: fr
+              ? "Activez et configurez Bedrock avant de le tester."
+              : "Enable and configure Bedrock before testing.",
           });
         }
         const v1 = loadVerifiedFixture("northstar-pricing-v1");
@@ -255,21 +267,31 @@ export async function POST(request: Request) {
           oldText: v1.content,
           newText: v2.content,
           diff,
-          language: "en",
+          language: probeParsed.data.locale,
           documentTitle: "Pricing",
           sourceUrl: v2.sourceUrl,
         });
         return NextResponse.json({
           ok: res.analysisStatus === "completed",
-          message: `Bedrock (${res.model}): ${res.analysisStatus} | ${res.summary}`,
+          message:
+            res.analysisStatus === "completed"
+              ? `Bedrock (${res.model}) · ${res.summary}`
+              : fr
+                ? "Bedrock n’a produit aucun résumé vérifiable."
+                : "Bedrock returned no verifiable summary.",
         });
       }
 
       if (probeParsed.data.action === "probe_resend") {
-        if (!auth.config.resendApiKey) {
+        if (
+          auth.config.emailProvider !== "resend" ||
+          !auth.config.resendApiKey
+        ) {
           return NextResponse.json({
             ok: false,
-            message: "RESEND_API_KEY not configured.",
+            message: fr
+              ? "Activez et configurez Resend avant de le tester."
+              : "Enable and configure Resend before testing.",
           });
         }
         const fromDomain =
@@ -282,7 +304,9 @@ export async function POST(request: Request) {
         if (!domainsRes.ok) {
           return NextResponse.json({
             ok: false,
-            message: `Resend API error HTTP ${domainsRes.status}. Check RESEND_API_KEY.`,
+            message: fr
+              ? `Échec de la vérification Resend (HTTP ${domainsRes.status}).`
+              : `Resend check failed (HTTP ${domainsRes.status}).`,
           });
         }
         const domainsJson = z
@@ -293,13 +317,16 @@ export async function POST(request: Request) {
         const verifiedDomains = domainsJson.data
           .filter((d) => d.status === "verified")
           .map((d) => d.name.toLowerCase());
-        const domainOk =
-          fromDomain === "resend.dev" || verifiedDomains.includes(fromDomain);
+        const domainOk = verifiedDomains.includes(fromDomain);
         return NextResponse.json({
-          ok: domainOk && auth.config.emailProvider === "resend",
+          ok: domainOk,
           message: domainOk
-            ? `Resend OK: EMAIL_PROVIDER=${auth.config.emailProvider}, EMAIL_FROM=${auth.config.emailFrom} (verified domains: ${verifiedDomains.join(", ") || "none"}).`
-            : `Resend domain mismatch: EMAIL_FROM uses "${fromDomain}" which is NOT verified in Resend. Verified domains: ${verifiedDomains.join(", ") || "none"}.`,
+            ? fr
+              ? "Resend a vérifié le domaine d’envoi."
+              : "Resend has verified the sending domain."
+            : fr
+              ? "Le domaine d’envoi est absent des domaines vérifiés par Resend."
+              : "The sending domain is missing from the verified Resend domains.",
         });
       }
 
