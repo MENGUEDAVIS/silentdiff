@@ -55,7 +55,7 @@ services:
       NODE_ENV: production
       APP_BASE_URL: https://${APP_DOMAIN:?Set APP_DOMAIN in .env}
       DATABASE_URL: postgres://${POSTGRES_USER:-silentdiff}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-silentdiff}
-    command: ["pnpm", "worker:loop"]
+    command: ["./node_modules/.bin/tsx", "src/worker/cli.ts", "--interval-ms=300000"]
     healthcheck:
       disable: true
     networks:

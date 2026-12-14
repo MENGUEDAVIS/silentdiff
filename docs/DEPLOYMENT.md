@@ -117,7 +117,7 @@ Expected response:
 
 ## 5. Verify Database Migrations
 
-The app container runs `pnpm db:migrate` before starting Next.js. The first
+The app container runs the bundled migration command before starting Next.js. The first
 container startup applies pending PostgreSQL migrations; if the database is
 unreachable or a migration fails, the app does not start. Migrations are tracked
 in `schema_migrations` and are safe to re-run.
@@ -125,7 +125,7 @@ in `schema_migrations` and are safe to re-run.
 To run them manually when troubleshooting:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec app pnpm db:migrate
+docker compose -f docker-compose.prod.yml exec app ./node_modules/.bin/tsx src/db/migrate.ts
 ```
 
 ## 6. Seed and Verify the Operator Admin Account
