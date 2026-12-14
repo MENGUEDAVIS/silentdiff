@@ -1,3 +1,5 @@
+import { runPersistentMonitorCycle } from "@/worker/persistent-cycle";
+import { reconcileMonitor } from "@/application/reconcile-monitors";
 import { updateSubscription } from "@/application/monitor-lifecycle";
 import type { SubscriptionAction } from "@/domain/subscription";
 import { checkSource } from "@/application/check-source";
@@ -327,5 +329,92 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       Math.abs(Date.parse(later?.expiresAt ?? "") - Date.now() - 7 * 86400000),
     ).toBeLessThan(5000);
     await repo.updateInstanceSettings({ defaultWindowDays: 30 });
+  });
+
+  it("checks only due sources and expires subscriptions even while monitoring is stopped", async () => {
+    const { sourceId, userId, other } = await setup();
+    await pool.query(
+      "UPDATE shared_sources SET last_checked_at=NOW()-INTERVAL '3 days',context_monitor_id=id::text,context_monitor_state='active' WHERE id=$1",
+      [sourceId],
+    );
+    await pool.query(
+      "UPDATE user_subscriptions SET expires_at=NOW()-INTERVAL '1 hour' WHERE shared_source_id=$1",
+      [sourceId],
+    );
+    const read = vi.fn(async () => ({
+      httpStatus: 200,
+      rawHtml: "",
+      extractedText: v2.content,
+      provenance: "live_raw_html" as const,
+    }));
+    const provider = {
+      getActiveMonitorCount: async () => ({ used: 0, limit: 10 }),
+      pauseMonitor: vi.fn(async () => {}),
+      resumeMonitor: vi.fn(async () => {}),
+    };
+    const run = () =>
+      runPersistentMonitorCycle(repo, config, { provider, read });
+    const first = await run();
+    expect(first).toMatchObject({
+      expiredSubscriptions: 3,
+      checked: 1,
+      changesDetected: 1,
+      errors: [],
+    });
+    expect((await run()).checked).toBe(0);
+    expect(await repo.changes.listForUser(userId)).toHaveLength(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(provider.pauseMonitor).not.toHaveBeenCalledWith(sourceId);
+    await pool.query(
+      "UPDATE user_subscriptions SET expires_at=NOW()-INTERVAL '25 hours' WHERE shared_source_id=$1",
+      [sourceId],
+    );
+    await run();
+    expect(provider.pauseMonitor).toHaveBeenCalledWith(sourceId);
+    await pool.query(
+      "UPDATE user_subscriptions SET status='active' WHERE user_id=$1",
+      [other],
+    );
+    await repo.updateInstanceSettings({ killSwitchActive: true });
+    expect(await run()).toMatchObject({
+      checked: 0,
+      expiredSubscriptions: 1,
+      skippedByKillSwitch: true,
+    });
+    await repo.updateInstanceSettings({ killSwitchActive: false });
+  });
+
+  it("suspends remote monitors and keeps an administrator pause after global restart", async () => {
+    const { sourceId } = await setup();
+    await pool.query(
+      "UPDATE shared_sources SET context_monitor_id=id::text,context_monitor_state='active' WHERE id=$1",
+      [sourceId],
+    );
+    const source = await repo.getSharedSource(sourceId);
+    if (!source) throw new Error("Missing source");
+    const provider = {
+      getActiveMonitorCount: async () => ({ used: 0, limit: 10 }),
+      pauseMonitor: vi.fn(async () => {}),
+      resumeMonitor: vi.fn(async () => {}),
+    };
+    const sync = (pauseByAdmin?: boolean) =>
+      reconcileMonitor(repo, config, source.canonicalUrl, {
+        provider,
+        pauseByAdmin,
+      });
+    await repo.updateInstanceSettings({ killSwitchActive: true });
+    await sync();
+    expect(provider.pauseMonitor).toHaveBeenCalledWith(sourceId);
+    await sync(true);
+    await repo.updateInstanceSettings({ killSwitchActive: false });
+    await sync();
+    expect(provider.resumeMonitor).not.toHaveBeenCalled();
+    await sync(false);
+    expect(provider.resumeMonitor).toHaveBeenCalledWith(sourceId);
+    expect((await repo.getSharedSource(sourceId))?.status).toBe("active");
+    await repo.updateInstanceSettings({ monthlyCreditCap: 0 });
+    await expect(sync()).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+    expect((await repo.getSharedSource(sourceId))?.status).toBe("paused");
+    await repo.updateInstanceSettings({ monthlyCreditCap: 10000 });
   });
 });

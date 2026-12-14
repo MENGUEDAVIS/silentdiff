@@ -40,6 +40,7 @@ export interface UserAccountRecord {
 }
 
 export interface SharedMonitoredSource {
+  pausedByAdmin?: boolean;
   id: string;
   companyName: string;
   domain: string;
@@ -488,10 +489,12 @@ export function listSharedSources(): readonly SharedMonitoredSource[] {
 
 export function toggleSharedSourceStatus(
   sourceId: string,
+  paused?: boolean,
 ): SharedMonitoredSource | null {
   const target = getStore().sharedSources.find((s) => s.id === sourceId);
   if (!target) return null;
-  target.status = target.status === "active" ? "paused" : "active";
+  target.pausedByAdmin = paused ?? target.status === "active";
+  target.status = target.pausedByAdmin ? "paused" : "active";
   return { ...target };
 }
 

@@ -15,8 +15,8 @@
     "test:watch": "vitest",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed-admin": "tsx scripts/seed-admin.ts",
-    "worker:once": "tsx src/worker/run-monitors.ts --once",
-    "worker:loop": "tsx src/worker/run-monitors.ts --interval-ms=300000"
+    "worker:once": "tsx src/worker/cli.ts --once",
+    "worker:loop": "tsx src/worker/cli.ts --interval-ms=300000"
   },
   "dependencies": {
     "next": "^15.3.0",

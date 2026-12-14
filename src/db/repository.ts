@@ -1117,6 +1117,58 @@ export class PostgresRepository {
     }).then((res) => res.source);
   }
 
+  public async listMonitorTargets() {
+    const { rows } = await this.db.query<{
+      sourceId: string;
+      companyName: string;
+      documentTitle: string;
+      sourceUrl: string;
+      status: "active" | "paused";
+      checkFrequency: "daily" | "weekly";
+      lastCheck: PgTimestamp | null;
+      bound: boolean;
+    }>(`SELECT id AS "sourceId",company_name AS "companyName",document_title AS "documentTitle",
+         canonical_url AS "sourceUrl",status,check_frequency AS "checkFrequency",last_checked_at AS "lastCheck",
+         context_monitor_id IS NOT NULL AS bound
+       FROM shared_sources ORDER BY last_checked_at NULLS FIRST, created_at`);
+    return rows.map(({ lastCheck, ...source }) => ({
+      ...source,
+      lastCheckedAtIso: toNullableIso(lastCheck),
+    }));
+  }
+
+  public async setAdminSourcePause(sourceId: string, paused: boolean) {
+    const result = await this.db.query(
+      `UPDATE shared_sources SET paused_by_admin=$2,
+         status=CASE WHEN $2 THEN 'paused'
+                     WHEN context_monitor_id IS NULL OR context_monitor_state='active' THEN 'active'
+                     ELSE 'paused' END, updated_at=NOW()
+       WHERE id=$1`,
+      [sourceId, paused],
+    );
+    if (result.rowCount !== 1)
+      throw new RepositoryError("NOT_FOUND", "Unknown source.");
+  }
+
+  public async monitoringDemand(sourceId: string) {
+    const { rows } = await this.db.query<{
+      active: number;
+      ended_at: Date | null;
+      pinned: boolean;
+    }>(
+      `SELECT (SELECT COUNT(*)::int FROM eligible_monitor_subscriptions WHERE shared_source_id=s.id) AS active,
+         (SELECT MAX(expires_at) FROM user_subscriptions
+          WHERE shared_source_id=s.id AND status IN ('expired','active','expiring') AND expires_at<=NOW()) AS ended_at,
+         EXISTS (SELECT 1 FROM sources WHERE canonical_url=s.canonical_url AND visibility='public_catalogue') AS pinned
+       FROM shared_sources s WHERE s.id=$1`,
+      [sourceId],
+    );
+    const demand = rows[0];
+    if (!demand)
+      throw new RepositoryError("NOT_FOUND", "Missing monitored source.");
+    return demand;
+  }
+
   public async listSharedSources(): Promise<readonly SharedSourceRecord[]> {
     const result = await this.db.query<SharedSourceRow>(
       `SELECT ${SHARED_SOURCE_SELECT_COLUMNS}
@@ -2061,7 +2113,7 @@ export class PostgresRepository {
       `UPDATE user_subscriptions
        SET status = 'expired',
            updated_at = $1::timestamptz
-       WHERE status IN ('active', 'expiring')
+       WHERE status IN ('active', 'expiring','paused')
          AND expires_at <= $1::timestamptz
        RETURNING id, user_id, shared_source_id, status, expires_at, created_at, updated_at`,
       [validatedNow],

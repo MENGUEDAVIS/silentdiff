@@ -3,13 +3,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
-import { IdempotentEmailDispatcher } from "@/adapters/email";
+import { resolvePublicDocument } from "@/adapters/public-document";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
 import {
-  InMemoryBaselineStore,
-  createEmailProviderFromConfig,
-  createExplainerFromConfig,
-} from "@/application/change-pipeline";
+  reconcileMonitor,
+  reconcileMonitors,
+} from "@/application/reconcile-monitors";
+import { runConfiguredCycle } from "@/worker/scheduler";
 import {
   addCatalogueSource,
   getAdminAnalytics,
@@ -21,7 +21,6 @@ import { UpdateInstanceSettingsSchema } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
-import { runScheduledMonitorCycle } from "@/worker/run-monitors";
 
 const AddSourceSchema = z.object({
   action: z.literal("add_source"),
@@ -35,6 +34,7 @@ const AddSourceSchema = z.object({
 const ToggleSourceSchema = z.object({
   action: z.literal("toggle_source"),
   sourceId: z.string().min(1),
+  paused: z.boolean().optional(),
 });
 
 const ProbeSchema = z.object({
@@ -72,10 +72,21 @@ export async function PATCH(request: Request) {
   }
   const repository = getRuntimePostgresRepository();
   const settings = await repository.updateInstanceSettings(parsed.data);
-  return NextResponse.json({
-    settings,
-    ...(await repository.getAdminOverview()),
-  });
+  const pending =
+    parsed.data.killSwitchActive !== undefined ||
+    parsed.data.monthlyCreditCap !== undefined
+      ? await reconcileMonitors(repository, auth.config)
+      : [];
+  return NextResponse.json(
+    {
+      settings,
+      ...(await repository.getAdminOverview()),
+      ...(pending.length
+        ? { error: "MONITOR_SYNC_PENDING", pendingCount: pending.length }
+        : {}),
+    },
+    { status: pending.length ? 503 : 200 },
+  );
 }
 
 export async function POST(request: Request) {
@@ -87,7 +98,33 @@ export async function POST(request: Request) {
 
   const toggleParsed = ToggleSourceSchema.safeParse(body);
   if (toggleParsed.success) {
-    const updated = toggleSharedSourceStatus(toggleParsed.data.sourceId);
+    const { sourceId, paused } = toggleParsed.data;
+    if (!auth.config.demoMode) {
+      const repository = getRuntimePostgresRepository();
+      const source = z.string().uuid().safeParse(sourceId).success
+        ? await repository.getSharedSource(sourceId)
+        : null;
+      if (!source)
+        return NextResponse.json(
+          { error: "SOURCE_NOT_FOUND" },
+          { status: 404 },
+        );
+      try {
+        await reconcileMonitor(repository, auth.config, source.canonicalUrl, {
+          pauseByAdmin: paused ?? source.status === "active",
+        });
+        return NextResponse.json(await repository.getAdminOverview());
+      } catch {
+        return NextResponse.json(
+          {
+            error: "MONITOR_SYNC_PENDING",
+            ...(await repository.getAdminOverview()),
+          },
+          { status: 503 },
+        );
+      }
+    }
+    const updated = toggleSharedSourceStatus(sourceId, paused);
     if (!updated) {
       return NextResponse.json({ error: "SOURCE_NOT_FOUND" }, { status: 404 });
     }
@@ -104,6 +141,32 @@ export async function POST(request: Request) {
       const icon = resolveCompanyIcon(
         addParsed.data.domain || addParsed.data.sourceUrl,
       );
+      if (!auth.config.demoMode) {
+        const repository = getRuntimePostgresRepository();
+        const { name, domain, sourceUrl, category, documentTitle } =
+          addParsed.data;
+        await resolvePublicDocument(sourceUrl);
+        await repository.withContextMonitorLocks(
+          [sourceUrl],
+          async (locked) => {
+            const binding = await locked.getContextMonitorBinding(sourceUrl);
+            if (!binding.sourceId)
+              await locked.upsertSharedSource({
+                companyName: name,
+                domain,
+                documentTitle,
+                category,
+                sourceUrl,
+                logoUrl: icon.logoUrl,
+                invertInDark: icon.invertInDark,
+              });
+          },
+          { reserveCapacityLock: false },
+        );
+        return NextResponse.json(await repository.getAdminOverview(), {
+          status: 201,
+        });
+      }
       const source = addCatalogueSource({
         ...addParsed.data,
         logoUrl: icon.logoUrl,
@@ -117,112 +180,129 @@ export async function POST(request: Request) {
         },
         { status: 201 },
       );
-    } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : "INVALID_SOURCE" },
-        { status: 400 },
-      );
+    } catch {
+      return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
     }
   }
 
   const probeParsed = ProbeSchema.safeParse(body);
   if (probeParsed.success) {
-    if (probeParsed.data.action === "probe_context") {
-      if (!auth.config.contextDevApiKey) {
-        return NextResponse.json({
-          ok: false,
-          message: "CONTEXT_DEV_API_KEY not configured.",
-        });
-      }
-      const provider = new ContextDevMonitorProvider({
-        apiKey: auth.config.contextDevApiKey,
-      });
-      const limits = await provider.getActiveMonitorCount();
-      return NextResponse.json({
-        ok: true,
-        message: `Context.dev OK: ${limits.used}/${limits.limit} monitors used (0 credits spent).`,
-      });
+    if (auth.config.demoMode)
+      return NextResponse.json(
+        { ok: false, error: "MONITORING_DISABLED_IN_DEMO" },
+        { status: 409 },
+      );
+    if (
+      probeParsed.data.action !== "run_monitor_cycle" &&
+      (await getRuntimePostgresRepository().getInstanceSettings())
+        .killSwitchActive
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "KILL_SWITCH_ACTIVE" },
+        { status: 423 },
+      );
     }
-
-    if (probeParsed.data.action === "probe_bedrock") {
-      if (!auth.config.awsBearerTokenBedrock) {
+    try {
+      if (probeParsed.data.action === "probe_context") {
+        if (!auth.config.contextDevApiKey) {
+          return NextResponse.json({
+            ok: false,
+            message: "CONTEXT_DEV_API_KEY not configured.",
+          });
+        }
+        const provider = new ContextDevMonitorProvider({
+          apiKey: auth.config.contextDevApiKey,
+        });
+        const limits = await provider.getActiveMonitorCount();
         return NextResponse.json({
-          ok: false,
-          message: "AWS_BEARER_TOKEN_BEDROCK not configured.",
+          ok: true,
+          message: `Context.dev OK: ${limits.used}/${limits.limit} monitors used (0 credits spent).`,
         });
       }
-      const v1 = loadVerifiedFixture("northstar-pricing-v1");
-      const v2 = loadVerifiedFixture("northstar-pricing-v2");
-      const diff = computeDeterministicDiff(v1.content, v2.content);
-      const explainer = new ByokChangeExplainer({
-        provider: "bedrock",
-        model: auth.config.aiModel,
-        awsRegion: auth.config.awsRegion,
-        awsBearerTokenBedrock: auth.config.awsBearerTokenBedrock,
-      });
-      const res = await explainer.explain({
-        oldText: v1.content,
-        newText: v2.content,
-        diff,
-        language: "en",
-        documentTitle: "Pricing",
-        sourceUrl: v2.sourceUrl,
-      });
-      return NextResponse.json({
-        ok: res.analysisStatus === "completed",
-        message: `Bedrock (${res.model}): ${res.analysisStatus} | ${res.summary}`,
-      });
-    }
 
-    if (probeParsed.data.action === "probe_resend") {
-      if (!auth.config.resendApiKey) {
+      if (probeParsed.data.action === "probe_bedrock") {
+        if (!auth.config.awsBearerTokenBedrock) {
+          return NextResponse.json({
+            ok: false,
+            message: "AWS_BEARER_TOKEN_BEDROCK not configured.",
+          });
+        }
+        const v1 = loadVerifiedFixture("northstar-pricing-v1");
+        const v2 = loadVerifiedFixture("northstar-pricing-v2");
+        const diff = computeDeterministicDiff(v1.content, v2.content);
+        const explainer = new ByokChangeExplainer({
+          provider: "bedrock",
+          model: auth.config.aiModel,
+          awsRegion: auth.config.awsRegion,
+          awsBearerTokenBedrock: auth.config.awsBearerTokenBedrock,
+        });
+        const res = await explainer.explain({
+          oldText: v1.content,
+          newText: v2.content,
+          diff,
+          language: "en",
+          documentTitle: "Pricing",
+          sourceUrl: v2.sourceUrl,
+        });
         return NextResponse.json({
-          ok: false,
-          message: "RESEND_API_KEY not configured.",
+          ok: res.analysisStatus === "completed",
+          message: `Bedrock (${res.model}): ${res.analysisStatus} | ${res.summary}`,
         });
       }
-      const fromDomain =
-        auth.config.emailFrom.split("@")[1]?.toLowerCase() ?? "";
-      const domainsRes = await fetch("https://api.resend.com/domains", {
-        headers: { Authorization: `Bearer ${auth.config.resendApiKey}` },
-      });
-      if (!domainsRes.ok) {
+
+      if (probeParsed.data.action === "probe_resend") {
+        if (!auth.config.resendApiKey) {
+          return NextResponse.json({
+            ok: false,
+            message: "RESEND_API_KEY not configured.",
+          });
+        }
+        const fromDomain =
+          auth.config.emailFrom.split("@")[1]?.toLowerCase() ?? "";
+        const domainsRes = await fetch("https://api.resend.com/domains", {
+          redirect: "error",
+          signal: AbortSignal.timeout(10000),
+          headers: { Authorization: `Bearer ${auth.config.resendApiKey}` },
+        });
+        if (!domainsRes.ok) {
+          return NextResponse.json({
+            ok: false,
+            message: `Resend API error HTTP ${domainsRes.status}. Check RESEND_API_KEY.`,
+          });
+        }
+        const domainsJson = z
+          .object({
+            data: z.array(z.object({ name: z.string(), status: z.string() })),
+          })
+          .parse(await domainsRes.json());
+        const verifiedDomains = domainsJson.data
+          .filter((d) => d.status === "verified")
+          .map((d) => d.name.toLowerCase());
+        const domainOk =
+          fromDomain === "resend.dev" || verifiedDomains.includes(fromDomain);
         return NextResponse.json({
-          ok: false,
-          message: `Resend API error HTTP ${domainsRes.status}. Check RESEND_API_KEY.`,
+          ok: domainOk && auth.config.emailProvider === "resend",
+          message: domainOk
+            ? `Resend OK: EMAIL_PROVIDER=${auth.config.emailProvider}, EMAIL_FROM=${auth.config.emailFrom} (verified domains: ${verifiedDomains.join(", ") || "none"}).`
+            : `Resend domain mismatch: EMAIL_FROM uses "${fromDomain}" which is NOT verified in Resend. Verified domains: ${verifiedDomains.join(", ") || "none"}.`,
         });
       }
-      const domainsJson = (await domainsRes.json()) as {
-        data?: { name?: string; status?: string }[];
-      };
-      const verifiedDomains = (domainsJson.data ?? [])
-        .filter((d) => d.status === "verified" && typeof d.name === "string")
-        .map((d) => d.name!.toLowerCase());
-      const domainOk =
-        fromDomain === "resend.dev" || verifiedDomains.includes(fromDomain);
-      return NextResponse.json({
-        ok: domainOk && auth.config.emailProvider === "resend",
-        message: domainOk
-          ? `Resend OK: EMAIL_PROVIDER=${auth.config.emailProvider}, EMAIL_FROM=${auth.config.emailFrom} (verified domains: ${verifiedDomains.join(", ") || "none"}).`
-          : `Resend domain mismatch: EMAIL_FROM uses "${fromDomain}" which is NOT verified in Resend. Verified domains: ${verifiedDomains.join(", ") || "none"}.`,
-      });
-    }
 
-    if (probeParsed.data.action === "run_monitor_cycle") {
-      const emailProvider = createEmailProviderFromConfig(auth.config);
-      const summary = await runScheduledMonitorCycle({
-        baselineStore: new InMemoryBaselineStore(),
-        explainer: createExplainerFromConfig(auth.config),
-        emailDispatcher: new IdempotentEmailDispatcher(emailProvider),
-        emailProvider,
-        appBaseUrl: auth.config.appBaseUrl,
-      });
-      return NextResponse.json({
-        ok: !summary.skippedByKillSwitch,
-        message: summary.skippedByKillSwitch
-          ? "Monitor cycle skipped: Global Kill Switch is active."
-          : `Monitor cycle done: checked=${summary.checked}, changes=${summary.changesDetected}, initialized=${summary.initializedBaselines}, preserved=${summary.preservedBaselines}, expired=${summary.expiredSubscriptions}.`,
-      });
+      if (probeParsed.data.action === "run_monitor_cycle") {
+        const summary = await runConfiguredCycle(auth.config);
+        return NextResponse.json({
+          ok:
+            !summary.skippedByKillSwitch &&
+            !summary.errors.length &&
+            !summary.delivery.failed,
+          summary,
+        });
+      }
+    } catch {
+      return NextResponse.json(
+        { ok: false, error: "PROVIDER_UNAVAILABLE" },
+        { status: 503 },
+      );
     }
   }
 

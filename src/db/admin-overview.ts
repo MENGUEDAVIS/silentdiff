@@ -10,12 +10,11 @@ export async function readAdminOverview(db: DbQueryClient) {
     SELECT s.id, s.company_name AS "companyName", s.domain,
            s.logo_url AS "logoUrl", s.invert_in_dark AS "invertInDark",
            s.document_title AS "documentTitle", s.category, s.canonical_url AS "sourceUrl",
-           s.status, s.check_frequency AS "checkFrequency",
+           s.status, s.paused_by_admin AS "pausedByAdmin", s.check_frequency AS "checkFrequency",
            COALESCE(to_char(s.last_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"'), '') AS "lastCheckedAt",
-           COUNT(u.id)::int AS "subscriberCount"
+           COUNT(u.subscription_id)::int AS "subscriberCount"
       FROM shared_sources s
-      LEFT JOIN user_subscriptions u ON u.shared_source_id = s.id
-        AND u.status IN ('active','expiring') AND u.expires_at > now()
+      LEFT JOIN eligible_monitor_subscriptions u ON u.shared_source_id = s.id
      GROUP BY s.id ORDER BY s.created_at DESC`);
   const trends = await db.query<{
     day: string;

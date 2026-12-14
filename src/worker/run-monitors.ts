@@ -1,15 +1,12 @@
 import { requestPublicDocument } from "@/adapters/public-document";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { pathToFileURL } from "node:url";
 import type { ChangeExplainer } from "@/adapters/ai-explainer";
-import {
+import type {
   IdempotentEmailDispatcher,
-  type EmailProvider,
+  EmailProvider,
 } from "@/adapters/email";
 import {
   InMemoryBaselineStore,
-  createEmailProviderFromConfig,
-  createExplainerFromConfig,
   processObservedDocumentCapture,
   type BaselineStore,
   type SubscriberDirectory,
@@ -18,7 +15,6 @@ import {
   getAdminSettings,
   listSharedSources,
 } from "@/application/runtime-state";
-import { loadConfig } from "@/config";
 import type { CaptureProvenance } from "@/domain/capture-quality";
 import {
   MS_PER_DAY,
@@ -55,6 +51,13 @@ export interface FetchedDocumentSnapshot {
 export interface RunScheduledMonitorCycleDeps {
   readonly nowUtc?: Date;
   readonly killSwitchActive?: boolean;
+  readonly check?: (source: ScheduledMonitorSource) => Promise<{
+    status:
+      | "change_detected"
+      | "no_change"
+      | "initialized_baseline"
+      | "preserved_baseline";
+  } | null>;
   readonly listSources?: () =>
     | Promise<readonly ScheduledMonitorSource[]>
     | readonly ScheduledMonitorSource[];
@@ -302,16 +305,9 @@ export async function runScheduledMonitorCycle(
     isSourceDueForCheck(source, nowUtc),
   );
 
-  const baselineStore = deps.baselineStore ?? new InMemoryBaselineStore();
-  let checked = 0;
-  let changesDetected = 0;
-  let preservedBaselines = 0;
-  let initializedBaselines = 0;
-  let unchanged = 0;
-  const errors: { readonly sourceId: string; readonly message: string }[] = [];
-
-  for (const source of dueSources) {
-    try {
+  const check =
+    deps.check ??
+    (async (source: ScheduledMonitorSource) => {
       const snapshot = deps.fetchSourceSnapshot
         ? await deps.fetchSourceSnapshot(source)
         : await fetchPublicDocumentSafely(source.sourceUrl, {
@@ -319,7 +315,7 @@ export async function runScheduledMonitorCycle(
             timeoutMs: deps.timeoutMs,
           });
 
-      const outcome = await processObservedDocumentCapture({
+      return processObservedDocumentCapture({
         source: {
           sourceId: source.sourceId,
           companyName: source.companyName,
@@ -337,14 +333,28 @@ export async function runScheduledMonitorCycle(
           browserActionsUsed: false,
         },
         appBaseUrl: deps.appBaseUrl,
-        baselineStore,
+        baselineStore:
+          deps.baselineStore ??
+          (localBaselines ??= new InMemoryBaselineStore()),
         subscriberDirectory: deps.subscriberDirectory,
         explainer: deps.explainer,
         emailDispatcher: deps.emailDispatcher,
         emailProvider: deps.emailProvider,
         nowUtc,
       });
+    });
+  let localBaselines: InMemoryBaselineStore | undefined;
+  let checked = 0;
+  let changesDetected = 0;
+  let preservedBaselines = 0;
+  let initializedBaselines = 0;
+  let unchanged = 0;
+  const errors: { readonly sourceId: string; readonly message: string }[] = [];
 
+  for (const source of dueSources) {
+    try {
+      const outcome = await check(source);
+      if (!outcome) continue;
       checked += 1;
       if (outcome.status === "change_detected") {
         changesDetected += 1;
@@ -355,10 +365,10 @@ export async function runScheduledMonitorCycle(
       } else if (outcome.status === "no_change") {
         unchanged += 1;
       }
-    } catch (err) {
+    } catch {
       errors.push({
         sourceId: source.sourceId,
-        message: err instanceof Error ? err.message : "Unknown monitor error",
+        message: "Monitoring check failed.",
       });
     }
   }
@@ -469,58 +479,4 @@ export function parseWorkerCliArgs(argv: readonly string[]): {
     return { mode: "once", intervalMs: 0 };
   }
   return { mode: "interval", intervalMs };
-}
-
-async function runCli(): Promise<void> {
-  const config = loadConfig();
-  const parsed = parseWorkerCliArgs(process.argv.slice(2));
-  const baselineStore = new InMemoryBaselineStore();
-  const emailProvider = createEmailProviderFromConfig(config);
-  const emailDispatcher = new IdempotentEmailDispatcher(emailProvider);
-  const explainer = createExplainerFromConfig(config);
-
-  const executeCycle = async (): Promise<void> => {
-    const summary = await runScheduledMonitorCycle({
-      baselineStore,
-      emailProvider,
-      emailDispatcher,
-      explainer,
-      appBaseUrl: config.appBaseUrl,
-    });
-    process.stdout.write(`${JSON.stringify(summary)}\n`);
-  };
-
-  await executeCycle();
-
-  if (parsed.mode === "interval") {
-    const timer = setInterval(() => {
-      void executeCycle();
-    }, parsed.intervalMs);
-
-    const shutdown = () => {
-      clearInterval(timer);
-      process.exit(0);
-    };
-    process.on("SIGINT", shutdown);
-    process.on("SIGTERM", shutdown);
-  }
-}
-
-function isDirectCliExecution(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return import.meta.url === pathToFileURL(entry).href;
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectCliExecution()) {
-  void runCli().catch((err: unknown) => {
-    process.stderr.write(
-      `${err instanceof Error ? err.message : String(err)}\n`,
-    );
-    process.exit(1);
-  });
 }
