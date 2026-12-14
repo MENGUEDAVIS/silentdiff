@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import { POST as discover } from "@/app/api/discovery/route";
 import { POST as activate } from "@/app/api/app/monitors/route";
+import { POST as subscribe } from "@/app/api/app/subscriptions/route";
 import { requestSession } from "@/application/request-session";
 import {
   demoCatalogueSources,
@@ -9,7 +12,11 @@ import {
 } from "@/application/runtime-state";
 import { authDestination } from "@/application/auth-destination";
 import { cataloguePath, catalogueSelection } from "@/domain/discovery";
-import { POPULAR_SOURCES, popularDomain } from "@/data/popular-sources";
+import {
+  catalogueIcon,
+  POPULAR_SOURCES,
+  popularDomain,
+} from "@/data/popular-sources";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { importPopularSources } from "@/application/popular-catalogue";
 import { belongsToDomain, validateAndNormalizePublicUrl } from "@/domain/url";
@@ -40,6 +47,80 @@ function post(data: unknown) {
 }
 
 describe("Catalogue and simulated monitoring", () => {
+  it("serves a distinct bundled icon per publisher and reuses it across pages and aliases", () => {
+    const paths = new Map<string, string>();
+    for (const company of PUBLIC_CATALOGUE_COMPANIES) {
+      paths.set(company.domain, company.logoUrl);
+      for (const doc of company.documents)
+        expect(resolveCompanyIcon(doc.officialUrl).logoUrl).toBe(
+          company.logoUrl,
+        );
+    }
+    for (const page of POPULAR_SOURCES) {
+      const icon = resolveCompanyIcon(page.domain);
+      expect(resolveCompanyIcon(page.sourceUrl)).toEqual(icon);
+      paths.set(page.domain, icon.logoUrl);
+    }
+    expect(new Set(paths.values()).size).toBe(paths.size);
+    for (const path of paths.values()) {
+      expect(path).toMatch(/^\/logos\/[a-z0-9.-]+\.(png|svg)$/);
+      const asset = readFileSync(`public${path}`);
+      if (path.endsWith(".png"))
+        expect(asset.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    }
+    expect(resolveCompanyIcon("https://www.twitch.tv/")).toEqual(
+      resolveCompanyIcon("twitch.com"),
+    );
+    expect(resolveCompanyIcon("chatgpt.com")).toEqual({
+      logoUrl: "/logos/openai.svg",
+      invertInDark: true,
+    });
+    expect(
+      resolveCompanyIcon("https://policies.google.com/privacy?hl=fr"),
+    ).toEqual(resolveCompanyIcon("google.com"));
+  });
+
+  it("falls back safely for invalid legacy URLs and unrecognized hosts while keeping explicit icons", () => {
+    for (const url of [
+      "https://",
+      "https://google.com.example/",
+      "https://unknown.google.com/",
+    ]) {
+      expect(resolveCompanyIcon(url)).toEqual({
+        logoUrl: "/logo.png",
+        invertInDark: false,
+      });
+    }
+    const custom = { logoUrl: "/logos/custom.png", invertInDark: true };
+    expect(resolveCompanyIcon("google.com", custom)).toEqual(custom);
+  });
+
+  it("uses the page host for a manual subscription even when its label names another publisher", async () => {
+    vi.stubEnv("SILENTDIFF_DEMO_MODE", "true");
+    vi.mocked(requestSession).mockResolvedValue({
+      userId: "logo-test",
+      role: "user",
+      email: "user@example.org",
+      exp: 9999999999,
+    });
+    const network = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected network call"));
+    const response = await subscribe(
+      post({
+        companyName: "Google",
+        domain: "google.com",
+        documentTitle: "Terms",
+        sourceUrl: "https://other.example/terms",
+      }),
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      subscription: { logoUrl: "/logo.png" },
+    });
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it("keeps the import distinct from built-in pages and on each publisher's public domain", () => {
     const urls = new Set(
       PUBLIC_CATALOGUE_COMPANIES.flatMap((c) =>
@@ -70,6 +151,12 @@ describe("Catalogue and simulated monitoring", () => {
       (s) => s.domain === "facebook.com" && s.category === "privacy",
     );
     if (!page) throw new Error("Missing Meta policy");
+    for (const domain of ["instagram.com", "messenger.com"]) {
+      expect(catalogueIcon(domain, page.sourceUrl)).toEqual(
+        catalogueIcon(page.domain),
+      );
+      expect(catalogueIcon(domain, `https://${domain}/terms`)).toBeUndefined();
+    }
     expect((await search("Instagram")).status).toBe(401);
     expect(
       await importPopularSources(null, [

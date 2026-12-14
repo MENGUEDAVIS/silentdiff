@@ -1,5 +1,6 @@
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { POPULAR_SOURCES } from "@/data/popular-sources";
+import { toLiveSubscription } from "@/application/subscription-view";
 import {
   importPopularSources,
   publicCatalogue,
@@ -824,6 +825,28 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       repo.updateInstanceSettings({ maxActiveMonitors: 1 }),
     ).rejects.toMatchObject({ code: "ACTIVE_MONITORS_EXCEED_LIMIT" });
     expect(await repo.getInstanceSettings()).toEqual(settings);
+  });
+
+  it("shows legacy source icons to admins and subscribers without rewriting the source", async () => {
+    const { sourceId, userId } = await setup();
+    await pool.query(
+      `UPDATE shared_sources SET domain='youtube.com', canonical_url=$2,
+       logo_url='/logo.png', listed_by_admin=true WHERE id=$1`,
+      [sourceId, `https://www.youtube.com/legacy/${sourceId}`],
+    );
+    const before = await repo.getSharedSource(sourceId);
+    const admin = (await repo.getAdminOverview()).sharedSources.find(
+      (s) => s.id === sourceId,
+    );
+    const subscriptions = (await repo.listUserSubscriptions(userId)).map(
+      toLiveSubscription,
+    );
+    expect(admin?.logoUrl).toBe("/logos/youtube.com.png");
+    expect(subscriptions).toMatchObject([
+      { sharedSourceId: sourceId, logoUrl: admin?.logoUrl },
+    ]);
+    expect(before?.logoUrl).toBe("/logo.png");
+    expect(await repo.getSharedSource(sourceId)).toEqual(before);
   });
 
   it("imports the popular catalogue once under contention and preserves private sources, pauses and provider state", async () => {

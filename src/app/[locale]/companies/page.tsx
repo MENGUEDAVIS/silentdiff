@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -176,22 +177,7 @@ export default async function CompaniesCataloguePage({ params }: PageProps) {
                   minWidth: 0,
                 }}
               >
-                {company.logoUrl === "/logo.png" ? (
-                  <span aria-hidden="true" className="badge badge-blue">
-                    {company.name.slice(0, 2).toUpperCase()}
-                  </span>
-                ) : (
-                  <img
-                    src={company.logoUrl}
-                    alt={company.name}
-                    width={28}
-                    height={28}
-                    style={{ objectFit: "contain" }}
-                    className={
-                      company.invertInDark ? "logo-invert-dark" : undefined
-                    }
-                  />
-                )}
+                <CompanyLogo icon={company} name={company.name} size={28} />
                 <div>
                   <strong>{company.name}</strong>
                   <div

@@ -1,3 +1,4 @@
+import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import type {
   AdminAnalyticsSnapshot,
   SharedMonitoredSource,
@@ -58,5 +59,9 @@ export async function readAdminOverview(db: DbQueryClient) {
     uniqueSourcesSeries: trends.rows.map((row) => row.sources),
     creditsSeries: trends.rows.map((row) => row.credits),
   };
-  return { sharedSources: sources.rows, analytics };
+  const sharedSources = sources.rows.map((source) => ({
+    ...source,
+    ...resolveCompanyIcon(source.sourceUrl, source),
+  }));
+  return { sharedSources, analytics };
 }

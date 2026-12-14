@@ -1,3 +1,8 @@
+import {
+  PUBLIC_CATALOGUE_COMPANIES,
+  type PublicCatalogueCompany,
+} from "@/data/catalogue";
+
 // Selection based on worldwide web visits (November 2026) and monthly active
 // mobile apps (August 2026). Only public documents checked with our reader.
 // https://www.similarweb.com/blog/research/market-research/most-visited-websites/
@@ -701,4 +706,51 @@ export function cataloguePublisher(domain: string) {
   if ([...sharedPrivacy.values()].includes(domain))
     return { domain: "facebook.com", privacyOnly: true };
   return { domain: popularDomain(domain) ?? domain, privacyOnly: false };
+}
+
+export type CompanyIcon = Pick<
+  PublicCatalogueCompany,
+  "logoUrl" | "invertInDark"
+>;
+
+// Context.dev Brand icons are selected once per publisher. Only bundled
+// domains can produce asset paths, including when the input is an alias.
+const icons = new Map<string, CompanyIcon>();
+for (const {
+  domain,
+  logoUrl,
+  invertInDark,
+  documents,
+} of PUBLIC_CATALOGUE_COMPANIES) {
+  const icon = Object.freeze({ logoUrl, invertInDark });
+  icons.set(domain, icon);
+  for (const doc of documents)
+    icons.set(new URL(doc.officialUrl).hostname, icon);
+}
+for (const { domain, sourceUrl } of POPULAR_SOURCES) {
+  const icon =
+    icons.get(domain) ??
+    Object.freeze({ logoUrl: `/logos/${domain}.png`, invertInDark: false });
+  icons.set(domain, icon);
+  icons.set(new URL(sourceUrl).hostname, icon);
+}
+
+export function catalogueIcon(
+  domain: string,
+  soleResultUrl?: string,
+): CompanyIcon | undefined {
+  const exact = icons.get(domain);
+  if (exact) return exact;
+  const publisher = cataloguePublisher(domain);
+  if (
+    publisher.privacyOnly &&
+    !POPULAR_SOURCES.some(
+      (s) =>
+        s.domain === publisher.domain &&
+        s.category === "privacy" &&
+        s.sourceUrl === soleResultUrl,
+    )
+  )
+    return undefined;
+  return icons.get(publisher.domain);
 }

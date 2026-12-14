@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { POPULAR_SOURCES } from "@/data/popular-sources";
+import { CompanyLogo } from "@/components/CompanyLogo";
+import { catalogueIcon, POPULAR_SOURCES } from "@/data/popular-sources";
 import type { Locale } from "@/i18n/messages";
 
 export function PopularSourcePicker({
@@ -49,35 +50,40 @@ export function PopularSourcePicker({
             {fr ? "Tout sélectionner" : "Select all"}
           </label>
           <div style={{ maxHeight: 280, overflowY: "auto", marginBlock: 12 }}>
-            {available.map(({ sourceUrl, companyName, documentTitle }) => (
-              <div key={sourceUrl} style={{ paddingBlock: 6 }}>
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={urls.includes(sourceUrl)}
-                    onChange={(event) =>
-                      setSelected(
-                        event.currentTarget.checked
-                          ? [...urls, sourceUrl]
-                          : urls.filter((url) => url !== sourceUrl),
-                      )
+            {available.map(
+              ({ sourceUrl, companyName, documentTitle, domain }) => (
+                <div key={sourceUrl} style={{ paddingBlock: 6 }}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={urls.includes(sourceUrl)}
+                      onChange={(event) =>
+                        setSelected(
+                          event.currentTarget.checked
+                            ? [...urls, sourceUrl]
+                            : urls.filter((url) => url !== sourceUrl),
+                        )
+                      }
+                    />{" "}
+                    <CompanyLogo icon={catalogueIcon(domain)} size={18} />{" "}
+                    <strong>{companyName}</strong> · {documentTitle}
+                  </label>{" "}
+                  <a
+                    href={sourceUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={
+                      fr
+                        ? `Consulter ${documentTitle}`
+                        : `View ${documentTitle}`
                     }
-                  />{" "}
-                  <strong>{companyName}</strong> · {documentTitle}
-                </label>{" "}
-                <a
-                  href={sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={
-                    fr ? `Consulter ${documentTitle}` : `View ${documentTitle}`
-                  }
-                >
-                  {fr ? "Consulter" : "View"}
-                </a>
-              </div>
-            ))}
+                  >
+                    {fr ? "Consulter" : "View"}
+                  </a>
+                </div>
+              ),
+            )}
           </div>
           <button
             className="btn-pill btn-accent"

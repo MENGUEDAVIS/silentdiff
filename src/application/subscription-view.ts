@@ -1,3 +1,4 @@
+import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import type { AppConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import {
@@ -15,8 +16,7 @@ export function toLiveSubscription(
     sharedSourceId: subscription.sharedSourceId,
     companyName: subscription.companyName,
     domain: subscription.domain,
-    logoUrl: subscription.logoUrl,
-    invertInDark: subscription.invertInDark,
+    ...resolveCompanyIcon(subscription.canonicalUrl, subscription),
     documentTitle: subscription.documentTitle,
     category: subscription.category,
     sourceUrl: subscription.canonicalUrl,

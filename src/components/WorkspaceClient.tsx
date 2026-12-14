@@ -14,6 +14,7 @@ import type {
 } from "@/application/runtime-state";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { PublicCatalogueCompany } from "@/data/catalogue";
 import { DOCUMENT_CATEGORIES, type DocumentCategory } from "@/domain/discovery";
@@ -705,16 +706,7 @@ export function WorkspaceClient(props: {
                               gap: 12,
                             }}
                           >
-                            <img
-                              src={s.logoUrl}
-                              alt={s.companyName}
-                              width={24}
-                              height={24}
-                              className={
-                                s.invertInDark ? "logo-invert-dark" : undefined
-                              }
-                              style={{ objectFit: "contain", flexShrink: 0 }}
-                            />
+                            <CompanyLogo icon={s} name={s.companyName} />
                             <div>
                               <strong>
                                 {s.companyName} · {s.documentTitle}
@@ -1129,13 +1121,7 @@ export function WorkspaceClient(props: {
                           setCategory(firstDoc.category);
                         }}
                       >
-                        <img
-                          src={c.logoUrl}
-                          alt={c.name}
-                          className={
-                            c.invertInDark ? "logo-invert-dark" : undefined
-                          }
-                        />
+                        <CompanyLogo icon={c} size={32} />
                         <span>{c.name}</span>
                       </button>
                     );

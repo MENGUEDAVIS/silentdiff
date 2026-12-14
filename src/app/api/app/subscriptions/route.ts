@@ -100,6 +100,7 @@ export async function POST(request: Request) {
 
   try {
     const config = loadConfig();
+    const icon = resolveCompanyIcon(parsed.data.sourceUrl);
     if (!config.demoMode) {
       if (!config.contextDevApiKey) {
         return NextResponse.json(
@@ -107,17 +108,13 @@ export async function POST(request: Request) {
           { status: 503 },
         );
       }
-      const icon = resolveCompanyIcon(
-        parsed.data.domain || parsed.data.sourceUrl,
-      );
       const document: MonitorActivationDocument = {
         companyName: parsed.data.companyName,
         domain: parsed.data.domain,
         documentTitle: parsed.data.documentTitle,
         category: parsed.data.category,
         sourceUrl: parsed.data.sourceUrl,
-        logoUrl: icon.logoUrl,
-        invertInDark: icon.invertInDark,
+        ...icon,
       };
       const provider = new ContextDevMonitorProvider({
         apiKey: config.contextDevApiKey,
@@ -153,9 +150,6 @@ export async function POST(request: Request) {
         { status: 201 },
       );
     }
-    const icon = resolveCompanyIcon(
-      parsed.data.domain || parsed.data.sourceUrl,
-    );
     const created = addUserSubscription({
       userId: session.userId,
       companyName: parsed.data.companyName,
@@ -163,8 +157,7 @@ export async function POST(request: Request) {
       documentTitle: parsed.data.documentTitle,
       category: parsed.data.category,
       sourceUrl: parsed.data.sourceUrl,
-      logoUrl: icon.logoUrl,
-      invertInDark: icon.invertInDark,
+      ...icon,
     });
     if (!created)
       return NextResponse.json(

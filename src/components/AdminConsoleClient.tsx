@@ -13,6 +13,7 @@ import type {
 } from "@/application/runtime-state";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { PopularSourcePicker } from "@/components/PopularSourcePicker";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Locale } from "@/i18n/messages";
@@ -924,16 +925,7 @@ export function AdminConsoleClient(props: {
                           gap: 12,
                         }}
                       >
-                        <img
-                          src={s.logoUrl}
-                          alt={s.companyName}
-                          width={24}
-                          height={24}
-                          className={
-                            s.invertInDark ? "logo-invert-dark" : undefined
-                          }
-                          style={{ objectFit: "contain", flexShrink: 0 }}
-                        />
+                        <CompanyLogo icon={s} name={s.companyName} />
                         <div>
                           <strong>
                             {s.companyName} · {s.documentTitle}

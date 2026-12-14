@@ -1,16 +1,22 @@
-import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
+import { catalogueIcon, type CompanyIcon } from "@/data/popular-sources";
+import { publicDomain, UnsafeUrlError } from "@/domain/url";
 
-// A logo must never trigger a billable brand lookup during activation.
-export function resolveCompanyIcon(rawDomainOrUrl: string) {
-  const domain = rawDomainOrUrl
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .split("/")[0];
-  const company = PUBLIC_CATALOGUE_COMPANIES.find((c) => c.domain === domain);
-  return {
-    logoUrl: company?.logoUrl ?? "/logo.png",
-    invertInDark: company?.invertInDark ?? false,
-  };
+const fallback = Object.freeze({ logoUrl: "/logo.png", invertInDark: false });
+
+// Legacy rows have the SilentDiff placeholder. Resolve them at read time
+// without changing the source, its monitoring state or a custom icon.
+export function resolveCompanyIcon(
+  rawDomainOrUrl: string,
+  stored?: CompanyIcon,
+): CompanyIcon {
+  if (stored?.logoUrl && stored.logoUrl !== fallback.logoUrl) {
+    return { logoUrl: stored.logoUrl, invertInDark: stored.invertInDark };
+  }
+  try {
+    return catalogueIcon(publicDomain(rawDomainOrUrl)) ?? fallback;
+  } catch (error) {
+    // A malformed historical URL must not hide every other source.
+    if (error instanceof UnsafeUrlError) return fallback;
+    throw error;
+  }
 }

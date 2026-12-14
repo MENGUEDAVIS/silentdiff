@@ -186,7 +186,9 @@ pnpm build                      # Production Next.js build
 
 ## Design & Attribution
 
-SilentDiff's Radar Stage visual direction was researched using **Inspo by Context.dev** and Context.dev's public design language, then implemented from scratch around SilentDiff's Blue Radar brand mark. The public catalogue uses bundled logos.
+SilentDiff's Radar Stage visual direction was researched using **Inspo by Context.dev** and Context.dev's public design language, then implemented from scratch around SilentDiff's Blue Radar brand mark.
+
+The catalogue bundles publisher icons from [Context.dev Brand](https://www.context.dev/data/logo-api). Each new publisher needs one reviewed icon in `public/logos`. Viewing a page or subscribing never triggers a paid logo lookup. Third-party logos belong to their respective owners and identify the sources being monitored.
 
 ---
 

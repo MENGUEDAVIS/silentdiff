@@ -230,14 +230,12 @@ export async function POST(request: Request) {
         )
       )
         return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
-      const { logoUrl, invertInDark } = resolveCompanyIcon(domain);
       const sourceData = {
         domain,
         documentTitle,
         category,
         sourceUrl,
-        logoUrl,
-        invertInDark,
+        ...resolveCompanyIcon(sourceUrl),
       };
       if (!auth.config.demoMode) {
         const repository = getRuntimePostgresRepository();

@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
 import { ApiError, problemMessage, requestApi } from "@/components/api";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
+import { catalogueIcon } from "@/data/popular-sources";
 import {
   buildDiscoveryOutcome,
   cataloguePath,
@@ -71,6 +73,10 @@ export function RadarDiscovery({
   const [activated, setActivated] = useState<string[]>([]);
   const [login, setLogin] = useState<string | null>(null);
   const [verify, setVerify] = useState(verificationPending);
+  const soleResultUrl =
+    outcome?.status === "found" && outcome.candidates.length === 1
+      ? outcome.candidates[0]?.officialUrl
+      : undefined;
 
   function resetMessages() {
     setDiscoveryError(null);
@@ -427,7 +433,13 @@ export function RadarDiscovery({
                 >
                   {isFr ? "← Changer d'entreprise" : "← Change company"}
                 </button>
-                <span className="badge badge-blue">{outcome.domain}</span>
+                <span className="badge badge-blue" style={{ gap: 6 }}>
+                  <CompanyLogo
+                    icon={catalogueIcon(outcome.domain, soleResultUrl)}
+                    size={16}
+                  />
+                  {outcome.domain}
+                </span>
               </div>
 
               {outcome.status === "found" ? (
@@ -596,11 +608,7 @@ export function RadarDiscovery({
                 setStep("start");
               }}
             >
-              <img
-                src={c.logoUrl}
-                alt={c.name}
-                className={c.invertInDark ? "logo-invert-dark" : undefined}
-              />
+              <CompanyLogo icon={c} size={32} />
               <span>{c.name}</span>
             </button>
           ))}
