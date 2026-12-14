@@ -1,3 +1,4 @@
+import { hashSingleUseToken } from "@/application/tokens";
 import type { QueryResultRow } from "pg";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,6 +9,8 @@ import {
   type DbTransactionClient,
 } from "@/db/pool";
 import { PostgresRepository, RepositoryError } from "@/db/repository";
+
+const exampleTokenHash = hashSingleUseToken("example account link");
 
 interface RecordedQuery {
   readonly text: string;
@@ -442,7 +445,7 @@ describe("PostgresRepository", () => {
 
     const repo = new PostgresRepository(pool);
     const updated = await repo.resetPasswordWithAuthToken(
-      "0123456789abcdef0123456789abcdef",
+      exampleTokenHash,
       "scrypt$new$salted-hash",
       "2026-12-06T12:30:00.000Z",
     );
@@ -465,7 +468,7 @@ describe("PostgresRepository", () => {
 
     const repo = new PostgresRepository(pool);
     const updated = await repo.resetPasswordWithAuthToken(
-      "0123456789abcdef0123456789abcdef",
+      exampleTokenHash,
       "scrypt$new$salted-hash",
       "2026-12-06T12:30:00.000Z",
     );
@@ -792,7 +795,7 @@ describe("PostgresRepository", () => {
               id: "tok-1",
               user_id: "usr-1",
               purpose: "verify_email",
-              token_hash: "0123456789abcdef0123456789abcdef",
+              token_hash: exampleTokenHash,
               expires_at: "2026-12-07T12:00:00.000Z",
               consumed_at: null,
               created_at: "2026-12-06T12:00:00.000Z",
@@ -810,7 +813,7 @@ describe("PostgresRepository", () => {
               id: "tok-1",
               user_id: "usr-1",
               purpose: "verify_email",
-              token_hash: "0123456789abcdef0123456789abcdef",
+              token_hash: exampleTokenHash,
               expires_at: "2026-12-07T12:00:00.000Z",
               consumed_at: "2026-12-06T12:15:00.000Z",
               created_at: "2026-12-06T12:00:00.000Z",
@@ -844,20 +847,20 @@ describe("PostgresRepository", () => {
     const stored = await repo.storeAuthToken({
       userId: "usr-1",
       purpose: "verify_email",
-      tokenHash: "0123456789abcdef0123456789abcdef",
+      tokenHash: exampleTokenHash,
       expiresAtIso: "2026-12-07T12:00:00.000Z",
     });
     expect(stored.consumedAt).toBeNull();
 
     const firstConsume = await repo.consumeAuthToken(
-      "0123456789abcdef0123456789abcdef",
+      exampleTokenHash,
       "verify_email",
       "2026-12-06T12:15:00.000Z",
     );
     expect(firstConsume?.consumedAt).toBe("2026-12-06T12:15:00.000Z");
 
     const secondConsume = await repo.consumeAuthToken(
-      "0123456789abcdef0123456789abcdef",
+      exampleTokenHash,
       "verify_email",
       "2026-12-06T12:16:00.000Z",
     );

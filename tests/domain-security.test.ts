@@ -94,7 +94,7 @@ describe("Deterministic diff engine", () => {
 });
 
 describe("Context.dev HMAC-SHA256 webhook verification", () => {
-  const secret = "whsec_test_signing_secret_0123456789";
+  const secret = "whsec_test";
   const now = 1796569000;
   const rawBody = Buffer.from(
     JSON.stringify({ id: "evt_123", event: "change.detected" }),

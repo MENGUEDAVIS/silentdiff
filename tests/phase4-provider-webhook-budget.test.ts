@@ -135,7 +135,7 @@ describe("ContextDevMonitorProvider contract & error handling", () => {
 });
 
 describe("Webhook ingestion & IdempotentChangeWorker", () => {
-  const secret = "whsec_route_secret_9876543210";
+  const secret = "whsec_fixture";
   const now = 1796571000;
 
   function makeStore(): {
