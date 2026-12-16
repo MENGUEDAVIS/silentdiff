@@ -837,7 +837,57 @@ input {
   color: var(--err-text);
 }
 
-/* Dedicated Authenticated Workspace Shell */
+.email-consent {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.email-consent button {
+  white-space: normal;
+  min-height: 44px;
+  height: auto;
+}
+.delete-account {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 20px;
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+.delete-account summary {
+  cursor: pointer;
+  color: var(--err-text);
+  font-weight: 600;
+}
+.delete-account form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.delete-account input.domain-input {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.delete-account button {
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+  max-width: 100%;
+}
+.delete-account button[type="submit"] {
+  background: #b42318;
+  color: white;
+  justify-self: start;
+}
+.delete-account button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.delete-account a {
+  text-decoration: underline;
+}
 .app-shell {
   display: grid;
   grid-template-columns: 248px 1fr;
@@ -1258,6 +1308,45 @@ input {
 }
 
 /* Shared authentication and narrow page layouts. */
+@font-face {
+  font-family: "Google Sans";
+  src: url("/fonts/google-sans-medium-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+.google-sign-in {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 44px;
+  width: 100%;
+  border-radius: 9999px;
+  border: 1px solid #747775;
+  background: #fff;
+  color: #1f1f1f;
+  font:
+    500 14px/20px "Google Sans",
+    sans-serif;
+  cursor: pointer;
+}
+[data-theme="dark"] .google-sign-in {
+  border-color: #8e918f;
+  color: #e3e3e3;
+  background: #131314;
+}
+.google-sign-in:hover {
+  box-shadow: 0 1px 3px #3c40434d;
+}
+.google-sign-in:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.auth-form .google-sign-in {
+  margin-bottom: 12px;
+}
 .auth-shell {
   min-height: 100vh;
   display: grid;

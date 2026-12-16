@@ -2,8 +2,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const SESSION_COOKIE_NAME = "silentdiff_session";
 export const OAUTH_PKCE_COOKIE = "silentdiff_ctx_oauth";
+export const CONTEXT_CALLBACK_PATH = "/api/auth/context/callback";
 
 export interface AuthenticatedSession {
+  readonly sid?: string;
   readonly userId: string;
   readonly email: string;
   readonly role?: "user" | "instance_admin";
@@ -67,4 +69,25 @@ export function verifySessionToken(
   } catch {
     return null;
   }
+}
+
+export function readCookieFromRequest(
+  request: Request,
+  name: string,
+): string | undefined {
+  const header = request.headers.get("cookie");
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
 }

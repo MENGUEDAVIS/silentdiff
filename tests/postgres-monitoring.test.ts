@@ -721,12 +721,17 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await verify(unverified)).toBe(true);
     expect(await verify(unverified)).toBe(false);
     expect((await repo.findUserById(unverified))?.emailVerified).toBe(true);
-    const unsubscribe = new URL(
-      attempts[1]?.unsubscribeUrl ?? "",
-    ).searchParams.get("token");
+    expect(attempts[1]?.unsubscribeUrl).toBeUndefined();
+    const unsubscribe = randomUUID();
+    await repo.storeAuthToken({
+      userId: unverified,
+      tokenHash: hashSingleUseToken(unsubscribe),
+      purpose: "unsubscribe",
+      expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+    });
     expect(
       await repo.accountMail.apply(
-        hashSingleUseToken(unsubscribe ?? ""),
+        hashSingleUseToken(unsubscribe),
         "unsubscribe",
       ),
     ).toBe(true);

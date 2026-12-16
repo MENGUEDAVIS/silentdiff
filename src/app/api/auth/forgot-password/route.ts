@@ -63,12 +63,15 @@ export async function POST(request: Request) {
   const user = await authStore.findUserByEmail(email);
 
   if (user) {
-    await requestAccountMail(loadConfig(), {
+    const result = await requestAccountMail(loadConfig(), {
       userId: user.id,
       email: user.email,
       purpose: "reset_password",
       locale,
     });
+    if (result === "queued" || result === "unavailable") {
+      console.warn("Password recovery mail pending.", { result });
+    }
   }
 
   const genericMessage =

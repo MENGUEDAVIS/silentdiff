@@ -7,7 +7,10 @@ import { POST as forgotPasswordPost } from "@/app/api/auth/forgot-password/route
 import { POST as resetPasswordPost } from "@/app/api/auth/reset-password/route";
 import { GET as verifyEmailGet } from "@/app/api/auth/verify-email/route";
 import { GET as healthGet } from "@/app/api/health/route";
-import { GET as unsubscribeGet } from "@/app/api/unsubscribe/route";
+import {
+  GET as unsubscribeGet,
+  POST as unsubscribePost,
+} from "@/app/api/unsubscribe/route";
 import {
   authenticateAdmin,
   authenticateOrRegisterUser,
@@ -337,6 +340,13 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     expect(reg.ok).toBe(true);
     if (!reg.ok) return;
 
+    const older = issueToken({
+      purpose: "reset_password",
+      userId: reg.user.id,
+      email: reg.user.email,
+      ttlMs: 3_600_000,
+    });
+
     const issued = issueToken({
       purpose: "reset_password",
       userId: reg.user.id,
@@ -361,6 +371,13 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     );
     expect(resetRes.status).toBe(200);
 
+    expect(getUserProfile(reg.user.id)?.emailVerifiedAt).toBeTruthy();
+    expect(
+      consumeToken({
+        rawToken: older.rawToken,
+        expectedPurpose: "reset_password",
+      }),
+    ).toBeNull();
     // New password works, old password rejected
     expect(
       authenticateOrRegisterUser({
@@ -517,21 +534,27 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
       ttlMs: 3_600_000,
     });
 
-    const res = await unsubscribeGet(
-      new Request(
-        `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
-      ),
+    const url = `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`;
+    const preview = unsubscribeGet(
+      new Request(url, { headers: { purpose: "prefetch" } }),
     );
+    expect(preview.status).toBe(200);
+    expect(await preview.text()).toContain("Confirmer le désabonnement");
+    expect(preview.headers.get("referrer-policy")).toBe("no-referrer");
+    const empty = await unsubscribePost(new Request(url, { method: "POST" }));
+    expect(empty.status).toBe(400);
+    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(true);
+    const oneClick = () =>
+      unsubscribePost(
+        new Request(url, {
+          method: "POST",
+          body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }),
+        }),
+      );
+    const res = await oneClick();
     expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("Désabonnement confirmé");
+    expect(await res.text()).toContain("Désabonnement confirmé");
     expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(false);
-
-    const replay = await unsubscribeGet(
-      new Request(
-        `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
-      ),
-    );
-    expect(replay.status).toBe(400);
+    expect((await oneClick()).status).toBe(400);
   });
 });

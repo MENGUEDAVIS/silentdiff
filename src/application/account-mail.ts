@@ -29,7 +29,6 @@ function render(
   input: AccountMessage,
   id: string,
   token: string,
-  unsubscribe: string,
 ) {
   const { appBaseUrl } = config;
   const { locale, purpose, email } = input;
@@ -37,7 +36,6 @@ function render(
     notificationKey: `${purpose}:${id}`,
     to: email,
     locale,
-    unsubscribeUrl: `${appBaseUrl}/api/unsubscribe?token=${unsubscribe}&locale=${locale}`,
   };
   return purpose === "verify_email"
     ? renderVerificationEmail({
@@ -64,13 +62,7 @@ export async function deliverAccountMail(
     await store.finish(id);
     return "unavailable";
   }
-  const message = render(
-    config,
-    mail,
-    id,
-    token,
-    deliveryToken(config.sessionSecret, "unsubscribe", id),
-  );
+  const message = render(config, mail, id, token);
   try {
     await (provider ?? createEmailProvider(config)).send(message);
   } catch (error) {
@@ -92,14 +84,8 @@ export async function requestAccountMail(
   try {
     if (config.demoMode) {
       const token = issueToken({ userId, email, purpose, ttlMs });
-      const unsubscribe = issueToken({
-        userId,
-        email,
-        purpose: "unsubscribe",
-        ttlMs: 90 * 86400000,
-      });
       await getSharedLocalEmailProvider().send(
-        render(config, input, id, token.rawToken, unsubscribe.rawToken),
+        render(config, input, id, token.rawToken),
       );
       return "sent";
     }
@@ -112,9 +98,6 @@ export async function requestAccountMail(
       ttlMs,
       tokenHash: hashSingleUseToken(
         deliveryToken(config.sessionSecret, purpose, id),
-      ),
-      unsubscribeHash: hashSingleUseToken(
-        deliveryToken(config.sessionSecret, "unsubscribe", id),
       ),
     });
     if (!accepted) return "limited";

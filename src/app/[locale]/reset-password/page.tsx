@@ -104,8 +104,8 @@ export default async function ResetPasswordPage({
           </h2>
           <p style={{ color: "var(--text-secondary)", margin: 0 }}>
             {isFr
-              ? "Utilisez au moins 8 caractères. Ce lien sera invalidé immédiatement après validation."
-              : "Use at least 8 characters. This reset link is invalidated immediately after use."}
+              ? "Utilisez entre 8 et 128 caractères. Choisissez un mot de passe que vous n’utilisez sur aucun autre site."
+              : "Use 8 to 128 characters. Choose a password you don’t use on any other site."}
           </p>
         </div>
 
@@ -118,8 +118,8 @@ export default async function ResetPasswordPage({
           }}
         >
           {isFr
-            ? "Hachage scrypt · Jeton à usage unique"
-            : "scrypt hashing · Single-use token"}
+            ? "Ce lien ne fonctionne qu’une fois."
+            : "You can use this link only once."}
         </div>
       </section>
 
@@ -142,8 +142,8 @@ export default async function ResetPasswordPage({
             }}
           >
             {isFr
-              ? "Saisissez votre nouveau mot de passe ci-dessous."
-              : "Enter your new password below."}
+              ? "Ce changement confirme votre adresse e-mail et déconnecte vos autres appareils. Vous gardez vos suivis et vos préférences d’alerte."
+              : "This confirms your email and signs out your other devices. Your watches and alert settings stay the same."}
           </p>
 
           {errorMessage ? (
@@ -177,8 +177,8 @@ export default async function ResetPasswordPage({
             >
               <p style={{ margin: "0 0 12px" }}>
                 {isFr
-                  ? "Aucun jeton de réinitialisation n'a été fourni dans ce lien."
-                  : "No reset token was provided in this link."}
+                  ? "Demandez un nouveau lien si vous n’arrivez plus à utiliser celui reçu par e-mail."
+                  : "Request a new link if the one in your email no longer works."}
               </p>
               <Link
                 href={`/${safeLocale}/forgot-password`}

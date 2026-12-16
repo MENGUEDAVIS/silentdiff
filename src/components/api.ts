@@ -13,7 +13,7 @@ export class ApiError extends Error {
 export async function requestApi<T>(
   url: string,
   schema: z.ZodType<T>,
-  method: "GET" | "POST" | "PATCH" = "GET",
+  method: "GET" | "POST" | "PATCH" | "DELETE" = "GET",
   body?: unknown,
 ): Promise<T> {
   const response = await fetch(url, {

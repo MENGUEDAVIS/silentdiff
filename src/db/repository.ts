@@ -1,5 +1,8 @@
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { AccountMailStore } from "@/db/account-mail";
+import { AccountDeletionStore } from "@/db/account-deletion";
+import { GoogleAuthStore } from "@/db/google-auth";
+import { UserSessionStore } from "@/db/user-sessions";
 import {
   computeExpiryUtc,
   renewalDate,
@@ -62,6 +65,8 @@ export interface AdminRecord {
 }
 
 export interface UserRecord {
+  readonly googleLinked: boolean;
+  readonly googlePictureUrl: string | null;
   readonly id: string;
   readonly email: string;
   readonly emailVerified: boolean;
@@ -459,6 +464,8 @@ interface AdminRow {
 }
 
 interface UserRow {
+  google_linked: boolean;
+  google_picture_url: string | null;
   id: string;
   email_normalized: string;
   email_verified: boolean;
@@ -635,6 +642,8 @@ function mapAdmin(row: AdminRow): AdminRecord {
 
 function mapUser(row: UserRow): UserRecord {
   return {
+    googleLinked: row.google_linked,
+    googlePictureUrl: row.google_picture_url,
     id: row.id,
     email: row.email_normalized,
     emailVerified: row.email_verified,
@@ -796,6 +805,8 @@ function mapWebhookDelivery(row: WebhookDeliveryRow): WebhookDeliveryRecord {
 
 const USER_SELECT_COLUMNS = `
   id,
+  google_user_id IS NOT NULL AS google_linked,
+  google_picture_url,
   email_normalized,
   email_verified,
   email_verified_at,
@@ -838,10 +849,16 @@ export class PostgresRepository {
   ) {
     this.changes = new ChangeStore(db);
     this.accountMail = new AccountMailStore(db);
+    this.accountDeletion = new AccountDeletionStore(db);
+    this.google = new GoogleAuthStore(db);
+    this.sessions = new UserSessionStore(db);
   }
 
   public readonly changes: ChangeStore;
   public readonly accountMail: AccountMailStore;
+  public readonly accountDeletion: AccountDeletionStore;
+  public readonly google: GoogleAuthStore;
+  public readonly sessions: UserSessionStore;
 
   private effectiveSettings(row: InstanceSettingsRow): InstanceSettingsRecord {
     const settings = mapInstanceSettings(row);
@@ -1067,6 +1084,7 @@ export class PostgresRepository {
           existing.rows.length !== 1 ||
           user.status !== "active" ||
           user.email_normalized !== email ||
+          (user.google_linked && !user.context_user_id) ||
           !user.email_verified ||
           !user.email_verified_at ||
           (user.context_user_id && user.context_user_id !== subject)
@@ -2738,27 +2756,43 @@ export class PostgresRepository {
     const validNow = parseOrThrow(IsoTimestampSchema, nowIso);
 
     return this.db.withTransaction(async (tx) => {
+      // Take the same account lock as enqueue before touching any of its links.
+      // Two distinct links can arrive concurrently, including from different devices.
+      const owner = await tx.query<{ id: string }>(
+        `SELECT u.id FROM users u JOIN auth_tokens t ON t.user_id=u.id
+         WHERE t.token_hash=$1 AND t.purpose='reset_password'
+           AND t.consumed_at IS NULL AND t.expires_at>$2::timestamptz
+           AND u.status='active' AND u.role='user' FOR UPDATE OF u`,
+        [validHash, validNow],
+      );
+      if (!owner.rows[0]) return null;
       const tokenResult = await tx.query<{ user_id: string }>(
         `UPDATE auth_tokens
-         SET consumed_at = $2::timestamptz
+         SET consumed_at = $2::timestamptz, delivery_after=NULL
          WHERE token_hash = $1
            AND purpose = 'reset_password'
-           AND EXISTS (SELECT 1 FROM users u WHERE u.id = auth_tokens.user_id AND u.status='active' FOR SHARE)
+           AND user_id = $3
            AND consumed_at IS NULL
            AND expires_at > $2::timestamptz
          RETURNING user_id`,
-        [validHash, validNow],
+        [validHash, validNow, owner.rows[0].id],
       );
       const token = tokenResult.rows[0];
       if (!token) return null;
 
+      // Recovery proves access to the mailbox, not ownership of a provisional
+      // third-party Google identity. Preserve only links already confirmed.
       const userResult = await tx.query<UserRow>(
         `UPDATE users
          SET password_hash = $2,
+             google_user_id = CASE WHEN email_verified AND email_verified_at IS NOT NULL THEN google_user_id END,
+             google_picture_url = CASE WHEN email_verified AND email_verified_at IS NOT NULL THEN google_picture_url END,
+             email_verified = TRUE,
+             email_verified_at = COALESCE(email_verified_at, $3::timestamptz),
              updated_at = NOW()
-         WHERE id = $1 AND status='active'
+         WHERE id = $1 AND status='active' AND role='user'
          RETURNING ${USER_SELECT_COLUMNS}`,
-        [token.user_id, validPasswordHash],
+        [token.user_id, validPasswordHash, validNow],
       );
       const user = userResult.rows[0];
       if (!user) {
@@ -2767,6 +2801,17 @@ export class PostgresRepository {
           "User associated with the reset token no longer exists.",
         );
       }
+      // Discard unused credentials outright so a delayed request with an
+      // earlier clock cannot redeem a superseded token. Keep the receipt above.
+      await tx.query(
+        `DELETE FROM auth_tokens WHERE user_id=$1
+           AND purpose IN ('reset_password','verify_email') AND consumed_at IS NULL`,
+        [user.id],
+      );
+      await tx.query(
+        "UPDATE sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",
+        [user.id],
+      );
       return mapUser(user);
     });
   }

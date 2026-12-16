@@ -2,11 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  OAUTH_PKCE_COOKIE,
-  SESSION_COOKIE_NAME,
-  signSessionToken,
-} from "@/application/auth";
+import { CONTEXT_CALLBACK_PATH, OAUTH_PKCE_COOKIE } from "@/application/auth";
+import { issueUserSession } from "@/application/request-session";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { authDestination } from "@/application/auth-destination";
 import { getRuntimePostgresRepository } from "@/db/runtime";
@@ -101,7 +98,7 @@ export async function GET(request: Request) {
         client_secret: config.contextOAuthClientSecret,
         code,
         code_verifier: pkce.codeVerifier,
-        redirect_uri: `${config.appBaseUrl}/api/auth/context/callback`,
+        redirect_uri: config.appBaseUrl + CONTEXT_CALLBACK_PATH,
       }),
     });
   } catch {
@@ -120,31 +117,14 @@ export async function GET(request: Request) {
     locale,
   });
   if (!user) return failure("oauth_account_unavailable");
-  const now = Math.floor(Date.now() / 1000);
-  const sessionToken = signSessionToken(
-    {
-      userId: user.id,
-      email: user.email,
-      role: "user",
-      exp: now + 60 * 60 * 12,
-    },
-    config.sessionSecret,
-  );
-
   const response = NextResponse.redirect(
     buildPublicRedirectUrl(next ?? `/${locale}/app`),
     303,
   );
   response.cookies.set(OAUTH_PKCE_COOKIE, "", {
-    path: "/api/auth/context/callback",
+    path: CONTEXT_CALLBACK_PATH,
     maxAge: 0,
   });
-  response.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: config.nodeEnv === "production",
-    path: "/",
-    maxAge: 60 * 60 * 12,
-  });
+  await issueUserSession(response, config, user);
   return response;
 }

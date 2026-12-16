@@ -11,6 +11,7 @@ import { WorkspaceClient } from "@/components/WorkspaceClient";
 import { loadConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { isLocale } from "@/i18n/messages";
+import { googleMessage } from "@/i18n/google-auth";
 
 export async function generateMetadata({
   params,
@@ -47,7 +48,11 @@ export default async function AuthenticatedWorkspacePage({
   const config = loadConfig();
   const session = await requestSession(config);
   if (!session?.role) {
-    redirect(`/${safeLocale}/login`);
+    const next =
+      tab === "changes" || tab === "profile"
+        ? `?next=${encodeURIComponent(`/${safeLocale}/app?tab=${tab}`)}`
+        : "";
+    redirect(`/${safeLocale}/login${next}`);
   }
 
   // Strict separation: an instance_admin session cannot enter the standard user workspace
@@ -78,7 +83,8 @@ export default async function AuthenticatedWorkspacePage({
       defaultWindowDays={settings.defaultWindowDays}
       renderedAt={new Date().toISOString()}
       initialChanges={changes}
-      showChanges={tab === "changes"}
+      initialTab={tab === "profile" || tab === "changes" ? tab : "watched"}
+      googleEnabled={Boolean(config.googleOAuth)}
       demo={config.demoMode}
       verification={
         verification === "queued" || verification === "unavailable"
@@ -109,7 +115,7 @@ export default async function AuthenticatedWorkspacePage({
           ? safeLocale === "fr"
             ? "Ce lien de vérification est invalide, expiré ou appartient à un autre compte."
             : "This verification link is invalid, expired, or belongs to a different account."
-          : null
+          : googleMessage(error, safeLocale)
       }
     />
   );

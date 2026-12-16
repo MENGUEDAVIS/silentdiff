@@ -30,6 +30,8 @@ function createPersistentUserRepository(): PersistentUserRepository {
     },
     async createUser(input) {
       const created: UserRecord = {
+        googleLinked: false,
+        googlePictureUrl: null,
         id: "00000000-0000-0000-0000-000000000001",
         email: input.email.trim().toLowerCase(),
         emailVerified: input.emailVerified ?? false,

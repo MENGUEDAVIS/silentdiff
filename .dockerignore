@@ -16,6 +16,8 @@ src/config/test-database.ts
 src/config/script.ts
 !public/favicon.ico
 !public/logo.png
+!public/fonts/google-sans-medium-latin.woff2
+!public/fonts/google-sans-OFL.txt
 !public/logos/*.svg
 !public/logos/*.png
 !public/llms.txt

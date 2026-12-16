@@ -3,6 +3,9 @@ import { loadConfig } from "@/config";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { RadarLogo } from "@/components/RadarLogo";
+import { GoogleButton } from "@/components/GoogleButton";
+import { LegalLinks } from "@/components/LegalLinks";
+import { googleMessage } from "@/i18n/google-auth";
 import { isLocale } from "@/i18n/messages";
 
 export async function generateMetadata({
@@ -63,8 +66,8 @@ function getLoginErrorMessage(
         : "Invalid email or password.";
     case "email_already_registered":
       return isFr
-        ? "Un compte existe déjà avec cet email. Connectez-vous directement."
-        : "An account already exists with this email. Sign in instead.";
+        ? "Cette adresse a déjà un compte. Si vous n’avez plus accès à votre ancien mot de passe, demandez un lien."
+        : "An account already uses this email. If you cannot use your previous password, request a link.";
     case "password_too_long":
       return isFr
         ? "Le mot de passe ne peut pas dépasser 128 caractères."
@@ -97,7 +100,8 @@ export default async function LoginPage({
   const safeLocale = isLocale(locale) ? locale : "en";
   const isFr = safeLocale === "fr";
   const isRegister = mode === "register";
-  const errorMessage = getLoginErrorMessage(error, isFr);
+  const errorMessage =
+    googleMessage(error, safeLocale) ?? getLoginErrorMessage(error, isFr);
   const safeNext = authDestination(next, safeLocale);
   const suffix = safeNext ? `&next=${encodeURIComponent(safeNext)}` : "";
   const config = loadConfig();
@@ -105,11 +109,15 @@ export default async function LoginPage({
     !config.demoMode &&
     Boolean(config.contextOAuthClientId && config.contextOAuthClientSecret);
   const infoMessage =
-    info === "sign_in_to_verify"
+    info === "account_deleted"
       ? isFr
-        ? "Connectez-vous d'abord à votre compte pour finaliser la vérification de votre adresse email."
-        : "Sign in to your account first to complete your email address verification."
-      : null;
+        ? "Votre compte SilentDiff a été supprimé. Vos sessions sont fermées."
+        : "Your SilentDiff account has been deleted. All your sessions have ended."
+      : info === "sign_in_to_verify"
+        ? isFr
+          ? "Connectez-vous d'abord à votre compte pour finaliser la vérification de votre adresse email."
+          : "Sign in to your account first to complete your email address verification."
+        : null;
   const statusMessage =
     verified === "1"
       ? isFr
@@ -160,8 +168,8 @@ export default async function LoginPage({
             }}
           >
             {isFr
-              ? "Ne ratez plus jamais une hausse tarifaire ou un changement de conditions."
-              : "Never miss a quiet price hike or policy rewrite again."}
+              ? "Repérez ce qui change dans un tarif ou un contrat."
+              : "See what changed in a price list or agreement."}
           </h2>
           <p style={{ color: "var(--text-secondary)", margin: 0 }}>
             {isFr
@@ -208,9 +216,30 @@ export default async function LoginPage({
               fontSize: "0.9375rem",
             }}
           >
-            {isFr
-              ? "Accédez à votre espace de veille documentaire personnel."
-              : "Access your personal document monitoring workspace."}
+            {isRegister || config.googleOAuth || oauthEnabled ? (
+              <>
+                {!isRegister &&
+                  (isFr
+                    ? "Votre première connexion via un autre service peut créer un compte. "
+                    : "Your first sign-in through another service may create an account. ")}
+                {isFr
+                  ? "En créant un compte sur le service hébergé, vous acceptez les "
+                  : "By creating an account on the hosted service, you agree to the "}
+                <Link href={`/${safeLocale}/terms`}>
+                  {isFr ? "conditions générales d’utilisation" : "terms of use"}
+                </Link>
+                .{" "}
+                <Link href={`/${safeLocale}/privacy`}>
+                  {isFr
+                    ? "Comment nous utilisons vos données"
+                    : "How we use your data"}
+                </Link>
+              </>
+            ) : isFr ? (
+              "Accédez à votre espace de veille documentaire personnel."
+            ) : (
+              "Access your personal document monitoring workspace."
+            )}
           </p>
 
           {statusMessage ? (
@@ -264,6 +293,23 @@ export default async function LoginPage({
               }}
             >
               {errorMessage}
+              {[
+                "invalid_credentials",
+                "email_already_registered",
+                "google_link_required",
+              ].includes(error ?? "") && (
+                <>
+                  {" "}
+                  <Link
+                    href={`/${safeLocale}/forgot-password`}
+                    style={{ textDecoration: "underline" }}
+                  >
+                    {isFr
+                      ? "Créer ou réinitialiser mon mot de passe"
+                      : "Set or reset my password"}
+                  </Link>
+                </>
+              )}
             </div>
           ) : null}
 
@@ -284,6 +330,13 @@ export default async function LoginPage({
                 {isFr ? "Essayer la démo" : "Try the demo"}
               </button>
             </form>
+          )}
+          {config.googleOAuth && (
+            <GoogleButton
+              locale={safeLocale}
+              mode={isRegister ? "register" : "login"}
+              next={safeNext}
+            />
           )}
           {oauthEnabled && (
             <>
@@ -323,38 +376,39 @@ export default async function LoginPage({
                   ? "Context.dev confirme votre identité. Les suivis utilisent les crédits de cette instance SilentDiff."
                   : "Context.dev confirms your identity. Monitoring uses this SilentDiff instance’s credits."}
               </p>
-
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  margin: "16px 0",
-                  color: "var(--text-muted)",
-                  fontSize: "0.75rem",
-                }}
-              >
-                <span
-                  style={{
-                    flex: 1,
-                    height: 1,
-                    background: "var(--border-hairline)",
-                  }}
-                />
-                <span>
-                  {isFr
-                    ? "ou par email et mot de passe"
-                    : "or with email & password"}
-                </span>
-                <span
-                  style={{
-                    flex: 1,
-                    height: 1,
-                    background: "var(--border-hairline)",
-                  }}
-                />
-              </div>
             </>
+          )}
+          {(oauthEnabled || config.googleOAuth) && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                margin: "16px 0",
+                color: "var(--text-muted)",
+                fontSize: "0.75rem",
+              }}
+            >
+              <span
+                style={{
+                  flex: 1,
+                  height: 1,
+                  background: "var(--border-hairline)",
+                }}
+              />
+              <span>
+                {isFr
+                  ? "ou par email et mot de passe"
+                  : "or with email & password"}
+              </span>
+              <span
+                style={{
+                  flex: 1,
+                  height: 1,
+                  background: "var(--border-hairline)",
+                }}
+              />
+            </div>
           )}
           <form method="post" action="/api/auth/request-link">
             <input type="hidden" name="locale" value={safeLocale} />
@@ -500,6 +554,7 @@ export default async function LoginPage({
               </>
             )}
           </p>
+          <LegalLinks locale={safeLocale} />
         </div>
       </section>
     </main>

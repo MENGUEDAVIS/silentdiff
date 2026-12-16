@@ -14,12 +14,19 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
   if (
     typeof raw !== "string" ||
     raw.length > 1024 ||
+    /\p{Cc}/u.test(raw) ||
     !raw.startsWith("/") ||
     raw.startsWith("//") ||
     raw.includes("\\")
   )
     return null;
   const url = new URL(raw, "https://silentdiff.example");
+  if (url.pathname === `/${locale}/app`) {
+    const tab = url.searchParams.get("tab");
+    return tab === "changes" || tab === "profile"
+      ? `/${locale}/app?tab=${tab}`
+      : `/${locale}/app`;
+  }
   if (url.pathname === "/api/auth/verify-email") {
     const token = url.searchParams.get("token");
     return token && /^[a-zA-Z0-9_-]{1,256}$/.test(token)

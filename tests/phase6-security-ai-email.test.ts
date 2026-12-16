@@ -233,6 +233,14 @@ describe("Bilingual Email Delivery, XSS Escaping, Idempotency & Unsubscribe", ()
     const res = await resend.send(msg);
     expect(res.providerMessageId).toBe("re_msg_123");
     expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      headers: {
+        "List-Unsubscribe": `<${msg.unsubscribeUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    });
   });
 
   it("selects Resend from configuration and fails closed when its key is missing", () => {
@@ -263,7 +271,6 @@ describe("Bilingual Email Delivery, XSS Escaping, Idempotency & Unsubscribe", ()
       locale: "fr",
       resetUrl: "https://silentdiff.example/fr/reset-password?token=abc",
       expiresMinutes: 60,
-      unsubscribeUrl: "https://silentdiff.example/unsubscribe?token=unsub",
     });
 
     expect(message.subject).toContain("Réinitialisation");

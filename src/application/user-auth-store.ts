@@ -11,6 +11,7 @@ import {
 } from "@/application/runtime-state";
 import {
   consumeToken as consumeTokenInMemory,
+  expireRecoveryLinks,
   generateSingleUseToken,
   hashSingleUseToken,
   issueToken as issueTokenInMemory,
@@ -22,7 +23,11 @@ import { loadConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import type { PostgresRepository, UserRecord } from "@/db/repository";
 
-type UserProfile = Omit<UserAccountRecord, "passwordHash">;
+export type UserProfile = Omit<UserAccountRecord, "passwordHash"> & {
+  readonly googleLinked?: boolean;
+  readonly googlePictureUrl?: string | null;
+  readonly hasPassword?: boolean;
+};
 export type PersistentUserRepository = Pick<
   PostgresRepository,
   | "getInstanceSettings"
@@ -100,12 +105,15 @@ export interface UserAuthStore {
 
 function toUserProfile(user: UserRecord): UserProfile {
   return {
+    googleLinked: user.googleLinked,
+    googlePictureUrl: user.googlePictureUrl,
+    hasPassword: Boolean(user.passwordHash),
     id: user.id,
     email: user.email,
     displayName: user.displayName,
     alertLanguage: user.alertLanguage,
     emailAlertsEnabled: user.emailAlertsEnabled,
-    emailVerifiedAt: user.emailVerifiedAt,
+    emailVerifiedAt: user.emailVerified ? user.emailVerifiedAt : null,
     createdAt: user.createdAt,
   };
 }
@@ -195,12 +203,16 @@ class InMemoryUserAuthStore implements UserAuthStore {
           "INVALID_TOKEN" | "USER_NOT_FOUND" | "PASSWORD_TOO_SHORT";
       }
   > {
+    if (newPassword.length < 8)
+      return { ok: false, error: "PASSWORD_TOO_SHORT" };
     const consumed = consumeTokenInMemory({
       rawToken,
       expectedPurpose: "reset_password",
     });
     if (!consumed) return { ok: false, error: "INVALID_TOKEN" };
-    return resetUserPasswordById(consumed.userId, newPassword);
+    const result = resetUserPasswordById(consumed.userId, newPassword);
+    if (result.ok) expireRecoveryLinks(consumed.userId);
+    return result;
   }
 }
 
@@ -253,6 +265,7 @@ export class PostgresUserAuthStore implements UserAuthStore {
     if (
       !user ||
       user.status !== "active" ||
+      user.role !== "user" ||
       !user.passwordHash ||
       !verifyPassword(params.password, user.passwordHash)
     ) {
@@ -263,12 +276,16 @@ export class PostgresUserAuthStore implements UserAuthStore {
 
   public async findUserByEmail(email: string): Promise<UserProfile | null> {
     const user = await this.repository.findUserByEmail(email);
-    return user?.status === "active" ? toUserProfile(user) : null;
+    return user?.status === "active" && user.role === "user"
+      ? toUserProfile(user)
+      : null;
   }
 
   public async getUserProfile(userId: string): Promise<UserProfile | null> {
     const user = await this.repository.findUserById(userId);
-    return user?.status === "active" ? toUserProfile(user) : null;
+    return user?.status === "active" && user.role === "user"
+      ? toUserProfile(user)
+      : null;
   }
 
   public async updateUserProfile(params: {
@@ -280,7 +297,7 @@ export class PostgresUserAuthStore implements UserAuthStore {
     readonly newPassword?: string;
   }): Promise<UserProfileUpdateResult> {
     const currentUser = await this.repository.findUserById(params.userId);
-    if (currentUser?.status !== "active")
+    if (currentUser?.status !== "active" || currentUser.role !== "user")
       return { ok: false, error: "USER_NOT_FOUND" };
 
     let passwordHash: string | undefined;

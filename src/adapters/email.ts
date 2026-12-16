@@ -2,6 +2,7 @@ import { ConfigError, type AppConfig } from "@/config";
 import type { DeterministicDiffResult } from "@/domain/diff";
 import { z } from "zod";
 import { createHash } from "node:crypto";
+import { DELETION_CODE_MINUTES } from "@/domain/account-deletion";
 import type { Locale } from "@/i18n/messages";
 
 export interface EmailMessage {
@@ -11,7 +12,7 @@ export interface EmailMessage {
   readonly subject: string;
   readonly html: string;
   readonly text: string;
-  readonly unsubscribeUrl: string;
+  readonly unsubscribeUrl?: string;
 }
 
 export interface EmailSendResult {
@@ -55,8 +56,8 @@ function renderEmailShell(params: {
   readonly preheader: string;
   readonly title: string;
   readonly bodyHtml: string;
-  readonly ctaLabel: string;
-  readonly ctaUrl: string;
+  readonly ctaLabel?: string;
+  readonly ctaUrl?: string;
   readonly footerHtml: string;
 }): string {
   return `<!doctype html>
@@ -83,9 +84,13 @@ function renderEmailShell(params: {
       <td style="padding:28px;">
         <h1 style="margin:0 0 14px;font-size:20px;line-height:1.3;letter-spacing:-0.02em;color:#0b111a;">${escapeHtml(params.title)}</h1>
         ${params.bodyHtml}
-        <p style="margin:24px 0 0;">
+        ${
+          params.ctaUrl && params.ctaLabel
+            ? `<p style="margin:24px 0 0;">
           <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;padding:11px 20px;border-radius:9999px;background-color:#1d5bff;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;">${escapeHtml(params.ctaLabel)}</a>
-        </p>
+        </p>`
+            : ""
+        }
       </td>
     </tr>
     <tr>
@@ -169,8 +174,8 @@ export function renderChangeAlertEmail(params: {
     </div>`;
 
   const footerHtml = isFr
-    ? `Suivi automatisé de pages publiques. Ne constitue pas un avis juridique. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Se désabonner en un clic</a>`
-    : `Automated public page monitoring. Not legal advice. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">One-click unsubscribe</a>`;
+    ? `Suivi automatisé de pages publiques. Ne constitue pas un avis juridique. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Se désabonner des alertes</a>`
+    : `Automated public page monitoring. Not legal advice. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Unsubscribe from alerts</a>`;
 
   const html = renderEmailShell({
     locale: params.locale,
@@ -201,7 +206,6 @@ export function renderVerificationEmail(params: {
   readonly to: string;
   readonly locale: Locale;
   readonly verifyUrl: string;
-  readonly unsubscribeUrl: string;
 }): EmailMessage {
   const isFr = params.locale === "fr";
   const subject = isFr
@@ -255,7 +259,6 @@ export function renderVerificationEmail(params: {
     subject,
     html,
     text,
-    unsubscribeUrl: params.unsubscribeUrl,
   };
 }
 
@@ -268,7 +271,6 @@ export function renderPasswordResetEmail(params: {
   readonly locale: Locale;
   readonly resetUrl: string;
   readonly expiresMinutes: number;
-  readonly unsubscribeUrl: string;
 }): EmailMessage {
   const isFr = params.locale === "fr";
   const subject = isFr
@@ -322,7 +324,39 @@ export function renderPasswordResetEmail(params: {
     subject,
     html,
     text,
-    unsubscribeUrl: params.unsubscribeUrl,
+  };
+}
+
+export function renderDeletionCode(params: {
+  notificationKey: string;
+  to: string;
+  locale: Locale;
+  code: string;
+}): EmailMessage {
+  const { to, notificationKey, locale, code } = params;
+  const fr = locale === "fr";
+  const title = fr
+    ? "Confirmer la suppression de votre compte"
+    : "Confirm account deletion";
+  const instructions = fr
+    ? `Saisissez ce code dans le profil SilentDiff où vous avez fait la demande. Il expire dans ${DELETION_CODE_MINUTES} minutes. La suppression efface définitivement votre compte, vos suivis et votre accès aux comparaisons.`
+    : `Enter the code in the SilentDiff profile where you made this request. It expires in ${DELETION_CODE_MINUTES} minutes. Deletion permanently removes your account, watches and access to comparisons.`;
+  const warning = fr
+    ? "Ne communiquez ce code à personne. Si vous n’êtes pas à l’origine de cette demande, ne saisissez pas le code et sécurisez votre compte."
+    : "Never share this code. If you did not make this request, do not enter it and secure your account.";
+  return {
+    to,
+    notificationKey,
+    locale,
+    subject: `[SilentDiff] ${title}`,
+    text: [instructions, code, warning].join("\n\n"),
+    html: renderEmailShell({
+      locale,
+      title,
+      preheader: instructions,
+      bodyHtml: `<p>${escapeHtml(instructions)}</p><p style="font: bold 18px monospace;overflow-wrap:anywhere">${escapeHtml(code)}</p>`,
+      footerHtml: escapeHtml(warning),
+    }),
   };
 }
 
@@ -394,10 +428,12 @@ export class ResendEmailProvider implements EmailProvider {
         subject: message.subject,
         html: message.html,
         text: message.text,
-        headers: {
-          "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
-          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-        },
+        headers: message.unsubscribeUrl
+          ? {
+              "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            }
+          : undefined,
       }),
     });
 

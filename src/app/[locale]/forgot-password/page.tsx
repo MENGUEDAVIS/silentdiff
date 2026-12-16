@@ -87,9 +87,7 @@ export default async function ForgotPasswordPage({
             color: "var(--text-muted)",
           }}
         >
-          {isFr
-            ? "Liens à usage unique · Expiration 1 heure"
-            : "Single-use tokens · 1-hour expiration"}
+          {isFr ? "Gardez ce lien pour vous." : "Keep the link private."}
         </div>
       </section>
 
@@ -112,8 +110,8 @@ export default async function ForgotPasswordPage({
             }}
           >
             {isFr
-              ? "Indiquez votre adresse email pour recevoir un lien de réinitialisation."
-              : "Enter your email address to receive a password reset link."}
+              ? "Utilisez l’adresse de votre inscription. Si votre compte a été transféré sans mot de passe, ce lien vous permet d’en choisir un et de confirmer votre adresse."
+              : "Use the email you registered with. If your account was transferred without a password, this link lets you set one and confirm your email."}
           </p>
 
           {wasSent ? (
@@ -131,8 +129,13 @@ export default async function ForgotPasswordPage({
               }}
             >
               {isFr
-                ? "Si un compte existe pour cette adresse email, un lien de réinitialisation vient d'être envoyé. Vérifiez votre boîte de réception."
-                : "If an account exists for that email address, a password reset link has been sent. Please check your inbox."}
+                ? "Si un compte actif correspond à cette adresse, cherchez un message de SilentDiff, y compris dans les indésirables. Le lien est valable une heure. Attendez au moins une minute avant de réessayer."
+                : "If this address matches an active account, look for a message from SilentDiff, including in spam. The link lasts one hour. Wait at least a minute before trying again."}{" "}
+              <Link href={`/${safeLocale}/privacy#rights`}>
+                {isFr
+                  ? "Toujours rien ? Nous contacter"
+                  : "Still waiting? Contact us"}
+              </Link>
             </div>
           ) : null}
 

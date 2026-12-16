@@ -1,0 +1,922 @@
+import { getSharedLocalEmailProvider } from "@/adapters/email";
+import { POST as forgotPassword } from "@/app/api/auth/forgot-password/route";
+import { POST as resetPassword } from "@/app/api/auth/reset-password/route";
+import {
+  POST as requestDeletion,
+  DELETE as deleteAccount,
+} from "@/app/api/app/account/route";
+import { randomBytes, randomUUID } from "node:crypto";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import * as oidc from "@/adapters/google-oidc";
+import { POST as start } from "@/app/api/auth/google/start/route";
+import { GET as callback } from "@/app/api/auth/google/callback/route";
+import { POST as nativeLogin } from "@/app/api/auth/request-link/route";
+import { POST as logout } from "@/app/api/auth/logout/route";
+import {
+  SESSION_COOKIE_NAME,
+  signSessionToken,
+  verifySessionToken,
+} from "@/application/auth";
+import { hashPassword } from "@/application/passwords";
+import { sessionForConfig } from "@/application/request-session";
+import { PostgresUserAuthStore } from "@/application/user-auth-store";
+import { hashSingleUseToken } from "@/application/tokens";
+import { loadConfig } from "@/config";
+import { testDatabaseUrl } from "@/config/test-database";
+import { runMigrations } from "@/db/migrate";
+import { createDbPool, type DbPool } from "@/db/pool";
+import { PostgresRepository } from "@/db/repository";
+import { UserSessionStore } from "@/db/user-sessions";
+import * as runtime from "@/db/runtime";
+
+const database = testDatabaseUrl();
+const origin = "https://silentdiff.example";
+const flowCookie = "__Host-silentdiff_google";
+const random = () => randomBytes(32).toString("base64url");
+
+function post(
+  path: string,
+  data: Record<string, string>,
+  cookie = "",
+  referer = origin,
+) {
+  return new Request(origin + path, {
+    method: "POST",
+    headers: { origin: referer, cookie },
+    body: new URLSearchParams(data),
+  });
+}
+
+function destination(response: Response) {
+  return new URL(response.headers.get("location") ?? "missing");
+}
+
+async function begin(mode = "login", session = "", next = "") {
+  const response = await start(
+    post("/api/auth/google/start", { locale: "fr", mode, next }, session),
+  );
+  const state = destination(response).searchParams.get("state");
+  const value = response.cookies.get(flowCookie)?.value;
+  if (!state || !value) throw new Error("Authorization did not start");
+  const cookie = [flowCookie + "=" + value, session].filter(Boolean).join("; ");
+  return { state, cookie, response };
+}
+
+function finish(flow: { state: string; cookie: string }, query = "code=local") {
+  return callback(
+    new Request(
+      origin + "/api/auth/google/callback?state=" + flow.state + "&" + query,
+      { headers: { cookie: flow.cookie } },
+    ),
+  );
+}
+
+function tokenOf(response: Awaited<ReturnType<typeof callback>>) {
+  const token = response.cookies.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) throw new Error("Missing account session");
+  return token;
+}
+
+describe.skipIf(!database)("Google routes and persistent accounts", () => {
+  let db: DbPool, repo: PostgresRepository, identity: oidc.GoogleIdentity;
+  const schema = "google_" + randomUUID().replaceAll("-", "");
+  const secret = random();
+  beforeAll(async () => {
+    if (!database) throw new Error("Local test database required");
+    const admin = createDbPool(database);
+    try {
+      await admin.query("CREATE SCHEMA " + schema);
+    } finally {
+      await admin.end();
+    }
+    const url = new URL(database);
+    url.searchParams.set("options", "-csearch_path=" + schema);
+    await runMigrations(url.href);
+    expect(await runMigrations(url.href)).toEqual([]);
+    db = createDbPool(url.href);
+    repo = new PostgresRepository(db);
+  });
+  afterAll(async () => {
+    await db?.end();
+    if (!database) return;
+    const admin = createDbPool(database);
+    try {
+      await admin.query("DROP SCHEMA " + schema + " CASCADE");
+    } finally {
+      await admin.end();
+    }
+  });
+  beforeEach(() => {
+    for (const [key, value] of Object.entries({
+      APP_BASE_URL: origin,
+      SESSION_SECRET: secret,
+      CONTEXT_DEV_API_KEY: "local-only",
+      DATABASE_URL: database,
+      SILENTDIFF_DEMO_MODE: "false",
+      ENABLE_GOOGLE_OAUTH: "true",
+      GOOGLE_OAUTH_CLIENT_ID: "local.apps.googleusercontent.com",
+      GOOGLE_OAUTH_CLIENT_SECRET: random(),
+      EMAIL_PROVIDER: "local",
+    }))
+      vi.stubEnv(key, value);
+    vi.spyOn(runtime, "getRuntimePostgresRepository").mockReturnValue(repo);
+    identity = {
+      subject: randomUUID(),
+      email: randomUUID() + "@example.test",
+      name: "Local reader",
+      authoritative: true,
+      picture: "https://lh3.googleusercontent.com/a/test=s96-c",
+    };
+    vi.spyOn(oidc, "exchangeGoogleCode").mockImplementation(
+      async () => identity,
+    );
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  async function existing(verified = true) {
+    const password = random();
+    const user = await repo.createUser({
+      email: identity.email,
+      displayName: "Existing reader",
+      passwordHash: hashPassword(password),
+      emailVerified: verified,
+      preferredLocale: "en",
+      alertLanguage: "en",
+      emailAlertsEnabled: false,
+    });
+    const login = await nativeLogin(
+      post("/api/auth/request-link", {
+        mode: "login",
+        locale: "en",
+        email: identity.email,
+        password,
+      }),
+    );
+    const token = tokenOf(login);
+    return {
+      user,
+      session: SESSION_COOKIE_NAME + "=" + token,
+      password,
+      token,
+    };
+  }
+
+  async function recover(userId: string) {
+    const hash = hashSingleUseToken(random());
+    await repo.storeAuthToken({
+      userId,
+      tokenHash: hash,
+      purpose: "reset_password",
+      expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+    });
+    await repo.resetPasswordWithAuthToken(
+      hash,
+      hashPassword(random()),
+      new Date().toISOString(),
+    );
+  }
+
+  it("binds the request to a browser, handles cancellation and consumes the state once", async () => {
+    const target = "/fr/app/changes/" + randomUUID();
+    const flow = await begin("register", "", target);
+    expect(flow.response.cookies.get(flowCookie)).toMatchObject({
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 600,
+    });
+    expect(flow.response.headers.get("cache-control")).toBe("no-store");
+    expect(flow.response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(destination(flow.response).searchParams.has("next")).toBe(false);
+    for (const invalid of [
+      { ...flow, state: random() },
+      { ...flow, cookie: "" },
+      { ...flow, cookie: flow.cookie + "x" },
+    ]) {
+      const result = await finish(invalid);
+      expect(destination(result).searchParams.get("error")).toBe(
+        "google_invalid",
+      );
+      expect(result.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
+    }
+    const cancelled = await finish(
+      flow,
+      "error=access_denied&error_description=private",
+    );
+    expect(destination(cancelled).pathname).toBe("/fr/login");
+    expect(Object.fromEntries(destination(cancelled).searchParams)).toEqual({
+      mode: "register",
+      error: "google_cancelled",
+      next: target,
+    });
+    expect(cancelled.cookies.get(flowCookie)?.maxAge).toBe(0);
+    expect(destination(await finish(flow)).searchParams.get("error")).toBe(
+      "google_invalid",
+    );
+    expect(oidc.exchangeGoogleCode).not.toHaveBeenCalled();
+  });
+
+  it("keeps the current tab usable after a callback for an older request", async () => {
+    const first = await begin(),
+      second = await begin();
+    const response = await finish({
+      state: first.state,
+      cookie: second.cookie,
+    });
+    expect(response.cookies.get(flowCookie)).toBeUndefined();
+    expect(destination(await finish(second)).pathname).toBe("/fr/app");
+  });
+
+  it("rejects expired flows, cross-origin linking and ambiguous codes without an exchange", async () => {
+    expect(
+      (
+        await start(
+          post(
+            "/api/auth/google/start",
+            { mode: "link" },
+            "",
+            "https://other.example",
+          ),
+        )
+      ).status,
+    ).toBe(403);
+    const flow = await begin();
+    await db.query(
+      "UPDATE google_oauth_flows SET expires_at=NOW()-INTERVAL '1 second'",
+    );
+    for (const response of [
+      await finish(flow),
+      await finish(await begin(), "code=a&code=b"),
+      await finish(await begin(), "error=server_error"),
+      await finish(await begin(), "code=x&iss=https://issuer.example"),
+    ]) {
+      expect(destination(response).searchParams.get("error")).toBe(
+        "google_invalid",
+      );
+    }
+    expect(oidc.exchangeGoogleCode).not.toHaveBeenCalled();
+  });
+
+  it("creates exactly one profile under concurrent sign-in and ignores external next URLs", async () => {
+    const flows = await Promise.all(
+      Array.from({ length: 6 }, () => begin("register", "", "//evil.example")),
+    );
+    const responses = await Promise.all(flows.map((flow) => finish(flow)));
+    const ids = new Set<string>();
+    for (const response of responses) {
+      expect(destination(response).href).toBe(origin + "/fr/app");
+      const token = tokenOf(response);
+      const session = await sessionForConfig(token, loadConfig());
+      if (!session) throw new Error("Login failed");
+      expect(session.role).toBe("user");
+      ids.add(session.userId);
+      expect(response.cookies.get(SESSION_COOKIE_NAME)).toMatchObject({
+        path: "/",
+        sameSite: "lax",
+        secure: true,
+        httpOnly: true,
+        maxAge: 43200,
+      });
+      expect(verifySessionToken(token, secret, session.exp)).toBeNull();
+    }
+    expect(ids.size).toBe(1);
+    const account = await repo.findUserByEmail(identity.email);
+    expect(account).toMatchObject({
+      displayName: identity.name,
+      emailVerified: true,
+      passwordHash: null,
+      googleLinked: true,
+      googlePictureUrl: identity.picture,
+    });
+    expect(account?.emailVerifiedAt).toBeTruthy();
+    const profile = await new PostgresUserAuthStore(repo).findUserByEmail(
+      identity.email,
+    );
+    expect(profile?.hasPassword).toBe(false);
+    expect(JSON.stringify(profile)).not.toContain(identity.subject);
+    expect(
+      await repo.authenticateContextUser({
+        ...identity,
+        displayName: "Other",
+        locale: "fr",
+      }),
+    ).toBeNull();
+  });
+
+  it("links only from a verified session, preserving passwords, preferences, subscriptions and owner", async () => {
+    const { user, session, token, password } = await existing();
+    const source = randomUUID();
+    await db.query(
+      "INSERT INTO shared_sources(id,company_name,domain,document_title,category,canonical_url) VALUES($1,'Local','example.test','Policy','privacy','https://example.test/privacy')",
+      [source],
+    );
+    await db.query(
+      "INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '7 days')",
+      [user.id, source],
+    );
+    const before = await repo.listUserSubscriptions(user.id);
+    expect(before).toHaveLength(1);
+    expect(
+      destination(await finish(await begin())).searchParams.get("error"),
+    ).toBe("google_link_required");
+    const flow = await begin("link", session);
+    const swapped = await finish({
+      ...flow,
+      cookie: flow.cookie.replace(session, ""),
+    });
+    expect(destination(swapped).searchParams.get("error")).toBe(
+      "google_invalid",
+    );
+    const linked = await finish(flow);
+    expect(destination(linked).href).toBe(origin + "/fr/app?tab=profile");
+    expect(await sessionForConfig(token, loadConfig())).toBeNull();
+    const current = await sessionForConfig(tokenOf(linked), loadConfig());
+    expect(current?.userId).toBe(user.id);
+    expect(await repo.findUserById(user.id)).toMatchObject({
+      passwordHash: user.passwordHash,
+      displayName: "Existing reader",
+      alertLanguage: "en",
+      emailAlertsEnabled: false,
+      googleLinked: true,
+    });
+    expect(await repo.listUserSubscriptions(user.id)).toEqual(before);
+    const local = await new PostgresUserAuthStore(repo).authenticateOrRegister({
+      email: user.email,
+      password,
+      mode: "login",
+    });
+    expect(local.ok).toBe(true);
+    const target = "/fr/app/changes/" + randomUUID();
+    const next = await finish(await begin("login", "", target));
+    expect(destination(next).href).toBe(origin + target);
+    expect((await sessionForConfig(tokenOf(next), loadConfig()))?.userId).toBe(
+      user.id,
+    );
+    await recover(user.id);
+    expect(await sessionForConfig(tokenOf(next), loadConfig())).toBeNull();
+    expect((await repo.findUserById(user.id))?.googleLinked).toBe(true);
+  });
+
+  it("preserves the existing Context identity and rejects a different subject after linking Google", async () => {
+    const { user, session } = await existing();
+    const context = {
+      subject: randomUUID(),
+      email: user.email,
+      displayName: "Context reader",
+      locale: "en" as const,
+    };
+    expect((await repo.authenticateContextUser(context))?.id).toBe(user.id);
+    const linked = await finish(await begin("link", session));
+    expect(
+      (await sessionForConfig(tokenOf(linked), loadConfig()))?.userId,
+    ).toBe(user.id);
+    expect(await repo.authenticateContextUser(context)).toMatchObject({
+      id: user.id,
+      googleLinked: true,
+      displayName: user.displayName,
+    });
+    expect(
+      await repo.authenticateContextUser({ ...context, subject: randomUUID() }),
+    ).toBeNull();
+  });
+
+  it("does not leave a provisional Google identity attached after recovery of an unverified mailbox", async () => {
+    identity.authoritative = false;
+    const token = tokenOf(await finish(await begin()));
+    const user = await repo.findUserByEmail(identity.email);
+    if (!user) throw new Error("Missing new profile");
+    expect(user.emailVerified).toBe(false);
+    await recover(user.id);
+    expect(await sessionForConfig(token, loadConfig())).toBeNull();
+    await repo.markUserEmailVerified(user.id);
+    expect(await repo.findUserById(user.id)).toMatchObject({
+      googleLinked: false,
+      googlePictureUrl: null,
+    });
+    const result = await finish(await begin());
+    expect(destination(result).searchParams.get("error")).toBe(
+      "google_link_required",
+    );
+    expect(result.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
+  });
+
+  it("allows only one exchange for a repeated callback and revokes the resulting session on logout", async () => {
+    const flow = await begin();
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => finish(flow)),
+    );
+    expect(oidc.exchangeGoogleCode).toHaveBeenCalledTimes(1);
+    const success = results.filter((r) => r.cookies.has(SESSION_COOKIE_NAME));
+    expect(success).toHaveLength(1);
+    const token = tokenOf(success[0]!);
+    expect(await sessionForConfig(token, loadConfig())).toBeTruthy();
+    const response = await logout(
+      post(
+        "/api/auth/logout",
+        { locale: "fr" },
+        SESSION_COOKIE_NAME + "=" + token,
+      ),
+    );
+    expect(destination(response).href).toBe(origin + "/fr");
+    expect(response.cookies.get(SESSION_COOKIE_NAME)?.maxAge).toBe(0);
+    expect(response.cookies.get(flowCookie)?.maxAge).toBe(0);
+    expect(await sessionForConfig(token, loadConfig())).toBeNull();
+  });
+
+  it("rejects suspended users, changed email addresses and competing Google subjects", async () => {
+    const session = tokenOf(await finish(await begin()));
+    const email = identity.email,
+      subject = identity.subject;
+    identity.subject = randomUUID();
+    expect(
+      destination(await finish(await begin())).searchParams.get("error"),
+    ).toBe("google_account_unavailable");
+    identity.subject = subject;
+    identity.email = randomUUID() + "@example.test";
+    expect(
+      destination(await finish(await begin())).searchParams.get("error"),
+    ).toBe("google_account_unavailable");
+    expect(await repo.findUserByEmail(identity.email)).toBeNull();
+    identity.email = email;
+    await db.query(
+      "UPDATE users SET status='suspended' WHERE email_normalized=$1",
+      [email],
+    );
+    expect(
+      destination(await finish(await begin())).searchParams.get("error"),
+    ).toBe("google_account_unavailable");
+    expect(await sessionForConfig(session, loadConfig())).toBeNull();
+  });
+
+  it("does not create a second profile when linking with another mailbox", async () => {
+    const { session, user } = await existing();
+    identity.email = randomUUID() + "@example.test";
+    const rejected = await finish(await begin("link", session));
+    expect(destination(rejected).searchParams.get("error")).toBe(
+      "google_account_unavailable",
+    );
+    expect(await repo.findUserByEmail(identity.email)).toBeNull();
+    expect((await repo.findUserById(user.id))?.googleLinked).toBe(false);
+  });
+
+  it("blocks unverified and operator linking and asks legacy sessions to sign in again", async () => {
+    const { user, session } = await existing(false);
+    const request = (cookie: string) =>
+      start(
+        post("/api/auth/google/start", { locale: "fr", mode: "link" }, cookie),
+      );
+    expect(destination(await request(session)).searchParams.get("error")).toBe(
+      "google_account_unavailable",
+    );
+    for (const role of ["user", "instance_admin"] as const) {
+      const legacy = signSessionToken(
+        {
+          role,
+          userId: user.id,
+          email: user.email,
+          exp: Math.floor(Date.now() / 1000) + 500,
+        },
+        secret,
+      );
+      const target = destination(
+        await request(SESSION_COOKIE_NAME + "=" + legacy),
+      );
+      expect(target.searchParams.get("error")).toBe("google_sign_in_again");
+      expect(target.searchParams.get("next")).toBe("/fr/app?tab=profile");
+    }
+    expect(oidc.exchangeGoogleCode).not.toHaveBeenCalled();
+  });
+
+  it("refuses a revoked linking session before the token exchange", async () => {
+    const { session } = await existing();
+    const flow = await begin("link", session);
+    await logout(post("/api/auth/logout", { locale: "fr" }, session));
+    expect(destination(await finish(flow)).searchParams.get("error")).toBe(
+      "google_invalid",
+    );
+    expect(oidc.exchangeGoogleCode).not.toHaveBeenCalled();
+  });
+
+  it("rolls back linking when session rotation fails, without exposing error details", async () => {
+    const { session, user, token } = await existing();
+    const flow = await begin("link", session);
+    vi.spyOn(UserSessionStore.prototype, "revoke").mockRejectedValueOnce(
+      new Error("private failure details"),
+    );
+    const result = await finish(flow);
+    expect(destination(result).searchParams.get("error")).toBe("google_failed");
+    expect(destination(result).href).not.toContain("private");
+    expect(result.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
+    expect((await repo.findUserById(user.id))?.googleLinked).toBe(false);
+    expect(await sessionForConfig(token, loadConfig())).toBeTruthy();
+    const active = await db.query(
+      "SELECT id FROM sessions WHERE user_id=$1 AND revoked_at IS NULL",
+      [user.id],
+    );
+    expect(active.rowCount).toBe(1);
+  });
+
+  it("never links two concurrent subjects to the same account", async () => {
+    const { user, token } = await existing();
+    const subjects = [identity, { ...identity, subject: randomUUID() }];
+    const results = await Promise.all(
+      subjects.map((candidate) =>
+        repo.google.authenticate(
+          candidate,
+          "fr",
+          {
+            userId: user.id,
+            sessionHash: hashSingleUseToken(token),
+          },
+          async (account, sessions) => {
+            await sessions.issue(
+              account.id,
+              hashSingleUseToken(random()),
+              Math.floor(Date.now() / 1000) + 3600,
+            );
+          },
+        ),
+      ),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect((await repo.findUserByEmail(identity.email))?.id).toBe(user.id);
+  });
+
+  it("protects the sign-up setting and still permits a returning identity", async () => {
+    await finish(await begin());
+    await db.query("UPDATE instance_settings SET allow_public_signups=false");
+    try {
+      expect(destination(await finish(await begin())).pathname).toBe("/fr/app");
+      identity = {
+        ...identity,
+        email: randomUUID() + "@example.test",
+        subject: randomUUID(),
+      };
+      expect(
+        destination(await finish(await begin())).searchParams.get("error"),
+      ).toBe("signups_disabled");
+      expect(await repo.findUserByEmail(identity.email)).toBeNull();
+    } finally {
+      await db.query("UPDATE instance_settings SET allow_public_signups=true");
+    }
+  });
+
+  it("does not issue a session after a failed exchange or leak codes in redirects", async () => {
+    vi.mocked(oidc.exchangeGoogleCode).mockRejectedValueOnce(
+      new Error("error with private-code"),
+    );
+    const reply = await finish(await begin(), "code=private-code");
+    expect(destination(reply).href).toBe(
+      origin + "/fr/login?error=google_failed",
+    );
+    expect(reply.cookies.get(flowCookie)?.maxAge).toBe(0);
+    expect(reply.cookies.get(SESSION_COOKIE_NAME)).toBeUndefined();
+    expect(await repo.findUserByEmail(identity.email)).toBeNull();
+  });
+
+  it("serializes two concurrent recovery attempts for a provisional profile", async () => {
+    identity.authoritative = false;
+    const token = tokenOf(await finish(await begin()));
+    const user = await repo.findUserByEmail(identity.email);
+    if (!user) throw new Error("Missing profile");
+    const hash = hashSingleUseToken(random()),
+      password = hashPassword(random()),
+      now = new Date().toISOString();
+    await repo.storeAuthToken({
+      userId: user.id,
+      tokenHash: hash,
+      purpose: "reset_password",
+      expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const updated = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        repo.resetPasswordWithAuthToken(hash, password, now),
+      ),
+    );
+    expect(updated.filter(Boolean)).toHaveLength(1);
+    expect(updated.filter((row) => row === null)).toHaveLength(3);
+    expect(await sessionForConfig(token, loadConfig())).toBeNull();
+  });
+
+  it("uses a mailbox confirmation once and keeps the confirmed identity after recovery", async () => {
+    identity.authoritative = false;
+    await finish(await begin());
+    const user = await repo.findUserByEmail(identity.email);
+    if (!user) throw new Error("Missing profile");
+    const tokenHash = hashSingleUseToken(random());
+    await repo.storeAuthToken({
+      userId: user.id,
+      tokenHash,
+      purpose: "verify_email",
+      expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+    });
+    expect(
+      await repo.accountMail.apply(tokenHash, "verify_email", randomUUID()),
+    ).toBe(false);
+    const verified = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        repo.accountMail.apply(tokenHash, "verify_email", user.id),
+      ),
+    );
+    expect(verified.filter(Boolean)).toHaveLength(1);
+    await recover(user.id);
+    expect(await repo.findUserById(user.id)).toMatchObject({
+      googleLinked: true,
+      emailVerified: true,
+    });
+    expect(destination(await finish(await begin())).pathname).toBe("/fr/app");
+  });
+
+  async function watchTogether(owner: string, other: string) {
+    const source = randomUUID();
+    await db.query(
+      "INSERT INTO shared_sources(id,company_name,domain,document_title,category,canonical_url) VALUES($1,'Local','example.test','Terms','tos',$2)",
+      [source, origin + "/terms/" + source],
+    );
+    for (const id of [owner, other])
+      await db.query(
+        "INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '7 days')",
+        [id, source],
+      );
+    return source;
+  }
+
+  function accountRequest(
+    token: string,
+    payload: unknown,
+    method = "POST",
+    site = origin,
+  ) {
+    const req = new Request(origin + "/api/app/account", {
+      method,
+      headers: {
+        origin: site,
+        cookie: SESSION_COOKIE_NAME + "=" + token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    return method === "POST" ? requestDeletion(req) : deleteAccount(req);
+  }
+
+  async function deletionCode(token: string) {
+    const mail = getSharedLocalEmailProvider();
+    const before = mail.sent.length;
+    const requested = await accountRequest(token, { locale: "fr" });
+    expect(requested.status).toBe(200);
+    const message = mail.sent[before];
+    const code = message?.text.split("\n\n")[1];
+    if (!code) throw new Error("Missing deletion confirmation");
+    expect(message?.to).toBe(identity.email);
+    expect(message?.unsubscribeUrl).toBeUndefined();
+    expect(message?.html).not.toContain("href=");
+    expect(await requested.text()).not.toContain(code);
+    return code;
+  }
+
+  it("recovers an imported address, preserves watches and requires explicit email opt-in", async () => {
+    const id = randomUUID();
+    await db.query(
+      "INSERT INTO users(id,email_normalized,email_alerts_enabled) VALUES($1,$2,false)",
+      [id, identity.email],
+    );
+    const other = randomUUID();
+    await db.query("INSERT INTO users(id,email_normalized) VALUES($1,$2)", [
+      other,
+      other + "@example.test",
+    ]);
+    await watchTogether(id, other);
+    const subs = await repo.listUserSubscriptions(id);
+    const legacy = signSessionToken(
+      {
+        role: "user",
+        userId: id,
+        email: identity.email,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      },
+      secret,
+    );
+    expect(await sessionForConfig(legacy, loadConfig())).toBeTruthy();
+    const mail = getSharedLocalEmailProvider();
+    const before = mail.sent.length;
+    const forgot = () =>
+      forgotPassword(
+        post("/api/auth/forgot-password", {
+          email: "  " + identity.email.toUpperCase() + "  ",
+          locale: "fr",
+        }),
+      );
+    expect(destination(await forgot()).search).toBe("?sent=1");
+    await forgot();
+    expect(mail.sent).toHaveLength(before + 1);
+    expect(mail.sent[before]?.unsubscribeUrl).toBeUndefined();
+    const token = mail.sent[before]?.text.match(
+      /reset-password\?token=([\w-]+)/,
+    )?.[1];
+    if (!token) throw new Error("Missing recovery token");
+    const password = random();
+    const result = await resetPassword(
+      post("/api/auth/reset-password", {
+        locale: "fr",
+        token,
+        password,
+        confirmPassword: password,
+      }),
+    );
+    expect(destination(result).href).toBe(origin + "/fr/login?reset=1");
+    expect(await sessionForConfig(legacy, loadConfig())).toBeNull();
+    expect(await repo.findUserById(id)).toMatchObject({
+      emailVerified: true,
+      emailAlertsEnabled: false,
+    });
+    expect((await repo.findUserById(id))?.emailVerifiedAt).toBeTruthy();
+    const signedIn = await nativeLogin(
+      post("/api/auth/request-link", {
+        locale: "fr",
+        mode: "login",
+        email: identity.email,
+        password,
+      }),
+    );
+    expect(
+      (await sessionForConfig(tokenOf(signedIn), loadConfig()))?.userId,
+    ).toBe(id);
+    expect(await repo.listUserSubscriptions(id)).toEqual(subs);
+    const auth = new PostgresUserAuthStore(repo);
+    await auth.updateUserProfile({ userId: id, emailAlertsEnabled: true });
+    expect((await repo.findUserById(id))?.emailAlertsEnabled).toBe(true);
+  });
+
+  it("allows only one of two distinct recovery links to change a password concurrently", async () => {
+    const { user } = await existing();
+    const hashes = [hashSingleUseToken(random()), hashSingleUseToken(random())];
+    const expiry = new Date(Date.now() + 60_000).toISOString();
+    for (const hash of hashes)
+      await repo.storeAuthToken({
+        userId: user.id,
+        purpose: "reset_password",
+        tokenHash: hash,
+        expiresAtIso: expiry,
+      });
+    const password = hashPassword(random());
+    const now = new Date().toISOString();
+    const results = await Promise.all(
+      hashes.map((hash) =>
+        repo.resetPasswordWithAuthToken(hash, password, now),
+      ),
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+    for (const hash of hashes)
+      expect(
+        await repo.resetPasswordWithAuthToken(hash, password, now),
+      ).toBeNull();
+    const delayed = new Date(Date.parse(now) - 500).toISOString();
+    for (const hash of hashes)
+      expect(
+        await repo.resetPasswordWithAuthToken(hash, password, delayed),
+      ).toBeNull();
+  });
+
+  it("deletes only the confirmed Google account, revokes every session and preserves shared evidence", async () => {
+    const token = tokenOf(await finish(await begin()));
+    const second = tokenOf(await finish(await begin()));
+    const user = await repo.findUserByEmail(identity.email);
+    if (!user) throw new Error("Missing account");
+    const other = randomUUID();
+    await db.query(
+      "INSERT INTO users(id,email_normalized,email_verified,email_verified_at) VALUES($1,$2,true,NOW())",
+      [other, other + "@example.test"],
+    );
+    const source = await watchTogether(user.id, other);
+    const otherWatches = await repo.listUserSubscriptions(other);
+    await db.query(
+      "INSERT INTO magic_links(email_normalized,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '1 hour')",
+      [identity.email, hashSingleUseToken(random())],
+    );
+    await repo.storeAuthToken({
+      userId: user.id,
+      purpose: "reset_password",
+      tokenHash: hashSingleUseToken(random()),
+      expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const code = await deletionCode(token);
+    const proof = { code, confirm: true };
+    expect((await accountRequest(token, { locale: "fr" })).status).toBe(429);
+    expect(
+      (await accountRequest(token, { ...proof, userId: other }, "DELETE"))
+        .status,
+    ).toBe(400);
+    expect(
+      (await accountRequest(token, proof, "DELETE", "https://other.example"))
+        .status,
+    ).toBe(403);
+    expect(
+      (await accountRequest(token, { code, confirm: false }, "DELETE")).status,
+    ).toBe(400);
+    expect((await accountRequest(second, proof, "DELETE")).status).toBe(400);
+    expect(await repo.findUserById(user.id)).not.toBeNull();
+    const confirmations = await Promise.all([
+      accountRequest(token, proof, "DELETE"),
+      accountRequest(token, proof, "DELETE"),
+    ]);
+    expect(confirmations.filter((result) => result.ok)).toHaveLength(1);
+    expect(
+      confirmations
+        .find((result) => result.ok)
+        ?.cookies.get(SESSION_COOKIE_NAME)?.maxAge,
+    ).toBe(0);
+    expect(await sessionForConfig(token, loadConfig())).toBeNull();
+    expect(await sessionForConfig(second, loadConfig())).toBeNull();
+    expect(await repo.findUserByEmail(identity.email)).toBeNull();
+    expect(await repo.listUserSubscriptions(other)).toEqual(otherWatches);
+    expect((await repo.monitoringDemand(source)).active).toBe(1);
+    expect(await repo.getSharedSource(source)).not.toBeNull();
+    const privateRows = await db.query(
+      `SELECT 1 FROM sessions WHERE user_id=$1 UNION ALL SELECT 1 FROM auth_tokens WHERE user_id=$1
+       UNION ALL SELECT 1 FROM account_deletion_requests WHERE user_id=$1
+       UNION ALL SELECT 1 FROM magic_links WHERE email_normalized=$2
+       UNION ALL SELECT 1 FROM user_subscriptions WHERE user_id=$1`,
+      [user.id, identity.email],
+    );
+    expect(privateRows.rowCount).toBe(0);
+  });
+
+  it("protects a password account against expired codes, guessing and email failures", async () => {
+    const { user, token } = await existing();
+    const email = getSharedLocalEmailProvider();
+    const failing = vi
+      .spyOn(email, "send")
+      .mockRejectedValueOnce(new Error("unavailable"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect((await accountRequest(token, { locale: "en" })).status).toBe(503);
+    expect(warn).toHaveBeenCalledOnce();
+    failing.mockRestore();
+    const age = () =>
+      db.query(
+        "UPDATE account_deletion_requests SET created_at=NOW()-INTERVAL '11 minutes',expires_at=NOW()-INTERVAL '1 minute' WHERE user_id=$1",
+        [user.id],
+      );
+    await age();
+    const expired = await deletionCode(token);
+    await age();
+    expect(
+      (await accountRequest(token, { code: expired, confirm: true }, "DELETE"))
+        .status,
+    ).toBe(400);
+    const code = await deletionCode(token);
+    for (let i = 0; i < 5; i++)
+      expect(
+        (
+          await accountRequest(
+            token,
+            { code: random().slice(0, 22), confirm: true },
+            "DELETE",
+          )
+        ).status,
+      ).toBe(400);
+    expect(
+      (await accountRequest(token, { code, confirm: true }, "DELETE")).status,
+    ).toBe(400);
+    expect(await repo.findUserById(user.id)).not.toBeNull();
+    await age();
+    const valid = await deletionCode(token);
+    expect(
+      (await accountRequest(token, { code: valid, confirm: true }, "DELETE"))
+        .status,
+    ).toBe(200);
+    expect(await repo.findUserById(user.id)).toBeNull();
+  });
+
+  it("rejects administrative, anonymous, demo and legacy deletion requests", async () => {
+    const { user, token } = await existing();
+    for (const role of ["user", "instance_admin"] as const) {
+      const old = signSessionToken(
+        {
+          role,
+          userId: user.id,
+          email: identity.email,
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        },
+        secret,
+      );
+      expect((await accountRequest(old, { locale: "fr" })).status).toBe(403);
+    }
+    expect((await accountRequest("", { locale: "fr" })).status).toBe(401);
+    vi.stubEnv("SILENTDIFF_DEMO_MODE", "true");
+    expect((await accountRequest(token, { locale: "fr" })).status).toBe(403);
+    expect(await repo.findUserById(user.id)).not.toBeNull();
+  });
+});

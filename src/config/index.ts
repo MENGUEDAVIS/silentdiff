@@ -49,6 +49,8 @@ const RawEnvSchema = z.object({
   CONTEXT_DEV_WEBHOOK_SECRET: z.string().optional(),
   CONTEXT_OAUTH_CLIENT_ID: z.string().optional(),
   CONTEXT_OAUTH_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().trim().optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().trim().optional(),
   CRON_SECRET: z.string().optional(),
   CONTEXT_DEV_MONTHLY_CREDIT_CAP: z.coerce.number().int().min(0).default(10000),
   CONTEXT_DEV_MAX_ACTIVE_MONITORS: z.coerce.number().int().min(1).default(85),
@@ -67,6 +69,12 @@ const RawEnvSchema = z.object({
   EMAIL_FROM: z.string().email().default("alerts@silentdiff.example"),
 });
 
+export interface GoogleOAuthConfig {
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly redirectUri: string;
+}
+
 export interface AppConfig {
   readonly nodeEnv: "development" | "test" | "production";
   readonly appBaseUrl: string;
@@ -78,6 +86,7 @@ export interface AppConfig {
   readonly contextDevWebhookSecret: string | undefined;
   readonly contextOAuthClientId: string | undefined;
   readonly contextOAuthClientSecret: string | undefined;
+  readonly googleOAuth?: GoogleOAuthConfig;
   readonly cronSecret: string | undefined;
   readonly contextDevMonthlyCreditCap: number;
   readonly contextDevMaxActiveMonitors: number;
@@ -182,18 +191,37 @@ export function loadConfig(
     );
   }
 
-  if (
-    parsed.data.NODE_ENV === "production" &&
-    parsed.data.SESSION_SECRET.startsWith("dev-only-")
-  ) {
+  const exampleSecret = /^(dev-only-|replace-)/.test(
+    parsed.data.SESSION_SECRET,
+  );
+  if (parsed.data.NODE_ENV === "production" && exampleSecret) {
     throw new ConfigError(
       "SESSION_SECRET must be set to a strong random value in production.",
     );
   }
 
+  const { appBaseUrl } = loadPublicConfig(env);
+  const origin = new URL(appBaseUrl);
+  const clientId = parsed.data.GOOGLE_OAUTH_CLIENT_ID;
+  const clientSecret = parsed.data.GOOGLE_OAUTH_CLIENT_SECRET;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
+  const googleOAuth =
+    enableGoogleOAuth &&
+    !demoMode &&
+    clientId &&
+    clientSecret &&
+    !exampleSecret &&
+    (origin.protocol === "https:" || local)
+      ? Object.freeze({
+          clientId,
+          clientSecret,
+          redirectUri: appBaseUrl + "/api/auth/google/callback",
+        })
+      : undefined;
   return Object.freeze({
     nodeEnv: parsed.data.NODE_ENV,
-    appBaseUrl: loadPublicConfig(env).appBaseUrl,
+    appBaseUrl,
+    googleOAuth,
     databaseUrl: parsed.data.DATABASE_URL,
     sessionSecret: parsed.data.SESSION_SECRET,
     adminAccessKey: parsed.data.ADMIN_ACCESS_KEY,

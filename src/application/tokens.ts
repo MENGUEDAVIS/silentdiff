@@ -161,9 +161,15 @@ export function consumeToken(params: {
   };
 }
 
-/**
- * Clears all in-memory tokens. Intended for deterministic test isolation.
- */
+export function expireRecoveryLinks(userId: string) {
+  const tokens = getTokenStore();
+  for (const [hash, entry] of tokens) {
+    if (entry.userId === userId && entry.purpose !== "unsubscribe")
+      tokens.delete(hash);
+  }
+}
+
+/** Clears all in-memory tokens for test isolation. */
 export function resetTokenStore(): void {
   getTokenStore().clear();
 }

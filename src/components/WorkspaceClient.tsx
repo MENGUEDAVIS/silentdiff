@@ -8,10 +8,11 @@ import { ApiError, requestApi, problemMessage } from "@/components/api";
 import type { ChangeSummary } from "@/db/changes";
 import { renewalDate, type SubscriptionAction } from "@/domain/subscription";
 import { categoryName, statusName, displayDate } from "@/i18n/workspace";
-import type {
-  LiveSubscription,
-  UserAccountRecord,
-} from "@/application/runtime-state";
+import type { LiveSubscription } from "@/application/runtime-state";
+import type { UserProfile } from "@/application/user-auth-store";
+import { GoogleButton } from "@/components/GoogleButton";
+import { DeleteAccount } from "@/components/DeleteAccount";
+import { LegalLinks } from "@/components/LegalLinks";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { CompanyLogo } from "@/components/CompanyLogo";
@@ -31,22 +32,21 @@ type TabKey = "watched" | "follow" | "changes" | "guide" | "profile";
 
 export function WorkspaceClient(props: {
   locale: Locale;
-  initialProfile: Omit<UserAccountRecord, "passwordHash">;
+  initialProfile: UserProfile;
   initialSubscriptions: readonly LiveSubscription[];
   initialKillSwitch: boolean;
   defaultWindowDays: number;
   renderedAt: string;
   initialChanges: readonly ChangeSummary[];
-  showChanges: boolean;
+  initialTab: "watched" | "profile" | "changes";
+  googleEnabled: boolean;
   demo: boolean;
   verification?: "queued" | "unavailable";
   initialNotice?: string | null;
   initialError?: string | null;
 }) {
   const isFr = props.locale === "fr";
-  const [tab, setTab] = useState<TabKey>(
-    props.showChanges ? "changes" : "watched",
-  );
+  const [tab, setTab] = useState<TabKey>(props.initialTab);
   const {
     initialProfile: profile,
     initialSubscriptions: subs,
@@ -202,6 +202,25 @@ export function WorkspaceClient(props: {
           isFr ? "Statut du suivi mis à jour." : "Monitor status updated.",
         );
       }
+    });
+  }
+
+  function enableAlerts() {
+    return perform(async () => {
+      await requestApi(
+        "/api/app/profile",
+        z.object({
+          profile: z.object({ emailAlertsEnabled: z.literal(true) }),
+        }),
+        "PATCH",
+        { emailAlertsEnabled: true },
+      );
+      setEmailAlerts(undefined);
+      setFeedback(
+        isFr
+          ? "Alertes activées pour les prochains changements de vos suivis actifs."
+          : "Email alerts are on for future changes to your active watches.",
+      );
     });
   }
 
@@ -441,20 +460,26 @@ export function WorkspaceClient(props: {
                 : "The administrator has paused checks and new monitor activations."}
             </div>
           )}
-          {!props.demo && !profile.emailAlertsEnabled && tab !== "profile" && (
-            <div className="notice-inline" style={{ marginBottom: 18 }}>
-              {isFr
-                ? "Les alertes par e-mail sont désactivées. Les changements restent visibles ici."
-                : "Email alerts are off. You can still see changes here."}{" "}
-              <button
-                type="button"
-                className="btn-pill btn-outline"
-                onClick={() => setTab("profile")}
-              >
-                {isFr ? "Gérer les alertes" : "Manage alerts"}
-              </button>
-            </div>
-          )}
+          {!props.demo &&
+            !needsVerification &&
+            !profile.emailAlertsEnabled &&
+            tab !== "profile" && (
+              <div className="notice-inline email-consent">
+                {isFr
+                  ? "Vos alertes par e-mail sont désactivées. Vous verrez les changements dans cet espace. La première lecture sert de référence et ne déclenche aucune alerte."
+                  : "Email alerts are off. You can see changes here. The first check sets a baseline and sends no alert."}
+                <button
+                  type="button"
+                  className="btn-pill btn-outline"
+                  disabled={busy}
+                  onClick={enableAlerts}
+                >
+                  {isFr
+                    ? "Activer les alertes par e-mail"
+                    : "Enable email alerts"}
+                </button>
+              </div>
+            )}
           {feedback && (
             <div
               role="status"
@@ -1179,6 +1204,50 @@ export function WorkspaceClient(props: {
               </p>
 
               <div style={{ display: "grid", gap: 14 }}>
+                {props.googleEnabled && (
+                  <div style={{ display: "grid", gap: 10 }}>
+                    {profile.googleLinked ? (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 10,
+                        }}
+                      >
+                        {profile.googlePictureUrl && (
+                          <img
+                            src={profile.googlePictureUrl}
+                            width={36}
+                            height={36}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            style={{ borderRadius: "50%" }}
+                          />
+                        )}
+                        <strong>
+                          {isFr
+                            ? "Compte Google associé"
+                            : "Google account linked"}
+                        </strong>
+                      </div>
+                    ) : needsVerification ? (
+                      <p className="notice-inline">
+                        {isFr
+                          ? "Confirmez votre adresse e-mail avant d’associer Google."
+                          : "Verify your email before linking Google."}
+                      </p>
+                    ) : (
+                      <>
+                        <p className="notice-inline">
+                          {isFr
+                            ? "Pour associer Google à ce profil, choisissez le compte qui utilise la même adresse e-mail."
+                            : "To link Google to this profile, choose the account with the same email address."}
+                        </p>
+                        <GoogleButton locale={props.locale} mode="link" />
+                      </>
+                    )}
+                  </div>
+                )}
                 <div>
                   <label
                     htmlFor="usr-email-ro"
@@ -1268,55 +1337,63 @@ export function WorkspaceClient(props: {
                   </span>
                 </label>
 
-                <div
-                  style={{
-                    borderTop: "1px solid var(--border-hairline)",
-                    paddingTop: 14,
-                  }}
-                >
+                {profile.hasPassword === false ? (
+                  <Link href={`/${props.locale}/forgot-password`}>
+                    {isFr
+                      ? "Définir un mot de passe par e-mail"
+                      : "Set a password by email"}
+                  </Link>
+                ) : (
                   <div
                     style={{
-                      fontWeight: 600,
-                      fontSize: "0.9375rem",
-                      marginBottom: 10,
+                      borderTop: "1px solid var(--border-hairline)",
+                      paddingTop: 14,
                     }}
                   >
-                    {isFr ? "Changer mon mot de passe" : "Change password"}
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        fontSize: "0.9375rem",
+                        marginBottom: 10,
+                      }}
+                    >
+                      {isFr ? "Changer mon mot de passe" : "Change password"}
+                    </div>
+                    <div style={{ display: "grid", gap: 10 }}>
+                      <input
+                        type="password"
+                        placeholder={
+                          isFr ? "Mot de passe actuel" : "Current password"
+                        }
+                        autoComplete="current-password"
+                        maxLength={128}
+                        aria-label={
+                          isFr ? "Mot de passe actuel" : "Current password"
+                        }
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        className="domain-input"
+                      />
+                      <input
+                        type="password"
+                        placeholder={
+                          isFr
+                            ? "Nouveau mot de passe (min. 8 caractères)"
+                            : "New password (min. 8 chars)"
+                        }
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={128}
+                        aria-label={
+                          isFr ? "Nouveau mot de passe" : "New password"
+                        }
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="domain-input"
+                      />
+                    </div>
                   </div>
-                  <div style={{ display: "grid", gap: 10 }}>
-                    <input
-                      type="password"
-                      placeholder={
-                        isFr ? "Mot de passe actuel" : "Current password"
-                      }
-                      autoComplete="current-password"
-                      maxLength={128}
-                      aria-label={
-                        isFr ? "Mot de passe actuel" : "Current password"
-                      }
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      className="domain-input"
-                    />
-                    <input
-                      type="password"
-                      placeholder={
-                        isFr
-                          ? "Nouveau mot de passe (min. 8 caractères)"
-                          : "New password (min. 8 chars)"
-                      }
-                      autoComplete="new-password"
-                      minLength={8}
-                      maxLength={128}
-                      aria-label={
-                        isFr ? "Nouveau mot de passe" : "New password"
-                      }
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="domain-input"
-                    />
-                  </div>
-                </div>
+                )}
 
                 <button
                   type="button"
@@ -1327,6 +1404,15 @@ export function WorkspaceClient(props: {
                 >
                   {isFr ? "Enregistrer mon profil" : "Save profile"}
                 </button>
+                {!props.demo && (
+                  <DeleteAccount
+                    key={profile.id}
+                    locale={props.locale}
+                    email={profile.email}
+                    disabled={busy}
+                  />
+                )}
+                <LegalLinks locale={props.locale} />
               </div>
             </div>
           )}

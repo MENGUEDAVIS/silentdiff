@@ -1,31 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sessionForConfig } from "@/application/request-session";
-import { SESSION_COOKIE_NAME } from "@/application/auth";
+import { SESSION_COOKIE_NAME, readCookieFromRequest } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { applyAccountLink } from "@/application/account-mail";
 import { loadConfig } from "@/config";
-
-function readCookieFromRequest(
-  request: Request,
-  name: string,
-): string | undefined {
-  const header = request.headers.get("cookie");
-  if (!header) return undefined;
-  for (const part of header.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx <= 0) continue;
-    const key = part.slice(0, idx).trim();
-    if (key === name) {
-      try {
-        return decodeURIComponent(part.slice(idx + 1).trim());
-      } catch {
-        return undefined;
-      }
-    }
-  }
-  return undefined;
-}
 
 const VerifyQuerySchema = z.object({
   token: z.string().trim().min(1),
@@ -57,7 +36,7 @@ export async function GET(request: Request) {
   // Must be signed in as a standard user before validating verification
   const rawSession = readCookieFromRequest(request, SESSION_COOKIE_NAME);
   const config = loadConfig();
-  const session = sessionForConfig(rawSession, config);
+  const session = await sessionForConfig(rawSession, config);
   if (!session || session.role !== "user") {
     const resumePath = `/api/auth/verify-email?token=${encodeURIComponent(parsed.data.token)}&locale=${parsed.data.locale}`;
     return NextResponse.redirect(

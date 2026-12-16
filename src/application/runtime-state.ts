@@ -423,6 +423,7 @@ export function resetUserPasswordById(
     return { ok: false, error: "USER_NOT_FOUND" };
   }
   user.passwordHash = hashPassword(newPassword);
+  user.emailVerifiedAt ??= new Date().toISOString();
   return { ok: true };
 }
 
