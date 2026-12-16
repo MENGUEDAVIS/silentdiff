@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { PublicFooter } from "@/components/LegalLinks";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -293,6 +294,7 @@ export default async function CompaniesCataloguePage({
           ))}
         </div>
       </main>
+      <PublicFooter locale={locale} />
     </div>
   );
 }

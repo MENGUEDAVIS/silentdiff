@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorialShowcase } from "@/components/EditorialShowcase";
 import { HeroTicker } from "@/components/HeroTicker";
+import { PublicFooter } from "@/components/LegalLinks";
 import { RadarDiscovery } from "@/components/RadarDiscovery";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
@@ -589,8 +590,8 @@ export default async function LocalizedHomePage({
                       : "Where does AI come in?"}
                   </strong>
                   {locale === "fr"
-                    ? "Uniquement après la détection déterministe des changements. Une fois le diff exact calculé ligne par ligne, l'IA (AWS Bedrock ou votre propre clé API) traduit ces écarts juridiques ou tarifaires en langage naturel clair, en citant uniquement les passages réellement modifiés."
-                    : "Strictly after deterministic change detection. Once the exact line-by-line diff is verified, AI (AWS Bedrock or your own API key) explains those legal or pricing updates in plain natural language, citing only the exact lines that changed."}
+                    ? "SilentDiff compare d’abord les textes ligne par ligne. Si les résumés sont activés, le modèle reçoit le titre, l’URL, la langue et des extraits modifiés. Son interprétation peut être incomplète. Vous pouvez vérifier les passages dans la comparaison."
+                    : "SilentDiff first compares the texts line by line. When summaries are enabled, the model receives the title, URL, language and selected changes. It can miss details. You can check the passages in the comparison."}
                 </div>
               </div>
             </div>
@@ -663,16 +664,7 @@ EMAIL_FROM=alerts@example.org`}</pre>
         </section>
       </main>
 
-      <footer
-        className="section section-surface"
-        style={{
-          padding: "32px 0",
-          fontSize: "0.875rem",
-          color: "var(--text-secondary)",
-        }}
-      >
-        <div className="container">{msg.footer.disclaimer}</div>
-      </footer>
+      <PublicFooter locale={locale} />
     </div>
   );
 }

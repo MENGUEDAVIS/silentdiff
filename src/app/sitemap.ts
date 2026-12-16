@@ -1,7 +1,13 @@
 import type { MetadataRoute } from "next";
 import { loadPublicConfig } from "@/config";
+import { LEGAL_PAGES } from "@/i18n/legal";
 
-const PUBLIC_PATHS = ["", "/companies", "/docs"] as const;
+const PUBLIC_PATHS = [
+  "",
+  "/companies",
+  "/docs",
+  ...LEGAL_PAGES.map((page) => `/${page}`),
+];
 
 export const dynamic = "force-dynamic";
 
