@@ -6,7 +6,8 @@ import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { requestSession } from "@/application/request-session";
-import { loadConfig, loadPublicConfig } from "@/config";
+import { publicMetadata } from "@/app/public-metadata";
+import { loadConfig } from "@/config";
 import { isLocale, MESSAGES } from "@/i18n/messages";
 
 interface PageProps {
@@ -20,7 +21,6 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
-  const { appBaseUrl } = loadPublicConfig();
   const isFr = locale === "fr";
   const title = isFr
     ? "Documentation et auto-hébergement (BYOK)"
@@ -29,27 +29,7 @@ export async function generateMetadata({
     ? "Déployez SilentDiff avec Docker Compose, Context.dev, Resend et vos propres clés IA (Claude, OpenAI, Gemini, Grok ou AWS Bedrock)."
     : "Deploy SilentDiff with Docker Compose, Context.dev, Resend, and Bring Your Own AI Keys (Claude, OpenAI, Gemini, Grok, or AWS Bedrock).";
 
-  return {
-    title,
-    description,
-    alternates: {
-      canonical: `${appBaseUrl}/${locale}/docs`,
-      languages: {
-        en: `${appBaseUrl}/en/docs`,
-        fr: `${appBaseUrl}/fr/docs`,
-        "x-default": `${appBaseUrl}/en/docs`,
-      },
-    },
-    openGraph: {
-      title,
-      description,
-      url: `${appBaseUrl}/${locale}/docs`,
-      siteName: "SilentDiff",
-      locale: isFr ? "fr_FR" : "en_US",
-      type: "article",
-    },
-    twitter: { card: "summary_large_image", title, description },
-  };
+  return publicMetadata({ locale, path: "/docs", title, description });
 }
 
 export default async function DocsPage({ params }: PageProps) {

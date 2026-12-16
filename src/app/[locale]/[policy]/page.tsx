@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { LegalLinks } from "@/components/LegalLinks";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { loadPublicConfig } from "@/config";
+import { publicMetadata } from "@/app/public-metadata";
 import { HOSTED_SERVICE, LEGAL_PAGES, LEGAL_TITLES } from "@/i18n/legal";
 import { legalEN } from "@/i18n/legal.en";
 import { legalFR } from "@/i18n/legal.fr";
@@ -26,17 +26,12 @@ async function getDocument(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale, page, title, intro } = await getDocument(params);
-  const { appBaseUrl } = loadPublicConfig();
-  const en = `${appBaseUrl}/en/${page}`;
-  const fr = `${appBaseUrl}/fr/${page}`;
-  return {
+  return publicMetadata({
+    locale,
+    path: `/${page}`,
     title,
     description: intro,
-    alternates: {
-      canonical: locale === "fr" ? fr : en,
-      languages: { fr, en, "x-default": en },
-    },
-  };
+  });
 }
 
 export default async function LegalPage({ params }: Props) {
