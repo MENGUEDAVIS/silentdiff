@@ -7,8 +7,8 @@ const UpdateAdminProfileSchema = z.object({
   newPassword: z.string().min(10).max(128).optional(),
 });
 
-export async function GET() {
-  const auth = await requireAdmin();
+export async function GET(request: Request) {
+  const auth = await requireAdmin(request);
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
@@ -16,7 +16,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdmin();
+  const auth = await requireAdmin(request);
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }

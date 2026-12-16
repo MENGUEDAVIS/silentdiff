@@ -4,6 +4,7 @@ import type { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   SESSION_COOKIE_NAME,
+  readCookieFromRequest,
   signSessionToken,
   verifySessionToken,
 } from "@/application/auth";
@@ -100,11 +101,17 @@ export async function sessionForConfig(
   return session;
 }
 
+// Route handlers supply their Request. Only server components use Next’s ambient request store.
+export async function sessionCookie(request?: Request) {
+  if (request) return readCookieFromRequest(request, SESSION_COOKIE_NAME);
+  return (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+}
+
 export async function requestSession(
   config: AppConfig,
-  options: { checkAccount?: boolean } = {},
+  options: { checkAccount?: boolean; request?: Request } = {},
 ) {
-  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  const token = await sessionCookie(options.request);
   const session = await sessionForConfig(token, config);
   if (options.checkAccount && session?.role === "user") {
     const profile = await getUserAuthStore().getUserProfile(session.userId);

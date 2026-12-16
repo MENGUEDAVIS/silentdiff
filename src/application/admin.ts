@@ -1,5 +1,5 @@
-import { cookies } from "next/headers";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
+import { sessionCookie } from "@/application/request-session";
+import { verifySessionToken } from "@/application/auth";
 import { hashPassword, verifyPassword } from "@/application/passwords";
 import {
   authenticateAdmin,
@@ -34,9 +34,9 @@ export async function authenticateOperator(
     : null;
 }
 
-export async function requireAdmin() {
+export async function requireAdmin(request?: Request) {
   const config = loadConfig();
-  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  const token = await sessionCookie(request);
   const session = verifySessionToken(
     token,
     config.sessionSecret,

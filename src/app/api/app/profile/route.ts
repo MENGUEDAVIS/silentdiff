@@ -4,9 +4,9 @@ import { requestSession } from "@/application/request-session";
 import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
-async function requireUserSession() {
+async function requireUserSession(request: Request) {
   const config = loadConfig();
-  const session = await requestSession(config);
+  const session = await requestSession(config, { request });
   if (!session || session.role !== "user") return null;
   return session;
 }
@@ -19,8 +19,8 @@ const UpdateUserProfileSchema = z.object({
   newPassword: z.string().min(8).max(128).optional(),
 });
 
-export async function GET() {
-  const session = await requireUserSession();
+export async function GET(request: Request) {
+  const session = await requireUserSession(request);
   if (!session) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
@@ -32,7 +32,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const session = await requireUserSession();
+  const session = await requireUserSession(request);
   if (!session) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }

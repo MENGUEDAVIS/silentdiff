@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashPassword } from "@/application/passwords";
 import { POST as login } from "@/app/api/auth/admin-login/route";
 import { GET as profile } from "@/app/api/admin/profile/route";
-import { signSessionToken } from "@/application/auth";
+import { signSessionToken, SESSION_COOKIE_NAME } from "@/application/auth";
 import { POPULAR_SOURCES } from "@/data/popular-sources";
 
 const mocks = vi.hoisted(() => ({
@@ -13,11 +13,15 @@ const mocks = vi.hoisted(() => ({
   updateInstanceSettings: vi.fn(),
 }));
 
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    get: () => (mocks.cookieValue ? { value: mocks.cookieValue } : undefined),
-  }),
-}));
+function operatorRequest(
+  url = "http://localhost:3000/api/admin/settings",
+  options: RequestInit = {},
+) {
+  const headers = new Headers(options.headers);
+  if (mocks.cookieValue)
+    headers.set("cookie", `${SESSION_COOKIE_NAME}=${mocks.cookieValue}`);
+  return new Request(url, { ...options, headers });
+}
 
 vi.mock("@/db/runtime", () => ({
   getRuntimePostgresRepository: () => ({
@@ -97,7 +101,7 @@ describe("production operator access and settings", () => {
 
   function probeBedrock() {
     return postAdminSettings(
-      new Request("https://app.example/api/admin/settings", {
+      operatorRequest("https://app.example/api/admin/settings", {
         method: "POST",
         body: JSON.stringify({ action: "probe_bedrock", locale: "fr" }),
       }),
@@ -176,7 +180,7 @@ describe("production operator access and settings", () => {
 
   it("writes the public-signup switch to PostgreSQL and returns its persisted value", async () => {
     const response = await patchAdminSettings(
-      new Request("http://localhost:3000/api/admin/settings", {
+      operatorRequest("http://localhost:3000/api/admin/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ allowPublicSignups: false }),
@@ -193,7 +197,7 @@ describe("production operator access and settings", () => {
   });
 
   it("reads the persisted public-signup switch for the admin panel", async () => {
-    const response = await getAdminSettings();
+    const response = await getAdminSettings(operatorRequest());
 
     expect(response.status).toBe(200);
     expect(mocks.getInstanceSettings).toHaveBeenCalledOnce();
@@ -216,7 +220,13 @@ describe("production operator access and settings", () => {
       "http://localhost:3000/en/admin",
     );
     expect(response.headers.get("set-cookie")).toBeTruthy();
-    await expect((await profile()).json()).resolves.toEqual({
+    await expect(
+      (
+        await profile(
+          operatorRequest("http://localhost:3000/api/admin/profile"),
+        )
+      ).json(),
+    ).resolves.toEqual({
       profile: {
         id: "admin-test",
         email: "admin@example.com",
@@ -228,13 +238,13 @@ describe("production operator access and settings", () => {
 
   it("rejects stale administrator sessions", async () => {
     mocks.findAdminByEmail.mockResolvedValueOnce(null);
-    expect((await getAdminSettings()).status).toBe(403);
+    expect((await getAdminSettings(operatorRequest())).status).toBe(403);
   });
 
   it("rejects unapproved URLs and non-admin imports before any provider call", async () => {
     const send = (urls: string[]) =>
       postAdminSettings(
-        new Request("https://app.example/api/admin/settings", {
+        operatorRequest("https://app.example/api/admin/settings", {
           method: "POST",
           body: JSON.stringify({ action: "import_popular_sources", urls }),
         }),
@@ -261,7 +271,7 @@ describe("production operator access and settings", () => {
     };
     mocks.updateInstanceSettings.mockResolvedValueOnce(patch);
     const response = await patchAdminSettings(
-      new Request("https://app.example/api/admin/settings", {
+      operatorRequest("https://app.example/api/admin/settings", {
         method: "PATCH",
         body: JSON.stringify(patch),
       }),

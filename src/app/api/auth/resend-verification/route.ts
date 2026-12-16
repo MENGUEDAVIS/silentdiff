@@ -6,7 +6,7 @@ import { loadConfig } from "@/config";
 
 export async function POST(request: Request) {
   const config = loadConfig();
-  const session = await requestSession(config);
+  const session = await requestSession(config, { request });
   if (!session || session.role !== "user")
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const user = await getUserAuthStore().getUserProfile(session.userId);

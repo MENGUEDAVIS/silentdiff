@@ -28,7 +28,7 @@ const RequestSchema = z.object({
 
 export async function POST(request: Request): Promise<NextResponse> {
   const config = loadConfig();
-  const session = await requestSession(config, { checkAccount: true });
+  const session = await requestSession(config, { request, checkAccount: true });
   if (!session || session.role !== "user") {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }

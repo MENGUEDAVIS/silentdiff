@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { isSameOriginJson } from "@/application/http";
 import { NextResponse } from "next/server";
 import { createEmailProvider, renderDeletionCode } from "@/adapters/email";
 import { readCookieFromRequest, SESSION_COOKIE_NAME } from "@/application/auth";
@@ -24,12 +25,7 @@ function reply(status: number, error?: string) {
 
 async function handle(request: Request, action: "request" | "confirm") {
   const config = loadConfig();
-  if (
-    config.demoMode ||
-    request.headers.get("origin") !== config.appBaseUrl ||
-    request.headers.get("content-type")?.split(";")[0]?.trim() !==
-      "application/json"
-  )
+  if (config.demoMode || !isSameOriginJson(request, config.appBaseUrl))
     return reply(403, "FORBIDDEN");
   const token = readCookieFromRequest(request, SESSION_COOKIE_NAME);
   if (!token) return reply(401, "UNAUTHORIZED");

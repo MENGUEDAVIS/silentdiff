@@ -4,12 +4,12 @@ import { listSubscriptionsForUser } from "@/application/subscription-view";
 import { loadConfig } from "@/config";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
   const config = loadConfig();
-  const session = await requestSession(config, { checkAccount: true });
+  const session = await requestSession(config, { request, checkAccount: true });
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }

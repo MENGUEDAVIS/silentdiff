@@ -1,8 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { CONTEXT_CALLBACK_PATH, OAUTH_PKCE_COOKIE } from "@/application/auth";
+import {
+  CONTEXT_CALLBACK_PATH,
+  OAUTH_PKCE_COOKIE,
+  readCookieFromRequest,
+} from "@/application/auth";
 import { issueUserSession } from "@/application/request-session";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { authDestination } from "@/application/auth-destination";
@@ -33,8 +36,7 @@ export async function GET(request: Request) {
   const oauthError = url.searchParams.get("error");
   const code = url.searchParams.get("code") ?? "";
   const returnedState = url.searchParams.get("state") ?? "";
-  const cookieStore = await cookies();
-  const rawPkce = cookieStore.get(OAUTH_PKCE_COOKIE)?.value;
+  const rawPkce = readCookieFromRequest(request, OAUTH_PKCE_COOKIE);
 
   if (!rawPkce)
     return NextResponse.redirect(

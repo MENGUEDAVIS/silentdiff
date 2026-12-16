@@ -39,8 +39,11 @@ const PatchSubSchema = z.object({
   action: z.enum(["renew", "cancel", "pause", "resume", "toggle_pause"]),
 });
 
-export async function GET() {
-  const session = await requestSession(loadConfig(), { checkAccount: true });
+export async function GET(request: Request) {
+  const session = await requestSession(loadConfig(), {
+    request,
+    checkAccount: true,
+  });
   if (!session) {
     return NextResponse.json(
       { error: "UNAUTHORIZED", message: "Authentication is required." },
@@ -85,7 +88,10 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const session = await requestSession(loadConfig(), { checkAccount: true });
+  const session = await requestSession(loadConfig(), {
+    request,
+    checkAccount: true,
+  });
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
@@ -197,7 +203,10 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const session = await requestSession(loadConfig(), { checkAccount: true });
+  const session = await requestSession(loadConfig(), {
+    request,
+    checkAccount: true,
+  });
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
