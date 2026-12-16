@@ -175,6 +175,7 @@ describe("selected-document Context.dev activation", () => {
         setContextMonitorState,
       }),
       provider: makeProvider({ resumeMonitor, createMonitor }),
+      useContextChanges: true,
       userId: "user_1",
       appBaseUrl: "https://silentdiff.example",
       applicationSecret: "test-application-secret",
@@ -183,6 +184,7 @@ describe("selected-document Context.dev activation", () => {
 
     expect(result.activated).toHaveLength(1);
     expect(result.activated[0]?.monitorCreated).toBe(false);
+    expect(result.activated[0]?.monitorResumed).toBe(true);
     expect(resumeMonitor).toHaveBeenCalledWith("monitor_existing");
     expect(setContextMonitorState).toHaveBeenCalledWith("source_1", "active");
     expect(createMonitor).not.toHaveBeenCalled();

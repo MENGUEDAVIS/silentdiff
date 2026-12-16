@@ -35,8 +35,9 @@ export class ChangeStore {
   public async enqueue(tx: DbQueryClient, changeId: string, sourceId: string) {
     await tx.query(
       `INSERT INTO change_recipients (change_id, subscription_id, state, language)
-       SELECT $1, subscription_id, CASE WHEN email_alerts_enabled THEN 'pending' ELSE 'skipped' END, alert_language
-       FROM eligible_monitor_subscriptions WHERE shared_source_id = $2`,
+       SELECT $1, subscription_id, CASE WHEN u.email_alerts_enabled THEN 'pending' ELSE 'skipped' END, u.alert_language
+       FROM eligible_monitor_subscriptions e JOIN users u ON u.id=e.user_id
+       WHERE shared_source_id = $2 ORDER BY u.id FOR SHARE OF u`,
       [changeId, sourceId],
     );
   }
@@ -148,8 +149,28 @@ export class ChangeStore {
     });
     const recipients = rows.filter((r) => r.state === "pending");
     if (!recipients.length) return null;
-    const change = await this.read(changeId);
-    return change ? { change, recipients } : null;
+    try {
+      const change = await this.read(changeId);
+      if (!change) throw new Error("Missing comparison.");
+      return { change, recipients };
+    } catch {
+      // Keep unverifiable evidence out of messages and let unrelated changes proceed.
+      await this.failLeases(
+        changeId,
+        recipients.map((row) => row.leaseId),
+      );
+      return { change: null, recipients };
+    }
+  }
+
+  async failLeases(changeId: string, leaseIds: readonly string[]) {
+    await this.db.query(
+      `UPDATE change_recipients SET lease_id=NULL, attempts=attempts+1,
+         state=CASE WHEN attempts=4 THEN 'failed' ELSE 'pending' END,
+         next_attempt_at=NOW()+INTERVAL '1 minute'*POWER(2,attempts)
+       WHERE change_id=$1 AND lease_id=ANY($2::uuid[]) AND state='pending' AND attempts<5`,
+      [changeId, leaseIds],
+    );
   }
 
   public async saveSummary(

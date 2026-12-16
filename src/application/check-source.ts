@@ -3,6 +3,7 @@ import {
   type BaselineStore,
 } from "@/application/change-pipeline";
 import { PostgresMonitorState } from "@/application/postgres-monitor-state";
+import { readContextSignal } from "@/application/context-check";
 import type { AppConfig } from "@/config";
 import type { PostgresRepository, SharedSourceRecord } from "@/db/repository";
 import {
@@ -90,12 +91,51 @@ export async function checkSource(
         )
           return null;
       }
-      return captureSource(
+      const state = new PostgresMonitorState(locked, config.sessionSecret);
+      const scheduled = options.trigger === "scheduled";
+      let signal = null;
+      if (scheduled && source.usesContextChanges && !source.contextMonitorId) {
+        if (!(await locked.countActiveMonitorSubscribers(sourceId)))
+          return null;
+        if (!source.recheckAt)
+          signal = await readContextSignal(locked, config, source, now);
+      }
+
+      // Context compares Markdown. Even "unchanged" must not hide an update
+      // visible in our publisher's HTML or after an interrupted earlier run.
+      const result = await captureSource(
         source,
-        new PostgresMonitorState(locked, config.sessionSecret),
+        state,
         options.read,
         options.now,
-      );
+      ).catch(async (error: unknown) => {
+        if (scheduled)
+          await locked.contextChecks.retryIncomplete(sourceId, now);
+        throw error;
+      });
+      const pending =
+        (options.trigger === "change" ||
+          signal?.status === "changed" ||
+          (signal &&
+            (await locked.contextChecks.hashChanged(
+              sourceId,
+              signal.contentHash,
+            )))) &&
+        result.status === "no_change";
+      if (scheduled && result.status === "preserved_baseline") {
+        await locked.contextChecks.retryIncomplete(sourceId, now);
+      } else if (pending) {
+        // A CDN may still serve the old document just after a provider event.
+        // Confirm once via the publisher, without charging for a second scrape.
+        await locked.contextChecks.scheduleConfirmation(sourceId, now);
+      } else if (
+        source.recheckAt &&
+        (scheduled || result.status === "change_detected")
+      ) {
+        await locked.contextChecks.clearConfirmation(sourceId);
+      }
+      if (signal) await locked.contextChecks.record(sourceId, signal, now);
+      return result;
     },
     { reserveCapacityLock: false },
   );

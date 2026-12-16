@@ -35,6 +35,7 @@ export interface ScheduledMonitorSource {
   readonly status: "active" | "paused";
   readonly checkFrequency: "daily" | "weekly";
   readonly lastCheckedAtIso: string | null;
+  readonly recheckAt?: string | null;
   readonly expectedMarkers?: readonly string[];
 }
 
@@ -83,6 +84,7 @@ export interface RunScheduledMonitorCycleDeps {
 }
 
 export interface ScheduledMonitorCycleSummary {
+  readonly delivery?: { readonly sent: number; readonly failed: number };
   readonly ranAtIso: string;
   readonly checked: number;
   readonly changesDetected: number;
@@ -95,6 +97,14 @@ export interface ScheduledMonitorCycleSummary {
     readonly sourceId: string;
     readonly message: string;
   }[];
+}
+
+export function cycleIncomplete(summary: ScheduledMonitorCycleSummary) {
+  return Boolean(
+    summary.errors.length ||
+    summary.delivery?.failed ||
+    summary.preservedBaselines,
+  );
 }
 
 const MAX_REDIRECTS = 3;
@@ -122,6 +132,8 @@ export function isSourceDueForCheck(
   if (source.status !== "active") {
     return false;
   }
+  const confirmation = parseTimestampMs(source.recheckAt ?? null);
+  if (confirmation !== null) return confirmation <= nowUtc.getTime();
   const lastCheckedMs = parseTimestampMs(source.lastCheckedAtIso);
   if (lastCheckedMs === null) {
     return true;
@@ -464,9 +476,10 @@ export function createCronRunMonitorsHandler(
       ? await deps.runCycle()
       : await runScheduledMonitorCycle();
 
+    const incomplete = cycleIncomplete(summary);
     return {
-      status: 200,
-      body: { ok: true, summary },
+      status: incomplete ? 503 : 200,
+      body: { ok: !incomplete && !summary.skippedByKillSwitch, summary },
     };
   };
 }

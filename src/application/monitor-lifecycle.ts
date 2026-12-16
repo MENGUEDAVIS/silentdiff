@@ -1,5 +1,5 @@
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
-import { initializeContextMonitorBaseline } from "@/application/monitor-initialization";
+import { ensureMonitorBaseline } from "@/application/monitor-initialization";
 import { PostgresMonitorState } from "@/application/postgres-monitor-state";
 import type { AppConfig } from "@/config";
 import {
@@ -53,18 +53,11 @@ export async function transitionMonitor<T>(params: {
   try {
     if (activating) {
       await provider.resumeMonitor(monitorId);
-      const baseline = await repository.getSharedSourceBaseline(sourceId);
-      if (
-        baseline?.quality !== "complete_capture" ||
-        !baseline.contentHash ||
-        baseline.normalizedText === null
-      ) {
-        await initializeContextMonitorBaseline({
-          repository,
-          sourceId,
-          state: new PostgresMonitorState(repository, config.sessionSecret),
-        });
-      }
+      await ensureMonitorBaseline({
+        repository,
+        sourceId,
+        state: new PostgresMonitorState(repository, config.sessionSecret),
+      });
     } else {
       await provider.pauseMonitor(monitorId);
     }
@@ -130,7 +123,18 @@ export async function updateSubscription(params: {
         }
         if (action === "resume" && Date.parse(current.expiresAt) <= Date.now())
           throw new RepositoryError("INVALID_INPUT", "Expired subscription.");
-        if (!binding.monitorId || !["active", "paused"].includes(binding.state))
+        if (binding.usesContextChanges) {
+          if (!binding.hasSubscribers)
+            await repository.assertContextMonitorCapacity(1);
+          await ensureMonitorBaseline({
+            repository,
+            sourceId: current.sharedSourceId,
+            state: new PostgresMonitorState(repository, config.sessionSecret),
+          });
+        } else if (
+          !binding.monitorId ||
+          !["active", "paused"].includes(binding.state)
+        )
           throw new RepositoryError("INTERNAL_ERROR", "Monitor unavailable.");
       }
       const save = (monitorState?: "active" | "paused") =>

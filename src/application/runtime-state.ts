@@ -42,7 +42,12 @@ export interface UserAccountRecord {
 export interface SharedMonitoredSource {
   pausedByAdmin?: boolean;
   listedByAdmin?: boolean;
-  monitorState?: "active" | "paused" | "not_configured" | "failed";
+  monitorState?:
+    "active" | "paused" | "not_configured" | "failed" | "scheduled";
+  contextSignal?: "new" | "unchanged" | "changed" | null;
+  contextCheckedAt?: string | null;
+  contextAdded?: number | null;
+  contextRemoved?: number | null;
   id: string;
   companyName: string;
   domain: string;

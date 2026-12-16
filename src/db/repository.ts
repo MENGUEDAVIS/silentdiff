@@ -11,6 +11,7 @@ import {
 import type { DocumentCaptureRecord } from "@/domain/capture-quality";
 import type { DeterministicDiffResult } from "@/domain/diff";
 import { ChangeStore } from "@/db/changes";
+import { ContextCheckStore } from "@/db/context-changes";
 import { readAdminOverview } from "@/db/admin-overview";
 import type { AppConfig } from "@/config";
 import { randomUUID } from "node:crypto";
@@ -84,6 +85,8 @@ export interface UserRecord {
 
 export interface SharedSourceRecord {
   readonly id: string;
+  readonly usesContextChanges?: boolean;
+  readonly recheckAt?: string | null;
   readonly companyName: string;
   readonly domain: string;
   readonly logoUrl: string;
@@ -104,6 +107,8 @@ export interface SharedSourceRecord {
 
 export interface ContextMonitorBindingRecord {
   readonly pausedByAdmin: boolean;
+  readonly usesContextChanges?: boolean;
+  readonly hasSubscribers?: boolean;
   readonly sourceId: string | null;
   readonly monitorId: string | null;
   readonly watchToken: string | null;
@@ -361,6 +366,7 @@ export type UpdateSharedSourceBaselineInput = z.infer<
 >;
 
 export const SubscribeUserToSourceSchema = z.object({
+  useContextChanges: z.boolean().optional(),
   userId: z.string().trim().min(1),
   companyName: z.string().trim().min(1).max(200),
   domain: z.string().trim().max(255).default(""),
@@ -483,6 +489,8 @@ interface UserRow {
 
 interface SharedSourceRow {
   id: string;
+  uses_context_changes: boolean;
+  recheck_at: PgTimestamp | null;
   company_name: string;
   domain: string;
   logo_url: string;
@@ -663,6 +671,8 @@ function mapUser(row: UserRow): UserRecord {
 function mapSharedSource(row: SharedSourceRow): SharedSourceRecord {
   return {
     id: row.id,
+    usesContextChanges: row.uses_context_changes,
+    recheckAt: toNullableIso(row.recheck_at),
     companyName: row.company_name,
     domain: row.domain,
     logoUrl: row.logo_url,
@@ -823,6 +833,8 @@ const USER_SELECT_COLUMNS = `
 
 const SHARED_SOURCE_SELECT_COLUMNS = `
   id,
+  uses_context_changes,
+  recheck_at,
   company_name,
   domain,
   logo_url,
@@ -841,6 +853,12 @@ const SHARED_SOURCE_SELECT_COLUMNS = `
   updated_at
 `;
 
+const HAS_SUBSCRIBERS = `EXISTS (
+  SELECT 1 FROM eligible_monitor_subscriptions e WHERE e.shared_source_id=shared_sources.id
+)`;
+const ACTIVE_MONITOR = `(context_monitor_id IS NOT NULL AND context_monitor_state='active')
+  OR (uses_context_changes AND NOT paused_by_admin AND ${HAS_SUBSCRIBERS})`;
+
 export class PostgresRepository {
   constructor(
     private readonly pool: DbPool,
@@ -848,6 +866,7 @@ export class PostgresRepository {
     private readonly db: Pick<DbPool, "query" | "withTransaction"> = pool,
   ) {
     this.changes = new ChangeStore(db);
+    this.contextChecks = new ContextCheckStore(db);
     this.accountMail = new AccountMailStore(db);
     this.accountDeletion = new AccountDeletionStore(db);
     this.google = new GoogleAuthStore(db);
@@ -855,6 +874,7 @@ export class PostgresRepository {
   }
 
   public readonly changes: ChangeStore;
+  public readonly contextChecks: ContextCheckStore;
   public readonly accountMail: AccountMailStore;
   public readonly accountDeletion: AccountDeletionStore;
   public readonly google: GoogleAuthStore;
@@ -926,7 +946,7 @@ export class PostgresRepository {
         );
       }
       const { rows } = await this.db.query<{ active: number }>(
-        "SELECT COUNT(*)::int AS active FROM shared_sources WHERE context_monitor_id IS NOT NULL AND context_monitor_state='active'",
+        `SELECT COUNT(*)::int AS active FROM shared_sources WHERE ${ACTIVE_MONITOR}`,
       );
       if (!rows[0] || rows[0].active > validated.maxActiveMonitors) {
         throw new RepositoryError(
@@ -1276,18 +1296,20 @@ export class PostgresRepository {
       status: "active" | "paused";
       checkFrequency: "daily" | "weekly";
       lastCheck: PgTimestamp | null;
+      recheck: PgTimestamp | null;
       bound: boolean;
     }>(`SELECT id AS "sourceId",company_name AS "companyName",document_title AS "documentTitle",
          canonical_url AS "sourceUrl",status,check_frequency AS "checkFrequency",last_checked_at AS "lastCheck",
-         context_monitor_id IS NOT NULL AS bound
+         context_monitor_id IS NOT NULL AS bound, recheck_at AS recheck
        FROM shared_sources s
        WHERE s.context_monitor_id IS NOT NULL OR EXISTS (
          SELECT 1 FROM eligible_monitor_subscriptions e WHERE e.shared_source_id=s.id
        )
        ORDER BY last_checked_at NULLS FIRST, created_at`);
-    return rows.map(({ lastCheck, ...source }) => ({
+    return rows.map(({ lastCheck, recheck, ...source }) => ({
       ...source,
       lastCheckedAtIso: toNullableIso(lastCheck),
+      recheckAt: toNullableIso(recheck),
     }));
   }
 
@@ -1357,9 +1379,12 @@ export class PostgresRepository {
       context_webhook_secret_encrypted: string | null;
       context_monitor_state: ContextMonitorBindingRecord["state"];
       paused_by_admin: boolean;
+      uses_context_changes: boolean;
+      has_subscribers: boolean;
     }>(
       `SELECT id, context_monitor_id, context_watch_token,
-              context_webhook_secret_encrypted, context_monitor_state, paused_by_admin
+              context_webhook_secret_encrypted, context_monitor_state, paused_by_admin,
+              uses_context_changes, ${HAS_SUBSCRIBERS} AS has_subscribers
        FROM shared_sources
        WHERE canonical_url = $1`,
       [canonicalUrl],
@@ -1372,6 +1397,8 @@ export class PostgresRepository {
       encryptedWebhookSecret: row?.context_webhook_secret_encrypted ?? null,
       state: row?.context_monitor_state ?? "not_configured",
       pausedByAdmin: row?.paused_by_admin ?? false,
+      usesContextChanges: row?.uses_context_changes ?? false,
+      hasSubscribers: row?.has_subscribers ?? false,
     };
   }
 
@@ -1631,8 +1658,7 @@ export class PostgresRepository {
     const usedResult = await this.db.query<{ monitor_count: number | string }>(
       `SELECT COUNT(*) + (SELECT COUNT(*) FROM pending_monitor_creations) AS monitor_count
        FROM shared_sources
-       WHERE context_monitor_id IS NOT NULL
-         AND context_monitor_state = 'active'`,
+       WHERE ${ACTIVE_MONITOR}`,
     );
     const used = Number(usedResult.rows[0]?.monitor_count ?? Number.NaN);
     if (
@@ -1990,7 +2016,7 @@ export class PostgresRepository {
 
   // Discovery calls and scheduled checks compete for the same UTC monthly allowance.
   private async reserveCredits(input: {
-    operation: "discovery" | "monitor";
+    operation: "discovery" | "monitor" | "context_changes";
     credits: number;
     periodMonth: string;
     requestUserId?: string;
@@ -2034,16 +2060,25 @@ export class PostgresRepository {
       const usage = await tx.query<{
         used_credits: number | string;
         existing: string | null;
+        price_mismatch: boolean;
       }>(
         `SELECT COALESCE(SUM(CASE WHEN status = 'reserved' THEN credits_reserved
                  ELSE COALESCE(credits_actual, credits_reserved) END), 0) AS used_credits,
-                MAX(id::text) FILTER (WHERE operation = 'monitor' AND reference_id = $2 AND status = 'reserved') AS existing
+                BOOL_OR(credits_actual>credits_reserved) AS price_mismatch,
+                MAX(id::text) FILTER (WHERE operation = $3 AND reference_id = $2
+                  AND (status = 'reserved' OR $3 = 'context_changes')) AS existing
          FROM budget_ledger WHERE period_month = $1 AND status <> 'refunded'`,
-        [periodMonth, referenceId ?? null],
+        [periodMonth, referenceId ?? null, operation],
       );
       const used = Number(usage.rows[0]?.used_credits);
       const existing = usage.rows[0]?.existing;
+      if (operation === "context_changes" && existing)
+        throw new RepositoryError(
+          "RATE_LIMITED",
+          "A check was already reserved today.",
+        );
       if (
+        (usage.rows[0]?.price_mismatch && !existing) ||
         !Number.isSafeInteger(used) ||
         used < 0 ||
         cap <= 0 ||
@@ -2082,6 +2117,17 @@ export class PostgresRepository {
         return { reservationId, newlyReserved: !existing };
       }
       return { reservationId };
+    });
+  }
+
+  public reserveContextChangeCredits(sourceUrl: string, now: Date) {
+    const day = now.toISOString().slice(0, 10);
+    return this.reserveCredits({
+      operation: "context_changes",
+      credits: 1,
+      periodMonth: day.slice(0, 7),
+      referenceId:
+        validateAndNormalizePublicUrl(sourceUrl).configFingerprint + ":" + day,
     });
   }
 
@@ -2153,18 +2199,20 @@ export class PostgresRepository {
     );
   }
 
-  public async settleDiscoveryCredits(
+  public async settleWebCredits(
     reservationId: string,
     actualCredits: number,
   ): Promise<void> {
     const amount = parseOrThrow(z.number().int().min(0), actualCredits);
-    const result = await this.db.query(
+    // A higher-than-quoted cost is still a real charge. Keep it in the ledger
+    // and block subsequent reservations instead of silently undercounting.
+    const result = await this.db.query<{ credits_reserved: number }>(
       `UPDATE budget_ledger SET credits_actual = $2, status = 'settled'
-       WHERE id = $1 AND operation = 'discovery' AND status = 'reserved'
-         AND $2 <= credits_reserved`,
+       WHERE id = $1 AND operation IN ('discovery','context_changes') AND status = 'reserved'
+       RETURNING credits_reserved`,
       [reservationId, amount],
     );
-    if (result.rowCount !== 1) {
+    if (!result.rows[0] || amount > result.rows[0].credits_reserved) {
       throw new RepositoryError(
         "BUDGET_EXCEEDED",
         "Usage exceeds the available reservation.",
@@ -2274,6 +2322,7 @@ export class PostgresRepository {
         category: validated.category,
         canonicalUrl: normalizedUrl.canonicalUrl,
         contextMonitorId: validated.contextMonitorId ?? null,
+        useContextChanges: validated.useContextChanges,
         contextWatchToken: validated.contextWatchToken ?? null,
         contextWebhookSecretEncrypted:
           validated.contextWebhookSecretEncrypted ?? null,
@@ -2883,6 +2932,7 @@ export class PostgresRepository {
       readonly category: DocumentCategory;
       readonly canonicalUrl: string;
       readonly contextMonitorId: string | null;
+      readonly useContextChanges?: boolean;
       readonly contextWatchToken: string | null;
       readonly contextWebhookSecretEncrypted: string | null;
       readonly status: "active" | "paused";
@@ -2903,11 +2953,13 @@ export class PostgresRepository {
          context_webhook_secret_encrypted,
          context_monitor_state,
          status,
-         check_frequency
+         check_frequency,
+         uses_context_changes
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        ON CONFLICT (canonical_url)
        DO UPDATE SET
+         uses_context_changes = shared_sources.uses_context_changes OR EXCLUDED.uses_context_changes,
          context_monitor_id = COALESCE(EXCLUDED.context_monitor_id, shared_sources.context_monitor_id),
          context_watch_token = COALESCE(EXCLUDED.context_watch_token, shared_sources.context_watch_token),
          context_webhook_secret_encrypted = COALESCE(
@@ -2936,6 +2988,7 @@ export class PostgresRepository {
         params.contextMonitorId === null ? "not_configured" : "active",
         params.status,
         params.checkFrequency,
+        params.useContextChanges ?? false,
       ],
     );
     const row = result.rows[0];

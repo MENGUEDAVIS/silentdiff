@@ -22,6 +22,13 @@ export async function reconcileMonitor(
     const sourceId = binding.sourceId;
     if (!sourceId) throw new RepositoryError("NOT_FOUND", "Missing source.");
     if (options.pauseByAdmin !== undefined) {
+      if (
+        !options.pauseByAdmin &&
+        binding.usesContextChanges &&
+        binding.pausedByAdmin &&
+        binding.hasSubscribers
+      )
+        await locked.assertContextMonitorCapacity(1);
       await locked.setAdminSourcePause(sourceId, options.pauseByAdmin);
       binding = await locked.getContextMonitorBinding(sourceUrl);
     }

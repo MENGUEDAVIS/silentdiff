@@ -80,7 +80,7 @@ const RESTRICTED_PATTERNS = [
   /access denied/i,
   /cf-challenge/i,
   /just a moment\.\.\./i,
-  /enable cookies/i,
+  /(?:please |must |need to )enable cookies (?:to continue|to proceed|before (?:you )?(?:continue|proceed))/i,
   /verify you are human/i,
 ];
 
@@ -138,6 +138,12 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
     }
   }
 
+  if (text.length < 500 && /enable cookies/i.test(text)) {
+    return {
+      quality: "access_restricted",
+      diagnostics: ["Cookie challenge instead of a document."],
+    };
+  }
   for (const pat of RESTRICTED_PATTERNS) {
     if (pat.test(text) || pat.test(html)) {
       diagnostics.push(`Access restriction marker matched: ${pat.source}`);

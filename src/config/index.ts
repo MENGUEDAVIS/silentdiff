@@ -111,6 +111,7 @@ export interface AppConfig {
     readonly importPopularSources: boolean;
     readonly enableAiExplainer: boolean;
     readonly enableGoogleOAuth: boolean;
+    readonly enableContextChanges: boolean;
     readonly enableGlobalKillSwitch: boolean;
   };
 }
@@ -264,6 +265,10 @@ export function loadConfig(
       ),
       enableAiExplainer,
       enableGoogleOAuth,
+      enableContextChanges: literalFlag(
+        "ENABLE_CONTEXT_CHANGES",
+        env.ENABLE_CONTEXT_CHANGES,
+      ),
       enableGlobalKillSwitch,
     }),
   });

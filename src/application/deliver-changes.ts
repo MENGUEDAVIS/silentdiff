@@ -32,50 +32,60 @@ export async function deliverPendingChanges(
       const batch = await store.leaseBatch(id);
       if (!batch) break;
       const { change, recipients } = batch;
+      if (!change) {
+        failed += recipients.length;
+        console.error("Could not verify a comparison for delivery.");
+        break;
+      }
       for (const { subscriptionId, language, leaseId } of recipients) {
-        let summary = change.summaries[language];
-        if (!summary) {
-          const explanation = await explainInLocale({
-            ...change,
-            language,
-            explainer: options.explainer ?? createExplainerFromConfig(config),
-          });
-          summary = await store.saveSummary(id, language, explanation.summary);
-          change.summaries[language] = summary;
-        }
-        const notificationKey = `change:${id}:${subscriptionId}`;
-        // Replaying an interrupted delivery must generate an identical provider request.
-        const token = deliveryToken(
-          config.sessionSecret,
-          "unsubscribe",
-          notificationKey,
-        );
-        const to = await store.claimSend(
-          id,
-          subscriptionId,
-          leaseId,
-          hashSingleUseToken(token),
-        );
-        if (!to) continue;
-        const message = renderChangeAlertEmail({
-          ...change,
-          notificationKey,
-          to,
-          locale: language,
-          summary,
-          viewUrl: `${config.appBaseUrl}/${language}/app/changes/${id}`,
-          unsubscribeUrl: `${config.appBaseUrl}/api/unsubscribe?token=${token}&locale=${language}`,
-        });
         try {
+          let summary = change.summaries[language];
+          if (!summary) {
+            const explanation = await explainInLocale({
+              ...change,
+              language,
+              explainer: options.explainer ?? createExplainerFromConfig(config),
+            });
+            summary = await store.saveSummary(
+              id,
+              language,
+              explanation.summary,
+            );
+            change.summaries[language] = summary;
+          }
+          const notificationKey = `change:${id}:${subscriptionId}`;
+          // Replaying an interrupted delivery must generate an identical provider request.
+          const token = deliveryToken(
+            config.sessionSecret,
+            "unsubscribe",
+            notificationKey,
+          );
+          const to = await store.claimSend(
+            id,
+            subscriptionId,
+            leaseId,
+            hashSingleUseToken(token),
+          );
+          if (!to) continue;
+          const message = renderChangeAlertEmail({
+            ...change,
+            notificationKey,
+            to,
+            locale: language,
+            summary,
+            viewUrl: `${config.appBaseUrl}/${language}/app/changes/${id}`,
+            unsubscribeUrl: `${config.appBaseUrl}/api/unsubscribe?token=${token}&locale=${language}`,
+          });
           email ??= createEmailProvider(config);
           await email.send(message);
+          await store.markSent(id, subscriptionId);
+          sent++;
         } catch {
-          // The individual reservation already records the retry time and attempt limit.
+          // A claimed send already has a retry time. Only a failure before
+          // that claim still owns the lease and needs a bounded retry.
+          await store.failLeases(id, [leaseId]);
           failed++;
-          continue;
         }
-        await store.markSent(id, subscriptionId);
-        sent++;
       }
     }
   }

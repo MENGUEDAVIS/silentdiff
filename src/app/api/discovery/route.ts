@@ -144,8 +144,7 @@ export async function POST(request: Request): Promise<NextResponse> {
                   firstCall,
                 );
               providerRequested = true;
-              return (used) =>
-                repository.settleDiscoveryCredits(reservationId, used);
+              return (used) => repository.settleWebCredits(reservationId, used);
             },
           })
         : null;

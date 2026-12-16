@@ -22,7 +22,7 @@ const repo = vi.hoisted(() => ({
   withContextMonitorLocks: vi.fn(),
   beginSiteDiscovery: vi.fn(),
   reserveDiscoveryCredits: vi.fn(),
-  settleDiscoveryCredits: vi.fn(),
+  settleWebCredits: vi.fn(),
 }));
 vi.mock("@/db/runtime", () => ({ getRuntimePostgresRepository: () => repo }));
 
@@ -227,7 +227,7 @@ describe("Discovery from the publisher's website", () => {
     const result = await discover(["tos"]);
     expect(await result.json()).toMatchObject({ candidates: [] });
     expect(repo.upsertDiscoveredDocuments).not.toHaveBeenCalled();
-    expect(repo.settleDiscoveryCredits).toHaveBeenCalledTimes(2);
+    expect(repo.settleWebCredits).toHaveBeenCalledTimes(2);
   });
 
   it("does not follow an external redirect and only searches for the missing topic", async () => {
@@ -262,7 +262,7 @@ describe("Discovery from the publisher's website", () => {
       "test",
       false,
     );
-    expect(repo.settleDiscoveryCredits).toHaveBeenCalledExactlyOnceWith(
+    expect(repo.settleWebCredits).toHaveBeenCalledExactlyOnceWith(
       "reserved",
       1,
     );

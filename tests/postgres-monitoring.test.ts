@@ -16,8 +16,10 @@ import {
   reconcileMonitors,
 } from "@/application/reconcile-monitors";
 import { updateSubscription } from "@/application/monitor-lifecycle";
+import { activateSelectedDocuments } from "@/application/monitor-activation";
 import type { SubscriptionAction } from "@/domain/subscription";
 import { checkSource } from "@/application/check-source";
+import * as monitors from "@/worker/run-monitors";
 import { processStoredEvent } from "@/worker/persisted-webhooks";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -34,6 +36,9 @@ import { PostgresRepository } from "@/db/repository";
 import { loadVerifiedFixture } from "@/fixtures/registry";
 
 const database = testDatabaseUrl();
+vi.mock("node:dns/promises", () => ({
+  lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+}));
 const config = loadConfig({
   NODE_ENV: "test",
   APP_BASE_URL: "https://silentdiff.example",
@@ -102,7 +107,15 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
         provenance: "live_raw_html",
       });
     expect((await capture(v1.content)).status).toBe("initialized_baseline");
-    return { sourceId, userId, other, unverified, baselineStore, capture };
+    return {
+      sourceId,
+      userId,
+      other,
+      unverified,
+      baselineStore,
+      capture,
+      sourceUrl: source.sourceUrl,
+    };
   }
 
   it("lists only curated and domain-discovered pages and accepts a single operator insert", async () => {
@@ -955,6 +968,468 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       repo.updateInstanceSettings({ maxActiveMonitors: 1 }),
     ).rejects.toMatchObject({ code: "ACTIVE_MONITORS_EXCEED_LIMIT" });
     expect(await repo.getInstanceSettings()).toEqual(settings);
+  });
+
+  it("shares a scheduled changes source, keeps the operator quota and resumes without a second monitor", async () => {
+    const { sourceId, userId, other, sourceUrl } = await setup();
+    const remote = vi.fn(async (): Promise<never> => {
+      throw new Error("Unexpected monitor API call");
+    });
+    const provider = {
+      getActiveMonitorCount: remote,
+      createMonitor: remote,
+      resumeMonitor: remote,
+      pauseMonitor: remote,
+      deleteMonitor: remote,
+    };
+    const cfg = loadConfig({
+      NODE_ENV: "test",
+      CONTEXT_DEV_API_KEY: "test",
+      ENABLE_CONTEXT_CHANGES: "true",
+    });
+    const activate = (owner: string) =>
+      activateSelectedDocuments({
+        repository: repo,
+        userId: owner,
+        provider,
+        config: cfg,
+        documents: [
+          {
+            sourceUrl,
+            domain: new URL(sourceUrl).hostname,
+            companyName: v1.companyName,
+            documentTitle: "Pricing",
+            category: "pricing",
+          },
+        ],
+      });
+    const first = await activate(userId);
+    const next = await activate(other);
+    const one = first.activated[0],
+      two = next.activated[0];
+    if (!one || !two) throw new Error("Missing scheduled subscription");
+    expect(one).toMatchObject({
+      sourceId,
+      monitorId: null,
+      monitorCreated: false,
+    });
+    expect(two.sourceId).toBe(sourceId);
+    expect(await repo.getContextMonitorBinding(sourceUrl)).toMatchObject({
+      usesContextChanges: true,
+      hasSubscribers: true,
+      monitorId: null,
+    });
+    const set = (
+      id: string,
+      userId: string,
+      action: SubscriptionAction,
+      repository = repo,
+    ) =>
+      updateSubscription({
+        repository,
+        config: cfg,
+        provider,
+        id,
+        userId,
+        action,
+      });
+    await set(one.subscription.id, userId, "pause");
+    expect(
+      (await repo.listMonitorTargets()).some((t) => t.sourceId === sourceId),
+    ).toBe(true);
+    await set(two.subscription.id, other, "pause");
+    expect(
+      (await repo.listMonitorTargets()).some((t) => t.sourceId === sourceId),
+    ).toBe(false);
+    const { sourceId: active } = await setup();
+    await pool.query(
+      "UPDATE shared_sources SET context_monitor_id=id::text,context_monitor_state='active' WHERE id=$1",
+      [active],
+    );
+    const capped = new PostgresRepository(pool, {
+      maxActiveMonitors: 1,
+      killSwitchActive: false,
+    });
+    await expect(
+      set(one.subscription.id, userId, "resume", capped),
+    ).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+    expect((await set(one.subscription.id, userId, "resume"))?.status).toBe(
+      "active",
+    );
+    expect(remote).not.toHaveBeenCalled();
+  });
+
+  it("checks provider signals against the publisher, charges once per day and sends only a confirmed change to consenting subscribers", async () => {
+    const { sourceId, userId, other, sourceUrl } = await setup();
+    await pool.query(
+      "UPDATE users SET email_alerts_enabled=false WHERE id=$1",
+      [other],
+    );
+    await pool.query(
+      "UPDATE shared_sources SET uses_context_changes=TRUE WHERE id=$1",
+      [sourceId],
+    );
+    const cfg = loadConfig({
+      NODE_ENV: "test",
+      CONTEXT_DEV_API_KEY: "test",
+      ENABLE_CONTEXT_CHANGES: "true",
+    });
+    const start = Date.now() + 1000;
+    const day = (n: number) => new Date(start + n * 86400000);
+    const read = vi.fn(async () => ({
+      httpStatus: 200,
+      provenance: "live_raw_html" as const,
+      rawHtml: "",
+      extractedText: v1.content,
+    }));
+    const run = (now: Date, repository = repo) =>
+      checkSource(repository, cfg, sourceId, {
+        trigger: "scheduled",
+        now,
+        read,
+      });
+    const signal = (status: string, contentHash: string) =>
+      Response.json(
+        {
+          changes: {
+            requested: true,
+            success: true,
+            data: {
+              status,
+              contentHash,
+              previousScrapeAt: status === "new" ? null : v1.observedAtUtc,
+              diff: status === "changed" ? "- earlier\n+ updated" : null,
+            },
+          },
+        },
+        { headers: { "x-credits-used": "1" } },
+      );
+    const call = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("no live requests"))
+      .mockResolvedValueOnce(signal("new", v1.sha256))
+      .mockResolvedValueOnce(signal("unchanged", v1.sha256))
+      .mockResolvedValueOnce(signal("changed", v2.sha256))
+      .mockResolvedValueOnce(signal("unchanged", v2.sha256));
+    try {
+      const runs = await Promise.all([run(day(1)), run(day(1))]);
+      expect(runs.filter(Boolean)).toHaveLength(1);
+      expect(call).toHaveBeenCalledTimes(1);
+      await expect(
+        repo.reserveContextChangeCredits(sourceUrl, day(1)),
+      ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+      expect((await run(day(2)))?.status).toBe("no_change");
+      expect(read).toHaveBeenCalledTimes(2);
+      expect((await run(day(3)))?.status).toBe("no_change");
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(await repo.changes.listForUser(userId)).toHaveLength(0);
+      const target = (await repo.listMonitorTargets()).find(
+        (row) => row.sourceId === sourceId,
+      );
+      expect(target?.recheckAt).toBe(
+        new Date(day(3).getTime() + 300000).toISOString(),
+      );
+      expect(
+        (await repo.getAdminOverview()).sharedSources.find(
+          (s) => s.id === sourceId,
+        ),
+      ).toMatchObject({
+        monitorState: "scheduled",
+        contextSignal: "changed",
+        contextAdded: 1,
+        contextRemoved: 1,
+      });
+      expect(await run(new Date(day(3).getTime() + 299999))).toBeNull();
+      read.mockResolvedValue({
+        httpStatus: 200,
+        provenance: "live_raw_html",
+        rawHtml: "",
+        extractedText: v2.content,
+      });
+      expect((await run(new Date(day(3).getTime() + 300000)))?.status).toBe(
+        "change_detected",
+      );
+      expect(call).toHaveBeenCalledTimes(3);
+      expect((await repo.getSharedSource(sourceId))?.recheckAt).toBeNull();
+      const email = new LocalEmailProvider();
+      const deliver = () =>
+        deliverPendingChanges(repo, cfg, { sourceId, email });
+      expect(await deliver()).toEqual({ sent: 1, failed: 0 });
+      expect(await deliver()).toEqual({ sent: 0, failed: 0 });
+      expect(email.sent.map((m) => m.to)).toEqual([`${userId}@example.com`]);
+      expect(await repo.changes.listForUser(other)).toHaveLength(1);
+      // The provider still reports the second version. A return to the first
+      // version visible at the publisher must appear in local history.
+      read.mockResolvedValue({
+        httpStatus: 200,
+        provenance: "live_raw_html",
+        rawHtml: "",
+        extractedText: v1.content,
+      });
+      expect((await run(day(5)))?.status).toBe("change_detected");
+      expect(await repo.changes.listForUser(userId)).toHaveLength(2);
+      expect(await deliver()).toEqual({ sent: 1, failed: 0 });
+      expect(read).toHaveBeenCalledTimes(5);
+      const blocked = new PostgresRepository(pool, {
+        monthlyCreditCap: 0,
+        killSwitchActive: false,
+      });
+      expect((await run(day(6), blocked))?.status).toBe("no_change");
+      expect(call).toHaveBeenCalledTimes(4);
+      expect(read).toHaveBeenCalledTimes(6);
+      expect((await run(day(7)))?.status).toBe("no_change");
+      expect(call).toHaveBeenCalledTimes(5);
+      expect(read).toHaveBeenCalledTimes(7);
+      expect(
+        (
+          await checkSource(repo, config, sourceId, {
+            trigger: "scheduled",
+            now: day(8),
+            read,
+          })
+        )?.status,
+      ).toBe("no_change");
+      expect(call).toHaveBeenCalledTimes(5);
+      expect(read).toHaveBeenCalledTimes(8);
+      const rows = await pool.query(
+        "SELECT status,credits_actual,credits_reserved FROM budget_ledger WHERE operation='context_changes'",
+      );
+      expect(
+        rows.rows.filter(
+          (r) => r.status === "settled" && r.credits_actual === 1,
+        ),
+      ).toHaveLength(4);
+      expect(
+        rows.rows.filter(
+          (r) => r.status === "reserved" && r.credits_reserved === 1,
+        ),
+      ).toHaveLength(1);
+    } finally {
+      call.mockRestore();
+    }
+  });
+
+  it("confirms a stale webhook against the publisher once and never bills an existing monitor for a scrape", async () => {
+    const { sourceId, userId } = await setup();
+    await pool.query(
+      "UPDATE shared_sources SET context_monitor_id=id::text,context_monitor_state='active' WHERE id=$1",
+      [sourceId],
+    );
+    const deliveryId = randomUUID();
+    await repo.persistContextWebhookEvent({
+      deliveryId,
+      eventType: "change.detected",
+      sourceId,
+      watchToken: "test",
+      payloadSha256: v1.sha256,
+      payloadJson: {
+        id: deliveryId,
+        event: "change.detected",
+        created_at: v1.observedAtUtc,
+        data: { change: { id: randomUUID() } },
+      },
+    });
+    const cfg = loadConfig({
+      NODE_ENV: "test",
+      ENABLE_CONTEXT_CHANGES: "true",
+      CONTEXT_DEV_API_KEY: "test",
+    });
+    const read = vi.fn(async () => ({
+      httpStatus: 200,
+      provenance: "live_raw_html" as const,
+      rawHtml: "",
+      extractedText: v1.content,
+    }));
+    const call = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected paid check"));
+    try {
+      expect(await processStoredEvent(repo, cfg, deliveryId, read)).toBe(true);
+      expect(await processStoredEvent(repo, cfg, deliveryId, read)).toBe(true);
+      const pending = (await repo.getSharedSource(sourceId))?.recheckAt;
+      if (!pending) throw new Error("No pending confirmation");
+      expect(await repo.changes.listForUser(userId)).toHaveLength(0);
+      expect(read).toHaveBeenCalledTimes(1);
+      read.mockResolvedValue({
+        httpStatus: 200,
+        provenance: "live_raw_html",
+        rawHtml: "",
+        extractedText: v2.content,
+      });
+      read.mockResolvedValueOnce({
+        httpStatus: 429,
+        provenance: "live_raw_html",
+        rawHtml: "",
+        extractedText: "",
+      });
+      const check = (delay: number) =>
+        checkSource(repo, cfg, sourceId, {
+          trigger: "scheduled",
+          now: new Date(Date.parse(pending) + delay),
+          read,
+        });
+      expect((await check(0))?.status).toBe("preserved_baseline");
+      expect(await check(299999)).toBeNull();
+      expect((await check(300000))?.status).toBe("change_detected");
+      expect(await check(300000)).toBeNull();
+      expect((await repo.getSharedSource(sourceId))?.recheckAt).toBeNull();
+      expect(await repo.changes.listForUser(userId)).toHaveLength(1);
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(call).not.toHaveBeenCalled();
+    } finally {
+      call.mockRestore();
+    }
+  });
+
+  it("isolates a corrupted comparison and bounds retries while a second change still reaches its subscribers", async () => {
+    const { sourceId, userId, capture } = await setup();
+    await capture(v2.content);
+    const [bad] = await repo.changes.listForUser(userId);
+    if (!bad) throw new Error("Missing first comparison");
+    await capture(v1.content);
+    await pool.query(
+      "UPDATE document_snapshots SET normalized_text='damaged' WHERE id=(SELECT old_snapshot_id FROM detected_changes WHERE id=$1)",
+      [bad.id],
+    );
+    const email = new LocalEmailProvider();
+    const deliver = () =>
+      deliverPendingChanges(repo, config, { sourceId, email });
+    expect(await deliver()).toEqual({ failed: 2, sent: 2 });
+    expect(await deliver()).toEqual({ failed: 0, sent: 0 });
+    for (let attempt = 2; attempt <= 6; attempt++) {
+      await pool.query(
+        "UPDATE change_recipients SET next_attempt_at=NOW() WHERE change_id=$1",
+        [bad.id],
+      );
+      expect(await deliver()).toEqual({
+        failed: attempt <= 5 ? 2 : 0,
+        sent: 0,
+      });
+    }
+    expect(email.sent).toHaveLength(2);
+    expect(
+      (
+        await pool.query(
+          "SELECT 1 FROM change_recipients WHERE change_id=$1 AND state='failed' AND attempts=5",
+          [bad.id],
+        )
+      ).rowCount,
+    ).toBe(2);
+  });
+
+  it.each(["profile", "unsubscribe"])(
+    "does not revive pending mail after re-enabling alerts from %s",
+    async (mode) => {
+      const { userId, other, sourceId, capture } = await setup();
+      await capture(v2.content);
+      if (mode === "profile") {
+        await repo.updateUserProfile({ userId, emailAlertsEnabled: false });
+      } else {
+        const tokenHash = hashSingleUseToken(randomUUID());
+        await repo.storeAuthToken({
+          userId,
+          tokenHash,
+          purpose: "unsubscribe",
+          expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+        });
+        expect(await repo.accountMail.apply(tokenHash, "unsubscribe")).toBe(
+          true,
+        );
+      }
+      await repo.updateUserProfile({ userId, emailAlertsEnabled: true });
+      const email = new LocalEmailProvider();
+      const deliver = () =>
+        deliverPendingChanges(repo, config, { sourceId, email });
+      expect(await deliver()).toEqual({ sent: 1, failed: 0 });
+      expect(email.sent[0]?.to).toBe(`${other}@example.com`);
+      expect(await repo.changes.listForUser(userId)).toHaveLength(1);
+      await capture(v1.content);
+      expect(await deliver()).toEqual({ sent: 2, failed: 0 });
+    },
+  );
+
+  it("records actual overspend and blocks further charges for the affected period", async () => {
+    const now = new Date("2034-03-01T12:00:00Z");
+    const { reservationId } = await repo.reserveContextChangeCredits(
+      "https://example.com/a",
+      now,
+    );
+    await expect(repo.settleWebCredits(reservationId, 2)).rejects.toMatchObject(
+      { code: "BUDGET_EXCEEDED" },
+    );
+    expect(
+      (
+        await pool.query(
+          "SELECT status,credits_actual FROM budget_ledger WHERE id=$1",
+          [reservationId],
+        )
+      ).rows,
+    ).toEqual([{ status: "settled", credits_actual: 2 }]);
+    await expect(
+      repo.reserveContextChangeCredits("https://example.com/b", now),
+    ).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+  });
+
+  it("restores five-minute confirmation after prolonged failures and leaves a failed resume paused", async () => {
+    const { sourceId, userId, sourceUrl } = await setup();
+    const now = new Date();
+    const read = vi.fn(async () => ({
+      httpStatus: 200,
+      provenance: "live_raw_html" as const,
+      rawHtml: "",
+      extractedText: v1.content,
+    }));
+    for (let n = 0; n < 5; n++)
+      await repo.contextChecks.retryIncomplete(sourceId, now);
+    expect((await repo.getSharedSource(sourceId))?.recheckAt).toBe(
+      new Date(now.getTime() + 86_400_000).toISOString(),
+    );
+    await checkSource(repo, config, sourceId, { trigger: "change", read, now });
+    expect((await repo.getSharedSource(sourceId))?.recheckAt).toBe(
+      new Date(now.getTime() + 300000).toISOString(),
+    );
+    const newSource = await repo.subscribeUserToSource({
+      userId,
+      companyName: "Ex",
+      documentTitle: "Pricing",
+      category: "pricing",
+      sourceUrl: sourceUrl + "/other",
+      useContextChanges: true,
+    });
+    const id = newSource.subscription.id;
+    await updateSubscription({
+      repository: repo,
+      config,
+      userId,
+      id,
+      action: "pause",
+    });
+    const request = vi
+      .spyOn(monitors, "fetchPublicDocumentSafely")
+      .mockResolvedValue({
+        httpStatus: 429,
+        rawHtml: "",
+        extractedText: "",
+        provenance: "live_raw_html",
+      });
+    try {
+      await expect(
+        updateSubscription({
+          repository: repo,
+          config,
+          userId,
+          id,
+          action: "resume",
+        }),
+      ).rejects.toThrow("complete baseline");
+      expect(
+        (await repo.listUserSubscriptions(userId)).find((s) => s.id === id)
+          ?.status,
+      ).toBe("paused");
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it("shows legacy source icons to admins and subscribers without rewriting the source", async () => {

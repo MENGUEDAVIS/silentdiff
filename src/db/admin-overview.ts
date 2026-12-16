@@ -11,12 +11,17 @@ export async function readAdminOverview(db: DbQueryClient) {
     SELECT s.id, s.company_name AS "companyName", s.domain,
            s.logo_url AS "logoUrl", s.invert_in_dark AS "invertInDark",
            s.document_title AS "documentTitle", s.category, s.canonical_url AS "sourceUrl",
-           s.status, s.context_monitor_state AS "monitorState", s.paused_by_admin AS "pausedByAdmin", s.check_frequency AS "checkFrequency",
+           CASE WHEN s.uses_context_changes AND COUNT(u.subscription_id)=0 THEN 'paused' ELSE s.status END AS status,
+           CASE WHEN s.uses_context_changes THEN 'scheduled' ELSE s.context_monitor_state END AS "monitorState",
+           c.status AS "contextSignal", to_char(c.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "contextCheckedAt",
+           c.added_lines AS "contextAdded", c.removed_lines AS "contextRemoved",
+           s.paused_by_admin AS "pausedByAdmin", s.check_frequency AS "checkFrequency",
            COALESCE(to_char(s.last_checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), '') AS "lastCheckedAt",
            COUNT(u.subscription_id)::int AS "subscriberCount"
       FROM shared_sources s
       LEFT JOIN eligible_monitor_subscriptions u ON u.shared_source_id = s.id
-     GROUP BY s.id ORDER BY s.created_at DESC`);
+      LEFT JOIN context_change_checks c ON c.shared_source_id=s.id
+     GROUP BY s.id, c.shared_source_id ORDER BY s.created_at DESC`);
   const trends = await db.query<{
     day: string;
     users: number;

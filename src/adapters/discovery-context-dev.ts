@@ -1,3 +1,8 @@
+import {
+  ContextDevWebClient,
+  ContextWebUnavailable,
+} from "@/adapters/web-context-dev";
+export type { ContextWebOptions as ContextDevDiscoveryOptions } from "@/adapters/web-context-dev";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
@@ -79,46 +84,13 @@ const CATEGORY_PATTERNS: Readonly<Record<DocumentCategory, readonly RegExp[]>> =
     other: [/policy|policies|legal/i],
   };
 
-export interface ContextDevDiscoveryOptions {
-  readonly apiKey: string;
-  readonly baseUrl?: string;
-  readonly fetchImpl?: typeof fetch;
-  readonly reserveRequest?: () => Promise<(credits: number) => Promise<void>>;
-  readonly timeoutMs?: number;
-}
-
 export interface ContextDevDiscoveryResult {
   readonly candidates: readonly VerifiedDocumentCandidate[];
   readonly creditsUsed: number;
   readonly partial?: boolean;
 }
 
-class DiscoveryUnavailable extends Error {
-  constructor(
-    message: string,
-    readonly creditsUsed = 0,
-  ) {
-    super(message);
-  }
-}
-
-export class ContextDevDiscoveryProvider {
-  private readonly baseUrl: string;
-  private readonly fetchImpl: typeof fetch;
-  private readonly timeoutMs: number;
-
-  constructor(private readonly options: ContextDevDiscoveryOptions) {
-    if (!options.apiKey.trim()) {
-      throw new Error("Context.dev API key is required for discovery.");
-    }
-    this.baseUrl = (options.baseUrl ?? "https://api.context.dev/v1").replace(
-      /\/+$/,
-      "",
-    );
-    this.fetchImpl = options.fetchImpl ?? fetch;
-    this.timeoutMs = options.timeoutMs ?? 20_000;
-  }
-
+export class ContextDevDiscoveryProvider extends ContextDevWebClient {
   public async discover(params: {
     readonly domain: string;
     readonly categories: readonly DocumentCategory[];
@@ -163,7 +135,7 @@ export class ContextDevDiscoveryProvider {
         }
       }
     } catch (error) {
-      if (!hasResults() || !(error instanceof DiscoveryUnavailable))
+      if (!hasResults() || !(error instanceof ContextWebUnavailable))
         throw error;
       creditsUsed += error.creditsUsed;
       partial = true;
@@ -233,7 +205,7 @@ export class ContextDevDiscoveryProvider {
     });
     const parsed = SearchResponseSchema.safeParse(response.body);
     if (!parsed.success) {
-      throw new DiscoveryUnavailable(
+      throw new ContextWebUnavailable(
         "Context.dev web-search returned an unexpected response.",
         response.creditsUsed,
       );
@@ -265,7 +237,7 @@ export class ContextDevDiscoveryProvider {
     });
     const parsed = MapResponseSchema.safeParse(response.body);
     if (!parsed.success) {
-      throw new DiscoveryUnavailable(
+      throw new ContextWebUnavailable(
         "Context.dev web-map returned an unexpected response.",
         response.creditsUsed,
       );
@@ -282,96 +254,6 @@ export class ContextDevDiscoveryProvider {
       ),
       creditsUsed: response.creditsUsed,
     };
-  }
-
-  private async request(
-    pathOrUrl: string,
-    init: {
-      readonly method: "GET" | "POST";
-      readonly body?: string;
-      readonly optional?: boolean;
-    },
-  ): Promise<{ readonly body: unknown; readonly creditsUsed: number }> {
-    // Reserve before each independently billed request. Keep the reservation
-    // when an interrupted response leaves the cost unknown.
-    const settle = await this.options
-      .reserveRequest?.()
-      .catch((error: unknown) => {
-        if (
-          init.optional &&
-          error instanceof Error &&
-          "code" in error &&
-          (error.code === "BUDGET_EXCEEDED" || error.code === "RATE_LIMITED")
-        )
-          throw new DiscoveryUnavailable("Discovery reservation denied.");
-        throw error;
-      });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    try {
-      const response = await this.fetchImpl(
-        pathOrUrl.startsWith("https://")
-          ? pathOrUrl
-          : `${this.baseUrl}${pathOrUrl}`,
-        {
-          method: init.method,
-          redirect: "error",
-          headers: {
-            Authorization: `Bearer ${this.options.apiKey}`,
-            Accept: "application/json",
-            ...(init.body ? { "Content-Type": "application/json" } : {}),
-          },
-          body: init.body,
-          signal: controller.signal,
-        },
-      ).catch(() => {
-        throw new DiscoveryUnavailable("Context.dev could not be reached.");
-      });
-      if (!response.ok) {
-        if (
-          response.headers.get("x-credits-used") === "0" ||
-          (!response.headers.has("x-credits-used") &&
-            (response.status >= 500 ||
-              [400, 401, 403, 408, 429].includes(response.status)))
-        ) {
-          await settle?.(0);
-        }
-        throw new DiscoveryUnavailable(
-          `Context.dev discovery failed with HTTP ${response.status}.`,
-        );
-      }
-      const responseBody = (await response.json()) as unknown;
-      const metadataCredits =
-        typeof responseBody === "object" &&
-        responseBody !== null &&
-        "key_metadata" in responseBody &&
-        typeof responseBody.key_metadata === "object" &&
-        responseBody.key_metadata !== null &&
-        "credits_consumed" in responseBody.key_metadata
-          ? responseBody.key_metadata.credits_consumed
-          : null;
-      const headerCredits = response.headers.get("x-credits-used");
-      const creditsUsed =
-        headerCredits === null
-          ? metadataCredits
-          : /^\d+$/.test(headerCredits)
-            ? Number(headerCredits)
-            : null;
-      if (
-        typeof creditsUsed !== "number" ||
-        !Number.isSafeInteger(creditsUsed) ||
-        creditsUsed < 0 ||
-        (metadataCredits !== null && creditsUsed !== metadataCredits)
-      ) {
-        throw new Error(
-          "Context.dev discovery usage metadata is unavailable or invalid.",
-        );
-      }
-      await settle?.(creditsUsed);
-      return { body: responseBody, creditsUsed };
-    } finally {
-      clearTimeout(timer);
-    }
   }
 }
 

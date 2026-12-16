@@ -532,6 +532,45 @@ describe("Scheduled monitor worker & cron endpoint", () => {
     expect(summary.initializedBaselines).toBe(1);
   });
 
+  it("reports an incomplete check to the cron caller when the publisher rate limits the worker", async () => {
+    const runCycle = () =>
+      runScheduledMonitorCycle({
+        killSwitchActive: false,
+        baselineStore: new InMemoryBaselineStore(),
+        listSources: () => [
+          {
+            ...PRICING_SOURCE,
+            status: "active",
+            checkFrequency: "daily",
+            lastCheckedAtIso: null,
+          },
+        ],
+        fetchSourceSnapshot: async () => ({
+          httpStatus: 429,
+          rawHtml: "",
+          extractedText: "",
+          provenance: "live_raw_html",
+        }),
+      });
+    const handler = createCronRunMonitorsHandler({
+      cronSecret: "test",
+      runCycle,
+    });
+    const result = await handler(
+      new Request("https://silentdiff.example/api/cron/run-monitors", {
+        method: "POST",
+        headers: { Authorization: "Bearer test" },
+      }),
+    );
+    expect(result).toMatchObject({
+      status: 503,
+      body: {
+        ok: false,
+        summary: { preservedBaselines: 1, changesDetected: 0 },
+      },
+    });
+  });
+
   it("protects POST /api/cron/run-monitors with constant-time Bearer CRON_SECRET", async () => {
     const runCycleSpy = vi.fn().mockResolvedValue({
       ranAtIso: "2026-12-06T12:00:00Z",

@@ -57,46 +57,58 @@ describe("Context.dev monitor baseline initialization", () => {
     });
   });
 
-  it("pauses the monitor and subscription when no complete initial baseline can be captured", async () => {
-    const pauseMonitor = vi.fn(async () => {});
-    const setContextMonitorState = vi.fn(async () => {});
-    const mutateUserSubscription = vi.fn(async () => subscription);
-    const state = {
-      getBaseline: vi.fn(async () => null),
-      saveBaseline: vi.fn(async () => {}),
-      markLastChecked: vi.fn(async () => {}),
-      listSubscribersForSource: vi.fn(async () => []),
-    };
-    const repository = {
-      getSharedSource: async () => source,
-      getSharedSourceBaseline: async () => null,
-      setContextMonitorState,
-      mutateUserSubscription,
-    };
-    const activation: MonitorActivationSuccess = {
-      sourceUrl: source.canonicalUrl,
-      subscription,
-      sourceId: source.id,
-      monitorId: "monitor_1",
-      monitorCreated: true,
-    };
+  it.each(["created", "resumed", "shared"])(
+    "isolates an incomplete first capture for a %s monitor",
+    async (kind) => {
+      const pauseMonitor = vi.fn(async () => {});
+      const setContextMonitorState = vi.fn(async () => {});
+      const mutateUserSubscription = vi.fn(async () => subscription);
+      const state = {
+        getBaseline: vi.fn(async () => null),
+        saveBaseline: vi.fn(async () => {}),
+        markLastChecked: vi.fn(async () => {}),
+        listSubscribersForSource: vi.fn(async () => []),
+      };
+      const repository = {
+        getSharedSource: async () => source,
+        getSharedSourceBaseline: async () => null,
+        setContextMonitorState,
+        mutateUserSubscription,
+      };
+      const activation: MonitorActivationSuccess = {
+        sourceUrl: source.canonicalUrl,
+        subscription,
+        sourceId: source.id,
+        monitorId: "monitor_1",
+        monitorCreated: kind === "created",
+        monitorResumed: kind === "resumed",
+      };
 
-    await expect(
-      initializeActivatedMonitorBaseline({
-        repository,
-        state,
-        provider: { pauseMonitor },
-        activation,
+      await expect(
+        initializeActivatedMonitorBaseline({
+          repository,
+          state,
+          provider: { pauseMonitor },
+          activation,
+          userId: subscription.userId,
+        }),
+      ).rejects.toThrow("A complete baseline could not be established");
+
+      if (kind !== "shared") {
+        expect(pauseMonitor).toHaveBeenCalledWith("monitor_1");
+        expect(setContextMonitorState).toHaveBeenCalledWith(
+          source.id,
+          "paused",
+        );
+      } else {
+        expect(pauseMonitor).not.toHaveBeenCalled();
+        expect(setContextMonitorState).not.toHaveBeenCalled();
+      }
+      expect(mutateUserSubscription).toHaveBeenCalledWith({
+        id: subscription.id,
         userId: subscription.userId,
-      }),
-    ).rejects.toThrow("A complete baseline could not be established");
-
-    expect(pauseMonitor).toHaveBeenCalledWith("monitor_1");
-    expect(setContextMonitorState).toHaveBeenCalledWith(source.id, "paused");
-    expect(mutateUserSubscription).toHaveBeenCalledWith({
-      id: subscription.id,
-      userId: subscription.userId,
-      action: "pause",
-    });
-  });
+        action: "pause",
+      });
+    },
+  );
 });

@@ -12,6 +12,7 @@ import {
   reconcileMonitors,
 } from "@/application/reconcile-monitors";
 import { runConfiguredCycle } from "@/worker/scheduler";
+import { cycleIncomplete } from "@/worker/run-monitors";
 import {
   addCatalogueSource,
   getAdminAnalytics,
@@ -419,10 +420,7 @@ export async function POST(request: Request) {
       if (probeParsed.data.action === "run_monitor_cycle") {
         const summary = await runConfiguredCycle(auth.config);
         return NextResponse.json({
-          ok:
-            !summary.skippedByKillSwitch &&
-            !summary.errors.length &&
-            !summary.delivery.failed,
+          ok: !summary.skippedByKillSwitch && !cycleIncomplete(summary),
           summary,
         });
       }

@@ -35,8 +35,9 @@ export interface MonitorActivationSuccess {
   readonly sourceUrl: string;
   readonly subscription: UserSubscriptionRecord;
   readonly sourceId: string;
-  readonly monitorId: string;
+  readonly monitorId: string | null;
   readonly monitorCreated: boolean;
+  readonly monitorResumed?: boolean;
 }
 
 export interface MonitorActivationFailure {
@@ -69,6 +70,7 @@ export async function activateMonitorsForUser(params: {
   readonly userId: string;
   readonly appBaseUrl: string;
   readonly applicationSecret: string;
+  readonly useContextChanges?: boolean;
   readonly documents: readonly MonitorActivationDocument[];
 }): Promise<{
   readonly activated: readonly MonitorActivationSuccess[];
@@ -102,16 +104,24 @@ export async function activateMonitorsForUser(params: {
         "KILL_SWITCH_ACTIVE",
         "This source is paused by an administrator.",
       );
-    bindings.push({ document, binding });
+    const useContextChanges =
+      !binding.monitorId &&
+      Boolean(binding.usesContextChanges || params.useContextChanges);
+    bindings.push({ document, binding, useContextChanges });
   }
-  const newMonitorCount = bindings.filter(
-    ({ binding }) => binding.monitorId === null || binding.state === "paused",
-  ).length;
-  await params.repository.assertContextMonitorCapacity(newMonitorCount);
+  const newMonitors = bindings.filter(({ binding, useContextChanges }) =>
+    useContextChanges
+      ? !(binding.usesContextChanges && binding.hasSubscribers)
+      : !binding.monitorId || binding.state === "paused",
+  );
+  await params.repository.assertContextMonitorCapacity(newMonitors.length);
 
-  if (newMonitorCount > 0) {
+  const upstreamCount = newMonitors.filter(
+    (item) => !item.useContextChanges,
+  ).length;
+  if (upstreamCount > 0) {
     const upstream = await params.provider.getActiveMonitorCount();
-    if (upstream.used + newMonitorCount > upstream.limit) {
+    if (upstream.used + upstreamCount > upstream.limit) {
       throw new RepositoryError(
         "BUDGET_EXCEEDED",
         "Context.dev has reached its active monitor limit.",
@@ -120,7 +130,7 @@ export async function activateMonitorsForUser(params: {
   }
 
   const activated: MonitorActivationSuccess[] = [];
-  for (const { document, binding } of bindings) {
+  for (const { document, binding, useContextChanges } of bindings) {
     let creation: { watchToken: string; newlyReserved: boolean } | undefined;
     let providerMonitorId: string | undefined;
     let resumedMonitorId: string | undefined;
@@ -161,7 +171,7 @@ export async function activateMonitorsForUser(params: {
             "active",
           );
         }
-      } else {
+      } else if (!useContextChanges) {
         watchToken = `watch_${randomBytes(24).toString("hex")}`;
         const reservation = await params.repository.reserveMonitorCredits(
           document.sourceUrl,
@@ -208,7 +218,8 @@ export async function activateMonitorsForUser(params: {
         sourceUrl: document.sourceUrl,
         logoUrl: document.logoUrl,
         invertInDark: document.invertInDark,
-        contextMonitorId,
+        contextMonitorId: contextMonitorId ?? undefined,
+        useContextChanges,
         contextWatchToken: watchToken ?? undefined,
         contextWebhookSecretEncrypted: encryptedWebhookSecret ?? undefined,
       });
@@ -218,6 +229,7 @@ export async function activateMonitorsForUser(params: {
         sourceId: result.sharedSource.id,
         monitorId: contextMonitorId,
         monitorCreated,
+        monitorResumed: Boolean(resumedMonitorId),
       });
     } catch (error) {
       if (creation && providerMonitorId) {
@@ -335,6 +347,7 @@ export async function activateSelectedDocuments(params: {
         documents,
         appBaseUrl: config.appBaseUrl,
         applicationSecret: config.sessionSecret,
+        useContextChanges: config.flags.enableContextChanges,
       });
       const state = new PostgresMonitorState(repository, config.sessionSecret);
       const activated: MonitorActivationSuccess[] = [];

@@ -2,7 +2,7 @@ import { loadConfig } from "@/config";
 import { createDbPool } from "@/db/pool";
 import { PostgresRepository } from "@/db/repository";
 import { runPersistentMonitorCycle } from "@/worker/persistent-cycle";
-import { parseWorkerCliArgs } from "@/worker/run-monitors";
+import { cycleIncomplete, parseWorkerCliArgs } from "@/worker/run-monitors";
 import { startScheduler } from "@/worker/scheduler";
 
 async function runCli() {
@@ -21,7 +21,7 @@ async function runCli() {
       config,
     );
     process.stdout.write(`${JSON.stringify(report)}\n`);
-    if (report.errors.length || report.delivery.failed) process.exitCode = 1;
+    if (cycleIncomplete(report)) process.exitCode = 1;
   } finally {
     await db.end();
   }

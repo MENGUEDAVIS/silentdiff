@@ -965,6 +965,42 @@ export function AdminConsoleClient(props: {
                             {s.sourceUrl} ·{" "}
                             {isFr ? "Dernière vérification" : "Last check"} ·{" "}
                             {displayDate(s.lastCheckedAt, props.locale)}
+                            {s.monitorState === "scheduled" && (
+                              <div>
+                                {isFr
+                                  ? "Vérification planifiée par SilentDiff"
+                                  : "Scheduled by SilentDiff"}
+                                {s.contextSignal && s.contextCheckedAt && (
+                                  <>
+                                    {" "}
+                                    ·{" "}
+                                    {isFr
+                                      ? "Dernier signal Context.dev"
+                                      : "Last Context.dev signal"}{" "}
+                                    (
+                                    {displayDate(
+                                      s.contextCheckedAt,
+                                      props.locale,
+                                    )}
+                                    ) ·{" "}
+                                    {s.contextSignal === "new"
+                                      ? isFr
+                                        ? "première lecture"
+                                        : "first check"
+                                      : s.contextSignal === "changed"
+                                        ? isFr
+                                          ? "écart à vérifier"
+                                          : "difference reported"
+                                        : isFr
+                                          ? "identique"
+                                          : "unchanged"}
+                                    {s.contextAdded != null &&
+                                      s.contextRemoved != null &&
+                                      ` (+${s.contextAdded} / −${s.contextRemoved})`}
+                                  </>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </div>

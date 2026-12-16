@@ -22,6 +22,26 @@ describe("Capture quality model & baseline integrity guard", () => {
     diagnostics: ["Complete capture verified."],
   });
 
+  it("distinguishes a cookie policy from a cookie challenge", () => {
+    const assess = (text: string) =>
+      assessCaptureQuality({
+        extractedText: text,
+        rawHtml: `<article>${text}</article>`,
+        httpStatus: 200,
+        provenance: "live_raw_html",
+      }).quality;
+    expect(assess("Please enable cookies to continue")).toBe(
+      "access_restricted",
+    );
+    expect(
+      assess(
+        "You can enable cookies in your browser settings. You may also delete previously saved cookies at any time. ".repeat(
+          10,
+        ),
+      ),
+    ).toBe("complete_capture");
+  });
+
   it("distinguishes a login screen returning HTTP 200 from a policy with a sign-in menu", () => {
     const page = {
       rawHtml:
