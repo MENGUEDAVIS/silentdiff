@@ -21,6 +21,7 @@ export async function generateMetadata({
   const { locale } = await params;
   return {
     title: locale === "fr" ? "Tableau de bord" : "Workspace",
+    referrer: "strict-origin",
     robots: { index: false, follow: false },
   };
 }

@@ -1,8 +1,15 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { NextConfig } from "next";
+import { unstable_getResponseFromNextConfig } from "next/experimental/testing/server";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import LoginPage from "@/app/[locale]/login/page";
+import LoginPage, {
+  generateMetadata as loginMetadata,
+} from "@/app/[locale]/login/page";
+import { generateMetadata as workspaceMetadata } from "@/app/[locale]/app/page";
+import { generateMetadata as forgotMetadata } from "@/app/[locale]/forgot-password/page";
+import { generateMetadata as resetMetadata } from "@/app/[locale]/reset-password/page";
 import { POST as startGoogle } from "@/app/api/auth/google/start/route";
 import { WorkspaceClient } from "@/components/WorkspaceClient";
 import { authDestination } from "@/application/auth-destination";
@@ -12,6 +19,17 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const clientSecret = randomBytes(32).toString("base64url");
 const origin = "https://silentdiff.example";
+
+async function pagePolicy(path: string) {
+  const { default: nextConfig } = await vi.importActual<{
+    default: NextConfig;
+  }>("../next.config.mjs");
+  const response = await unstable_getResponseFromNextConfig({
+    url: origin + path,
+    nextConfig,
+  });
+  return response.headers.get("referrer-policy");
+}
 
 function renderProfile(options: {
   linked: boolean;
@@ -86,6 +104,48 @@ describe("Google sign-in entry points", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+
+  it.each(["fr", "en"])(
+    "restores the form origin after navigating out of password recovery in %s",
+    async (locale) => {
+      const props = { params: Promise.resolve({ locale }) };
+      expect(await pagePolicy(`/${locale}/login`)).toBe("strict-origin");
+      for (const page of ["forgot-password", "reset-password"]) {
+        expect(await pagePolicy(`/${locale}/${page}`)).toBe("no-referrer");
+      }
+      for (const recovery of [forgotMetadata, resetMetadata]) {
+        expect((await recovery(props)).referrer).toBe("no-referrer");
+      }
+      for (const entry of [loginMetadata, workspaceMetadata]) {
+        expect((await entry(props)).referrer).toBe("strict-origin");
+      }
+    },
+  );
+
+  it("omits referrers on OAuth redirects and unsubscribe links", async () => {
+    for (const path of [
+      "/api/auth/google/start",
+      "/api/auth/google/callback",
+      "/api/unsubscribe",
+    ]) {
+      expect(await pagePolicy(path)).toBe("no-referrer");
+    }
+  });
+
+  it.each(["null", undefined])(
+    "rejects a Google form submission with an opaque or missing origin (%s)",
+    async (originHeader) => {
+      const response = await startGoogle(
+        new Request(origin + "/api/auth/google/start", {
+          method: "POST",
+          headers: originHeader ? { origin: originHeader } : {},
+          body: new URLSearchParams({ mode: "login", locale: "fr" }),
+        }),
+      );
+      expect(response.status).toBe(403);
+      expect(response.headers.has("set-cookie")).toBe(false);
+    },
+  );
 
   it.each(["fr", "en"] as const)(
     "shows real account controls and explicit alert consent in %s",

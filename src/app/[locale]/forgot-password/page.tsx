@@ -11,6 +11,7 @@ export async function generateMetadata({
   const { locale } = await params;
   return {
     title: locale === "fr" ? "Mot de passe oublié" : "Forgot password",
+    referrer: "no-referrer",
     robots: { index: false, follow: false },
   };
 }
@@ -181,9 +182,9 @@ export default async function ForgotPasswordPage({
               textAlign: "center",
             }}
           >
-            <Link href={`/${safeLocale}/login`} style={{ fontWeight: 600 }}>
+            <a href={`/${safeLocale}/login`} style={{ fontWeight: 600 }}>
               {isFr ? "Retour à la connexion" : "Back to sign in"}
-            </Link>
+            </a>
           </p>
         </div>
       </section>

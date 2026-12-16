@@ -16,6 +16,7 @@ export async function generateMetadata({
   const { locale } = await params;
   return {
     title: locale === "fr" ? "Connexion" : "Sign in",
+    referrer: "strict-origin",
     robots: { index: false, follow: false },
   };
 }
