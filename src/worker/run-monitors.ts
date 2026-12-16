@@ -16,8 +16,8 @@ import {
   listSharedSources,
 } from "@/application/runtime-state";
 import type { CaptureProvenance } from "@/domain/capture-quality";
+import { nextCheckTime, parseTimestampMs } from "@/domain/check-schedule";
 import {
-  MS_PER_DAY,
   transitionSubscription,
   type SubscriptionStatus,
 } from "@/domain/subscription";
@@ -110,18 +110,6 @@ export function cycleIncomplete(summary: ScheduledMonitorCycleSummary) {
 const MAX_REDIRECTS = 3;
 const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 
-function parseTimestampMs(raw: string | null): number | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  // Support both ISO-8601 and runtime-state format "YYYY-MM-DD HH:mm UTC"
-  const normalized = trimmed.endsWith(" UTC")
-    ? `${trimmed.slice(0, -4).replace(" ", "T")}:00Z`
-    : trimmed;
-  const parsed = Date.parse(normalized);
-  return Number.isNaN(parsed) ? null : parsed;
-}
-
 /**
  * Determines whether an active shared source is due for a scheduled check.
  */
@@ -132,15 +120,8 @@ export function isSourceDueForCheck(
   if (source.status !== "active") {
     return false;
   }
-  const confirmation = parseTimestampMs(source.recheckAt ?? null);
-  if (confirmation !== null) return confirmation <= nowUtc.getTime();
-  const lastCheckedMs = parseTimestampMs(source.lastCheckedAtIso);
-  if (lastCheckedMs === null) {
-    return true;
-  }
-  const intervalMs =
-    source.checkFrequency === "weekly" ? 7 * MS_PER_DAY : MS_PER_DAY;
-  return nowUtc.getTime() - lastCheckedMs >= intervalMs;
+  const next = nextCheckTime(source);
+  return next === null || next <= nowUtc.getTime();
 }
 
 /**

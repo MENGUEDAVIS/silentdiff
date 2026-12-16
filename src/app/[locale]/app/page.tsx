@@ -111,11 +111,15 @@ export default async function AuthenticatedWorkspacePage({
             : null
       }
       initialError={
-        error === "invalid_verify_token"
+        error === "alerts_unconfirmed"
           ? safeLocale === "fr"
-            ? "Ce lien de vérification est invalide, expiré ou appartient à un autre compte."
-            : "This verification link is invalid, expired, or belongs to a different account."
-          : googleMessage(error, safeLocale)
+            ? "Le suivi est actif. Vérifiez l’activation des alertes dans votre profil."
+            : "Monitoring is active. Check your email preferences in your profile."
+          : error === "invalid_verify_token"
+            ? safeLocale === "fr"
+              ? "Ce lien de vérification est invalide, expiré ou appartient à un autre compte."
+              : "This verification link is invalid, expired, or belongs to a different account."
+            : googleMessage(error, safeLocale)
       }
     />
   );

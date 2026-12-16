@@ -241,6 +241,11 @@ export default async function LocalizedHomePage({
               locale={locale}
               demo={config.demoMode}
               role={session?.role}
+              emailAlertsEnabled={
+                session && "emailAlertsEnabled" in session
+                  ? session.emailAlertsEnabled
+                  : false
+              }
               initialDomain={initialDomain || "stripe.com"}
               initialDirect={direct}
               initialCategories={categories}

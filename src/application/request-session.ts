@@ -116,6 +116,7 @@ export async function requestSession(
   if (options.checkAccount && session?.role === "user") {
     const profile = await getUserAuthStore().getUserProfile(session.userId);
     if (!profile || profile.email !== session.email) return null;
+    return { ...session, emailAlertsEnabled: profile.emailAlertsEnabled };
   }
   return session;
 }

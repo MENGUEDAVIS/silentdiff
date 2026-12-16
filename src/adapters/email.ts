@@ -327,6 +327,67 @@ export function renderPasswordResetEmail(params: {
   };
 }
 
+export function renderMonitoringEmail(
+  params: {
+    notificationKey: string;
+    to: string;
+    locale: Locale;
+    workspaceUrl: string;
+  } & (
+    | { kind: "test" }
+    | { kind: "failure"; hostname: string; unsubscribeUrl: string }
+  ),
+): EmailMessage {
+  const fr = params.locale === "fr";
+  const test = params.kind === "test";
+  const subject = test
+    ? fr
+      ? "SilentDiff · Test de réception"
+      : "SilentDiff · Email test"
+    : fr
+      ? "SilentDiff · Vérification impossible"
+      : "SilentDiff · Unable to check a page";
+  const body = test
+    ? fr
+      ? "Vous avez demandé ce test depuis votre profil. Il ne signale aucun changement et ne modifie pas vos préférences."
+      : "You requested this test from your profile. It reports no document change and leaves your preferences untouched."
+    : fr
+      ? `Nous n’avons pas réussi à lire une page de ${params.hostname} après plusieurs tentatives. Nous gardons la dernière version fiable et réessaierons automatiquement. Vérifiez dans vos suivis que l’adresse est toujours la bonne.`
+      : `We couldn't read a page on ${params.hostname} after several attempts. We kept the last reliable copy and will retry automatically. Open your watches to check that the address is still correct.`;
+  const footer = fr ? "Se désabonner des alertes" : "Unsubscribe from alerts";
+  const unsubscribeUrl = test ? undefined : params.unsubscribeUrl;
+  return {
+    notificationKey: params.notificationKey,
+    to: params.to,
+    locale: params.locale,
+    subject,
+    unsubscribeUrl,
+    text: [
+      subject,
+      body,
+      params.workspaceUrl,
+      ...(unsubscribeUrl ? [footer, unsubscribeUrl] : []),
+    ].join("\n\n"),
+    html: renderEmailShell({
+      locale: params.locale,
+      title: subject,
+      preheader: body,
+      bodyHtml: `<p>${escapeHtml(body)}</p>`,
+      ctaLabel: test
+        ? fr
+          ? "Mon profil"
+          : "My profile"
+        : fr
+          ? "Voir mes suivis"
+          : "View my watches",
+      ctaUrl: params.workspaceUrl,
+      footerHtml: unsubscribeUrl
+        ? `<a href="${escapeHtml(unsubscribeUrl)}">${footer}</a>`
+        : "SilentDiff",
+    }),
+  };
+}
+
 export function renderDeletionCode(params: {
   notificationKey: string;
   to: string;

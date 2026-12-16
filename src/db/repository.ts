@@ -11,6 +11,7 @@ import {
 import type { DocumentCaptureRecord } from "@/domain/capture-quality";
 import type { DeterministicDiffResult } from "@/domain/diff";
 import { ChangeStore } from "@/db/changes";
+import { MonitorNoticeStore } from "@/db/monitor-notices";
 import { ContextCheckStore } from "@/db/context-changes";
 import { readAdminOverview } from "@/db/admin-overview";
 import type { AppConfig } from "@/config";
@@ -87,6 +88,7 @@ export interface SharedSourceRecord {
   readonly id: string;
   readonly usesContextChanges?: boolean;
   readonly recheckAt?: string | null;
+  readonly lastFailedAt?: string | null;
   readonly companyName: string;
   readonly domain: string;
   readonly logoUrl: string;
@@ -188,6 +190,9 @@ export interface UserSubscriptionWithSourceRecord extends UserSubscriptionRecord
   readonly canonicalUrl: string;
   readonly sourceStatus: "active" | "paused";
   readonly lastCheckedAt: string | null;
+  readonly lastFailedAt: string | null;
+  readonly checkFrequency: "daily" | "weekly";
+  readonly recheckAt: string | null;
 }
 
 export interface DocumentSnapshotRecord {
@@ -306,7 +311,7 @@ export const CreateUserSchema = z.object({
   passwordHash: z.string().min(1).nullable().default(null),
   preferredLocale: LocaleSchema.default("en"),
   alertLanguage: LocaleSchema.default("fr"),
-  emailAlertsEnabled: z.boolean().default(true),
+  emailAlertsEnabled: z.boolean().default(false),
   emailVerified: z.boolean().default(false),
 });
 
@@ -491,6 +496,7 @@ interface SharedSourceRow {
   id: string;
   uses_context_changes: boolean;
   recheck_at: PgTimestamp | null;
+  last_failed_at: PgTimestamp | null;
   company_name: string;
   domain: string;
   logo_url: string;
@@ -544,6 +550,9 @@ interface UserSubscriptionWithSourceRow extends UserSubscriptionRow {
   canonical_url: string;
   source_status: "active" | "paused";
   last_checked_at: PgTimestamp | null;
+  last_failed_at: PgTimestamp | null;
+  check_frequency: "daily" | "weekly";
+  recheck_at: PgTimestamp | null;
 }
 
 interface DocumentSnapshotRow {
@@ -673,6 +682,7 @@ function mapSharedSource(row: SharedSourceRow): SharedSourceRecord {
     id: row.id,
     usesContextChanges: row.uses_context_changes,
     recheckAt: toNullableIso(row.recheck_at),
+    lastFailedAt: toNullableIso(row.last_failed_at),
     companyName: row.company_name,
     domain: row.domain,
     logoUrl: row.logo_url,
@@ -737,6 +747,9 @@ function mapUserSubscriptionWithSource(
     canonicalUrl: row.canonical_url,
     sourceStatus: row.source_status,
     lastCheckedAt: toNullableIso(row.last_checked_at),
+    lastFailedAt: toNullableIso(row.last_failed_at),
+    checkFrequency: row.check_frequency,
+    recheckAt: toNullableIso(row.recheck_at),
   };
 }
 
@@ -835,6 +848,7 @@ const SHARED_SOURCE_SELECT_COLUMNS = `
   id,
   uses_context_changes,
   recheck_at,
+  last_failed_at,
   company_name,
   domain,
   logo_url,
@@ -853,6 +867,14 @@ const SHARED_SOURCE_SELECT_COLUMNS = `
   updated_at
 `;
 
+// An expired watch stops being eligible immediately, even between worker cycles.
+const WATCH_COLUMNS = `us.id,us.user_id,us.shared_source_id,
+  CASE WHEN us.status IN ('active','expiring','paused') AND us.expires_at<=NOW()
+    THEN 'expired' ELSE us.status END AS status,
+  us.expires_at,us.created_at,us.updated_at,ss.company_name,ss.domain,ss.logo_url,
+  ss.invert_in_dark,ss.document_title,ss.category,ss.canonical_url,
+  ss.status AS source_status,ss.last_checked_at,ss.last_failed_at,ss.check_frequency,ss.recheck_at`;
+
 const HAS_SUBSCRIBERS = `EXISTS (
   SELECT 1 FROM eligible_monitor_subscriptions e WHERE e.shared_source_id=shared_sources.id
 )`;
@@ -867,6 +889,7 @@ export class PostgresRepository {
   ) {
     this.changes = new ChangeStore(db);
     this.contextChecks = new ContextCheckStore(db);
+    this.monitorNotices = new MonitorNoticeStore(db);
     this.accountMail = new AccountMailStore(db);
     this.accountDeletion = new AccountDeletionStore(db);
     this.google = new GoogleAuthStore(db);
@@ -875,6 +898,7 @@ export class PostgresRepository {
 
   public readonly changes: ChangeStore;
   public readonly contextChecks: ContextCheckStore;
+  public readonly monitorNotices: MonitorNoticeStore;
   public readonly accountMail: AccountMailStore;
   public readonly accountDeletion: AccountDeletionStore;
   public readonly google: GoogleAuthStore;
@@ -2447,10 +2471,7 @@ export class PostgresRepository {
         );
       }
       const result = await tx.query<UserSubscriptionWithSourceRow>(
-        `SELECT us.id, us.user_id, us.shared_source_id, us.status, us.expires_at,
-           us.created_at, us.updated_at, ss.company_name, ss.domain, ss.logo_url,
-           ss.invert_in_dark, ss.document_title, ss.category, ss.canonical_url,
-           ss.status AS source_status, ss.last_checked_at
+        `SELECT ${WATCH_COLUMNS}
          FROM user_subscriptions us JOIN shared_sources ss ON ss.id=us.shared_source_id
          WHERE us.id=$1 AND us.user_id=$2`,
         [id, userId],
@@ -2471,23 +2492,7 @@ export class PostgresRepository {
   ): Promise<readonly UserSubscriptionWithSourceRecord[]> {
     const id = parseOrThrow(z.string().trim().min(1), userId);
     const result = await this.db.query<UserSubscriptionWithSourceRow>(
-      `SELECT
-         us.id,
-         us.user_id,
-         us.shared_source_id,
-         us.status,
-         us.expires_at,
-         us.created_at,
-         us.updated_at,
-         ss.company_name,
-         ss.domain,
-         ss.logo_url,
-         ss.invert_in_dark,
-         ss.document_title,
-         ss.category,
-         ss.canonical_url,
-         ss.status AS source_status,
-         ss.last_checked_at
+      `SELECT ${WATCH_COLUMNS}
        FROM user_subscriptions us
        INNER JOIN shared_sources ss ON ss.id = us.shared_source_id
        WHERE us.user_id = $1

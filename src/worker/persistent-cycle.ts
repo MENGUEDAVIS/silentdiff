@@ -1,4 +1,5 @@
 import { deliverAccountMail } from "@/application/account-mail";
+import { deliverMonitorNotices } from "@/application/monitor-notices";
 import { checkSource } from "@/application/check-source";
 import { deliverPendingChanges } from "@/application/deliver-changes";
 import type { LifecycleProvider } from "@/application/monitor-lifecycle";
@@ -71,9 +72,16 @@ export async function runPersistentMonitorCycle(
       }),
   });
   const delivery = await deliverPendingChanges(repository, config);
+  const notices = await deliverMonitorNotices(repository, config);
+  if (notices.failed)
+    errors.push({
+      sourceId: "notices",
+      message: "Could not deliver a monitoring warning.",
+    });
   return {
     ...report,
     webhookRetries,
+    notices,
     expiredSubscriptions: expired.length,
     delivery,
     errors: [...errors, ...report.errors],

@@ -38,7 +38,7 @@ export const legalEN: LegalDocuments = {
         paragraphs: [
           "The hosted service is currently free. Watches run for a limited time. Check the expiry date in your workspace. You can pause, resume, cancel or manually renew a watch. Expiry never triggers a charge. Any future paid offer would require your agreement to its price and terms first.",
           "We check periodically, usually once a day. Quotas may limit new searches and watches. A blocked request, redirect, script-dependent page or outage can delay or prevent a capture. A change that the publisher reverses between checks can go unnoticed.",
-          "The first check sends no alert. Turn on emails in your profile for subsequent changes. You can turn them off without stopping your watches. Messages may be delayed or filtered. We can still send account messages such as a recovery link.",
+          "The first check sets a baseline. You can opt in to emails about changes and repeated check failures when you add a watch or in your profile. You can test or turn off emails without stopping your watches. Messages may be delayed or filtered. Account recovery links remain available.",
         ],
       },
       {

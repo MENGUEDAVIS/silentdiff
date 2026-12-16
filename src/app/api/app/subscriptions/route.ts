@@ -1,4 +1,5 @@
 import { UnsafeUrlError } from "@/domain/url";
+import { isSameOriginJson } from "@/application/http";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
@@ -24,6 +25,7 @@ import { getRuntimePostgresRepository } from "@/db/runtime";
 import { toLiveSubscription } from "@/application/subscription-view";
 
 const CreateSubSchema = z.object({
+  enableEmailAlerts: z.literal(true).optional(),
   companyName: z.string().trim().min(1).max(120),
   domain: z.string().trim().max(200).optional().default(""),
   documentTitle: z.string().trim().min(1).max(160),
@@ -106,6 +108,11 @@ export async function POST(request: Request) {
 
   try {
     const config = loadConfig();
+    if (
+      parsed.data.enableEmailAlerts &&
+      !isSameOriginJson(request, config.appBaseUrl)
+    )
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     const icon = resolveCompanyIcon(parsed.data.sourceUrl);
     if (!config.demoMode) {
       if (!config.contextDevApiKey) {
@@ -131,6 +138,7 @@ export async function POST(request: Request) {
         provider,
         userId: session.userId,
         config,
+        enableEmailAlerts: parsed.data.enableEmailAlerts,
         documents: [document],
       });
       const activated = result.activated[0];
@@ -152,7 +160,10 @@ export async function POST(request: Request) {
         );
       }
       return NextResponse.json(
-        { subscription: toLiveSubscription(subscription) },
+        {
+          subscription: toLiveSubscription(subscription),
+          alertsEnabled: result.alertsEnabled,
+        },
         { status: 201 },
       );
     }

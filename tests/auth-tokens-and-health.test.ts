@@ -15,6 +15,7 @@ import {
   authenticateAdmin,
   authenticateOrRegisterUser,
   getUserProfile,
+  updateUserProfile,
 } from "@/application/runtime-state";
 import {
   consumeToken,
@@ -525,7 +526,8 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     expect(reg.ok).toBe(true);
     if (!reg.ok) return;
 
-    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(true);
+    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(false);
+    updateUserProfile({ userId: reg.user.id, emailAlertsEnabled: true });
 
     const issued = issueToken({
       purpose: "unsubscribe",

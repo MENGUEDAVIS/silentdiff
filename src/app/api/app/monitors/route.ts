@@ -1,4 +1,5 @@
 import { requestSession } from "@/application/request-session";
+import { isSameOriginJson } from "@/application/http";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
@@ -19,6 +20,7 @@ import { RepositoryError } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 
 const RequestSchema = z.object({
+  enableEmailAlerts: z.literal(true).optional(),
   documentIds: z
     .array(z.string().trim().min(1).max(128))
     .min(1)
@@ -38,6 +40,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
 
+  if (
+    parsed.data.enableEmailAlerts &&
+    !isSameOriginJson(request, config.appBaseUrl)
+  )
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   const staticById = new Map<string, MonitorActivationDocument>();
   for (const company of PUBLIC_CATALOGUE_COMPANIES) {
     for (const document of company.documents) {
@@ -132,6 +139,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       provider,
       userId: session.userId,
       config,
+      enableEmailAlerts: parsed.data.enableEmailAlerts,
       documents: documents.filter(
         (document): document is MonitorActivationDocument =>
           document !== undefined,
@@ -140,7 +148,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     const { activated, failed } = result;
     return NextResponse.json(
-      { activated, failed },
+      { activated, failed, alertsEnabled: result.alertsEnabled },
       {
         status: failed.length > 0 ? 207 : 201,
       },

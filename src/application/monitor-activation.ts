@@ -292,6 +292,7 @@ export async function activateSelectedDocuments(params: {
   provider: MonitorActivationProvider;
   userId: string;
   config: AppConfig;
+  enableEmailAlerts?: true;
   documents: readonly MonitorActivationDocument[];
 }) {
   const { config, userId, provider } = params;
@@ -332,7 +333,8 @@ export async function activateSelectedDocuments(params: {
     });
     return false;
   });
-  if (!documents.length) return { activated: [], failed: unavailable };
+  if (!documents.length)
+    return { activated: [], failed: unavailable, alertsEnabled: undefined };
   return params.repository.withContextMonitorLocks(
     documents.map((document) => document.sourceUrl),
     async (repository) => {
@@ -371,7 +373,24 @@ export async function activateSelectedDocuments(params: {
           });
         }
       }
-      return { activated, failed };
+      // Only an explicit opt-in with a usable baseline may update the profile.
+      // Keep a successful watch if the preference could not be saved.
+      let alertsEnabled: boolean | undefined;
+      if (params.enableEmailAlerts && activated.length) {
+        try {
+          const profile = await repository.updateUserProfile({
+            userId,
+            emailAlertsEnabled: true,
+          });
+          alertsEnabled = profile?.emailAlertsEnabled === true;
+        } catch {
+          alertsEnabled = false;
+          console.warn(
+            "Monitoring is active but email opt-in could not be confirmed.",
+          );
+        }
+      }
+      return { activated, failed, alertsEnabled };
     },
   );
 }

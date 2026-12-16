@@ -117,6 +117,14 @@ export function problemMessage(error: unknown, locale: Locale) {
       return fr
         ? "La création de ce suivi est en cours de vérification. Réessayez plus tard."
         : "This monitor is awaiting confirmation. Try again later.";
+    case "ALERT_TEST_LIMIT":
+      return fr
+        ? "Attendez dix minutes après votre dernier essai."
+        : "Please wait ten minutes after your last request.";
+    case "ALERT_TEST_FAILED":
+      return fr
+        ? "Envoi du test non confirmé. Vérifiez votre boîte avant de réessayer."
+        : "We couldn't confirm the test. Check your inbox before trying again.";
     case "INCOMPLETE_CAPTURE":
     case "CHECK_FAILED":
       return fr

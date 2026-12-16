@@ -38,7 +38,7 @@ export const legalFR: LegalDocuments = {
         paragraphs: [
           "Le service hébergé est actuellement gratuit. Le suivi est limité dans le temps. Vérifiez son échéance dans votre espace. Vous pouvez le mettre en pause, le reprendre, l’annuler ou le renouveler manuellement. L’expiration ne déclenche aucun paiement. Une éventuelle offre payante exigerait votre accord préalable sur son prix et ses conditions.",
           "Les vérifications sont périodiques, en principe quotidiennes. Les quotas disponibles peuvent limiter les nouvelles recherches et les suivis. Un refus d’accès, une redirection, un contenu chargé par script ou une panne peuvent retarder ou empêcher la lecture. Une modification survenue puis annulée entre deux passages peut nous échapper.",
-          "La première lecture ne déclenche aucune alerte. Activez les e-mails dans votre profil pour les changements suivants. Vous pouvez les couper sans arrêter vos suivis. Un message peut être retardé ou filtré. Les courriels nécessaires au compte, comme un lien de récupération, restent possibles.",
+          "La première lecture sert de référence. Lors de l’ajout d’un suivi ou dans votre profil, vous pouvez demander des e-mails pour les changements et les échecs répétés de lecture. Vous pouvez les tester ou les couper sans arrêter vos suivis. Un message peut être retardé ou filtré. Les liens de récupération restent disponibles.",
         ],
       },
       {

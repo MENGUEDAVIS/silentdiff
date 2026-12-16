@@ -25,6 +25,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalEmailProvider, type EmailMessage } from "@/adapters/email";
 import { recordObservedDocument } from "@/application/change-pipeline";
+import {
+  deliverMonitorNotices,
+  sendAlertTest,
+} from "@/application/monitor-notices";
 import { deliverPendingChanges } from "@/application/deliver-changes";
 import { PostgresMonitorState } from "@/application/postgres-monitor-state";
 import { hashSingleUseToken } from "@/application/tokens";
@@ -87,8 +91,8 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     );
     for (const id of [userId, other, unverified]) {
       await pool.query(
-        `INSERT INTO users(id,email_normalized,email_verified,email_verified_at)
-         VALUES ($1,$2,$3,CASE WHEN $3 THEN NOW() END)`,
+        `INSERT INTO users(id,email_normalized,email_verified,email_verified_at,email_alerts_enabled)
+         VALUES ($1,$2,$3,CASE WHEN $3 THEN NOW() END,true)`,
         [id, `${id}@example.com`, id !== unverified],
       );
       await pool.query(
@@ -845,8 +849,8 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     const { sourceId, capture } = await setup();
     await pool.query(
       `WITH added AS (
-      INSERT INTO users(email_normalized,email_verified,email_verified_at)
-      SELECT gen_random_uuid()::text || '@example.com',TRUE,NOW() FROM generate_series(1,9) RETURNING id
+      INSERT INTO users(email_normalized,email_verified,email_verified_at,email_alerts_enabled)
+      SELECT gen_random_uuid()::text || '@example.com',TRUE,NOW(),TRUE FROM generate_series(1,9) RETURNING id
     ) INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at)
       SELECT id,$1,NOW()+INTERVAL '1 day' FROM added`,
       [sourceId],
@@ -987,8 +991,9 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       CONTEXT_DEV_API_KEY: "test",
       ENABLE_CONTEXT_CHANGES: "true",
     });
-    const activate = (owner: string) =>
+    const activate = (owner: string, enableEmailAlerts?: true) =>
       activateSelectedDocuments({
+        enableEmailAlerts,
         repository: repo,
         userId: owner,
         provider,
@@ -1003,8 +1008,13 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
           },
         ],
       });
-    const first = await activate(userId);
+    await repo.updateUserProfile({ userId, emailAlertsEnabled: false });
+    await repo.updateUserProfile({ userId: other, emailAlertsEnabled: false });
+    const first = await activate(userId, true);
     const next = await activate(other);
+    expect(first.alertsEnabled).toBe(true);
+    expect((await repo.findUserById(userId))?.emailAlertsEnabled).toBe(true);
+    expect((await repo.findUserById(other))?.emailAlertsEnabled).toBe(false);
     const one = first.activated[0],
       two = next.activated[0];
     if (!one || !two) throw new Error("Missing scheduled subscription");
@@ -1517,5 +1527,334 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await repo.listCatalogueEntries([pausedPage.sourceUrl])).toEqual([
       paused,
     ]);
+  });
+
+  it("keeps the initial capture immediate and never opts in if every page fails", async () => {
+    const { userId } = await setup();
+    await repo.updateUserProfile({ userId, emailAlertsEnabled: false });
+    const cfg = loadConfig({
+      NODE_ENV: "test",
+      CONTEXT_DEV_API_KEY: "test",
+      ENABLE_CONTEXT_CHANGES: "true",
+    });
+    const remote = vi.fn(async (): Promise<never> => {
+      throw new Error("No additional provider calls");
+    });
+    const provider = {
+      getActiveMonitorCount: remote,
+      createMonitor: remote,
+      resumeMonitor: remote,
+      pauseMonitor: remote,
+      deleteMonitor: remote,
+    };
+    const activate = () =>
+      activateSelectedDocuments({
+        repository: repo,
+        userId,
+        provider,
+        config: cfg,
+        enableEmailAlerts: true,
+        documents: [
+          {
+            companyName: "Northstar",
+            documentTitle: "Terms",
+            category: "tos",
+            domain: "example.com",
+            sourceUrl: `https://example.com/${randomUUID()}`,
+          },
+        ],
+      });
+    const read = vi
+      .spyOn(monitors, "fetchPublicDocumentSafely")
+      .mockResolvedValueOnce({
+        httpStatus: 403,
+        rawHtml: "",
+        extractedText: "",
+        provenance: "live_raw_html",
+      })
+      .mockResolvedValueOnce({
+        httpStatus: 200,
+        rawHtml: "",
+        extractedText: v1.content,
+        provenance: "live_raw_html",
+      });
+    const errors = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    try {
+      const first = await activate();
+      expect(first.activated).toHaveLength(0);
+      expect(first.failed[0]?.code).toBe("INITIAL_BASELINE_UNAVAILABLE");
+      expect((await repo.findUserById(userId))?.emailAlertsEnabled).toBe(false);
+      const success = await activate();
+      const active = success.activated[0];
+      if (!active) throw new Error("No watch created");
+      const saved = await repo.getSharedSource(active.sourceId);
+      expect(saved?.lastBaselineHash).toBeTruthy();
+      expect(saved?.lastCheckedAt).toBeTruthy();
+      expect(success.alertsEnabled).toBe(true);
+      expect(await repo.changes.listForUser(userId)).toEqual([]);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(remote).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      errors.mockRestore();
+    }
+  });
+
+  it("allows one concurrent mailbox test per verified owner without altering consent", async () => {
+    const { userId, other, unverified } = await setup();
+    const email = new LocalEmailProvider();
+    await repo.updateUserProfile({
+      userId,
+      emailAlertsEnabled: false,
+      alertLanguage: "en",
+    });
+    const send = (id: string) => sendAlertTest(repo, config, id, email);
+    expect(await send(unverified)).toBe("unverified");
+    expect(await send(randomUUID())).toBe("unverified");
+    expect((await Promise.all([send(userId), send(userId)])).sort()).toEqual([
+      "limited",
+      "local",
+    ]);
+    expect(email.sent).toHaveLength(1);
+    expect(email.sent[0]).toMatchObject({
+      to: `${userId}@example.com`,
+      locale: "en",
+      unsubscribeUrl: undefined,
+    });
+    expect(email.sent[0]?.text).toContain("no document change");
+    expect((await repo.findUserById(userId))?.emailAlertsEnabled).toBe(false);
+    expect(await send(other)).toBe("local");
+    expect(email.sent[1]?.to).toBe(`${other}@example.com`);
+    await pool.query(
+      "UPDATE alert_test_requests SET requested_at=NOW()-interval '11 minutes' WHERE user_id=$1",
+      [userId],
+    );
+    expect(await send(userId)).toBe("local");
+    expect(await repo.changes.listForUser(userId)).toEqual([]);
+  });
+
+  it("coalesces a failed run and its change event into one failed interval while accepting early recovery", async () => {
+    const { sourceId, userId } = await setup();
+    const changeId = randomUUID();
+    const read = vi.fn(async () => ({
+      httpStatus: 429,
+      rawHtml: "",
+      extractedText: "",
+      provenance: "live_raw_html" as const,
+    }));
+    const dispatch = async (event: "run.completed" | "change.detected") => {
+      const id = randomUUID();
+      await repo.persistContextWebhookEvent({
+        deliveryId: id,
+        eventType: event,
+        sourceId,
+        watchToken: "test",
+        payloadSha256: v1.sha256,
+        payloadJson: {
+          id,
+          event,
+          created_at: v1.observedAtUtc,
+          data:
+            event === "run.completed"
+              ? {
+                  run: {
+                    id: randomUUID(),
+                    change_detected: true,
+                    change_id: changeId,
+                    status: "completed",
+                  },
+                }
+              : { change: { id: changeId } },
+        },
+      });
+      return processStoredEvent(repo, config, id, read);
+    };
+    expect(await dispatch("run.completed")).toBe(false);
+    const after = await repo.getSharedSource(sourceId);
+    expect(after?.lastFailedAt).toBeTruthy();
+    expect(await dispatch("change.detected")).toBe(false);
+    expect((await repo.getSharedSource(sourceId))?.recheckAt).toBe(
+      after?.recheckAt,
+    );
+    expect(
+      (
+        await pool.query(
+          "SELECT failed_checks AS n FROM shared_sources WHERE id=$1",
+          [sourceId],
+        )
+      ).rows,
+    ).toEqual([{ n: 1 }]);
+    const email = new LocalEmailProvider();
+    await deliverMonitorNotices(repo, config, email);
+    expect(email.sent).toHaveLength(0);
+    read.mockResolvedValueOnce({
+      httpStatus: 200,
+      rawHtml: "",
+      extractedText: v2.content,
+      provenance: "live_raw_html",
+    });
+    expect(await dispatch("change.detected")).toBe(true);
+    expect(await repo.getSharedSource(sourceId)).toMatchObject({
+      lastFailedAt: null,
+      recheckAt: null,
+    });
+    expect(await repo.changes.listForUser(userId)).toHaveLength(1);
+  });
+
+  it("warns only after repeated automated failures, protects the last copy and clears the warning on recovery", async () => {
+    const { sourceId, userId, other } = await setup();
+    const original = await repo.getSharedSource(sourceId);
+    if (!original?.lastCheckedAt) throw new Error("No baseline");
+    await repo.updateUserProfile({ userId: other, emailAlertsEnabled: false });
+    const email = new LocalEmailProvider();
+    const start = Date.parse(original.lastCheckedAt) + 86400000;
+    const when = (n: number) => new Date(start + n * 60000);
+    const read = vi.fn(async () => ({
+      httpStatus: 503,
+      rawHtml: "",
+      extractedText: "",
+      provenance: "live_raw_html" as const,
+    }));
+    const fail = (n: number, trigger: "manual" | "scheduled" = "scheduled") =>
+      checkSource(repo, config, sourceId, {
+        trigger,
+        now: when(n),
+        read,
+        userId,
+      });
+    const current = async () => {
+      const row = (await repo.listUserSubscriptions(userId))[0];
+      if (!row) throw new Error("Missing subscription");
+      return toLiveSubscription(row);
+    };
+    expect((await current()).nextCheckAt).toBe(when(0).toISOString());
+    await fail(-4, "manual");
+    await fail(-3, "manual");
+    expect((await current()).lastFailedAt).toBeNull();
+    await fail(0);
+    expect(await current()).toMatchObject({
+      lastCheckedAt: original.lastCheckedAt,
+      lastFailedAt: when(0).toISOString(),
+      nextCheckAt: when(5).toISOString(),
+    });
+    const deliver = () => deliverMonitorNotices(repo, config, email);
+    await deliver();
+    expect(email.sent).toHaveLength(0);
+    expect(await fail(4)).toBeNull();
+    await fail(5);
+    expect((await current()).nextCheckAt).toBe(when(15).toISOString());
+    await Promise.all([deliver(), deliver()]);
+    expect(email.sent).toHaveLength(1);
+    const message = email.sent[0];
+    expect(message?.to).toBe(`${userId}@example.com`);
+    expect(message?.unsubscribeUrl).toContain("/api/unsubscribe?");
+    expect(message?.notificationKey).toMatch(/^monitor-failure:/);
+    expect(message?.text).not.toContain(sourceId);
+    await fail(15);
+    await deliver();
+    expect(email.sent).toHaveLength(1);
+    expect((await repo.getSharedSource(sourceId))?.lastBaselineHash).toBe(
+      original.lastBaselineHash,
+    );
+    read.mockResolvedValueOnce({
+      httpStatus: 200,
+      rawHtml: "",
+      extractedText: v1.content,
+      provenance: "live_raw_html",
+    });
+    expect((await fail(16, "manual"))?.status).toBe("no_change");
+    expect(await current()).toMatchObject({
+      lastFailedAt: null,
+      lastCheckedAt: when(16).toISOString(),
+      nextCheckAt: when(16 + 1440).toISOString(),
+    });
+    expect(await repo.changes.listForUser(userId)).toEqual([]);
+    await fail(16 + 1440);
+    await fail(21 + 1440);
+    await deliver();
+    expect(email.sent).toHaveLength(1);
+  });
+
+  it.each(["opt-out", "pause", "recovery", "expiry", "deletion"])(
+    "cancels undelivered failure emails on %s",
+    async (reason) => {
+      const { sourceId, userId, other } = await setup();
+      const now = new Date();
+      await repo.updateUserProfile({
+        userId: other,
+        emailAlertsEnabled: false,
+      });
+      await repo.contextChecks.retryIncomplete(sourceId, now);
+      await repo.contextChecks.retryIncomplete(sourceId, now);
+      const email = new LocalEmailProvider();
+      const row = (await repo.listUserSubscriptions(userId))[0];
+      if (!row) throw new Error("Missing subscription");
+      const state = async () =>
+        (
+          await pool.query(
+            "SELECT next_attempt_at FROM monitor_notices WHERE subscription_id=$1",
+            [row.id],
+          )
+        ).rows[0];
+      expect((await state())?.next_attempt_at).toBeTruthy();
+      if (reason === "opt-out") {
+        await repo.updateUserProfile({ userId, emailAlertsEnabled: false });
+        await repo.updateUserProfile({ userId, emailAlertsEnabled: true });
+      } else if (reason === "pause") {
+        await pool.query(
+          "UPDATE user_subscriptions SET status='paused' WHERE id=$1",
+          [row.id],
+        );
+        await pool.query(
+          "UPDATE user_subscriptions SET status='active' WHERE id=$1",
+          [row.id],
+        );
+      } else if (reason === "expiry") {
+        await pool.query(
+          "UPDATE user_subscriptions SET expires_at=NOW()-interval '1 minute' WHERE id=$1",
+          [row.id],
+        );
+        const stale = (await repo.listUserSubscriptions(userId))[0];
+        if (!stale) throw new Error("Missing watch after expiry");
+        expect(toLiveSubscription(stale)).toMatchObject({
+          status: "expired",
+          nextCheckAt: null,
+        });
+      } else if (reason === "deletion") {
+        await pool.query("DELETE FROM users WHERE id=$1", [userId]);
+      } else await repo.contextChecks.clearConfirmation(sourceId);
+      expect((await deliverMonitorNotices(repo, config, email)).failed).toBe(0);
+      expect(email.sent).toHaveLength(0);
+      if (reason === "deletion") expect(await state()).toBeUndefined();
+      else expect((await state())?.next_attempt_at).toBeNull();
+    },
+  );
+  it("bounds provider retries and reuses the same failure message during an incident", async () => {
+    const { sourceId, other } = await setup();
+    await repo.updateUserProfile({ userId: other, emailAlertsEnabled: false });
+    for (let i = 0; i < 2; i++)
+      await repo.contextChecks.retryIncomplete(sourceId, new Date());
+    const email = new LocalEmailProvider();
+    const send = vi
+      .spyOn(email, "send")
+      .mockRejectedValue(new Error("Mail unavailable"));
+    for (let i = 0; i < 3; i++) {
+      expect(await deliverMonitorNotices(repo, config, email)).toEqual({
+        sent: 0,
+        failed: 1,
+      });
+      await pool.query(
+        "UPDATE monitor_notices SET next_attempt_at=NOW() WHERE next_attempt_at IS NOT NULL AND subscription_id IN (SELECT id FROM user_subscriptions WHERE shared_source_id=$1)",
+        [sourceId],
+      );
+    }
+    expect(await deliverMonitorNotices(repo, config, email)).toEqual({
+      sent: 0,
+      failed: 0,
+    });
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send.mock.calls[0]).toEqual(send.mock.calls[2]);
   });
 });

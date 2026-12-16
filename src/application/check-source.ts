@@ -93,6 +93,15 @@ export async function checkSource(
       }
       const state = new PostgresMonitorState(locked, config.sessionSecret);
       const scheduled = options.trigger === "scheduled";
+      // run.completed and change.detected can describe the same incident.
+      // A fresh signal may reveal recovery early, but a repeat failure must not
+      // advance backoff or alert the user before the planned second attempt.
+      const countFailure =
+        scheduled ||
+        (options.trigger === "change" &&
+          (!source.lastFailedAt ||
+            !source.recheckAt ||
+            Date.parse(source.recheckAt) <= now.getTime()));
       let signal = null;
       if (scheduled && source.usesContextChanges && !source.contextMonitorId) {
         if (!(await locked.countActiveMonitorSubscribers(sourceId)))
@@ -109,7 +118,7 @@ export async function checkSource(
         options.read,
         options.now,
       ).catch(async (error: unknown) => {
-        if (scheduled)
+        if (countFailure)
           await locked.contextChecks.retryIncomplete(sourceId, now);
         throw error;
       });
@@ -122,15 +131,19 @@ export async function checkSource(
               signal.contentHash,
             )))) &&
         result.status === "no_change";
-      if (scheduled && result.status === "preserved_baseline") {
-        await locked.contextChecks.retryIncomplete(sourceId, now);
+      if (result.status === "preserved_baseline") {
+        // A visitor pressing "check now" must not generate warnings for others.
+        if (countFailure)
+          await locked.contextChecks.retryIncomplete(sourceId, now);
       } else if (pending) {
         // A CDN may still serve the old document just after a provider event.
         // Confirm once via the publisher, without charging for a second scrape.
         await locked.contextChecks.scheduleConfirmation(sourceId, now);
       } else if (
         source.recheckAt &&
-        (scheduled || result.status === "change_detected")
+        (scheduled ||
+          source.lastFailedAt ||
+          result.status === "change_detected")
       ) {
         await locked.contextChecks.clearConfirmation(sourceId);
       }

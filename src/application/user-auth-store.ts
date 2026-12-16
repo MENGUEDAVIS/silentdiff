@@ -250,7 +250,7 @@ export class PostgresUserAuthStore implements UserAuthStore {
           passwordHash: hashPassword(params.password),
           preferredLocale: locale,
           alertLanguage: locale,
-          emailAlertsEnabled: true,
+          emailAlertsEnabled: false,
         });
         return { ok: true, user: toUserProfile(user) };
       } catch (error: unknown) {

@@ -45,6 +45,9 @@ const subscription: UserSubscriptionWithSourceRecord = {
   canonicalUrl: source.canonicalUrl,
   sourceStatus: "paused",
   lastCheckedAt: null,
+  lastFailedAt: null,
+  recheckAt: null,
+  checkFrequency: "daily",
 };
 
 describe("Context.dev monitor baseline initialization", () => {

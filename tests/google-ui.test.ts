@@ -106,6 +106,15 @@ describe("Google sign-in entry points", () => {
         locale === "fr"
           ? "Activer les alertes par e-mail"
           : "Enable email alerts";
+      const testButton =
+        locale === "fr" ? "Envoyer un e-mail de test" : "Send a test email";
+      expect(profile).toContain(testButton);
+      expect(renderProfile({ ...options, verified: false })).not.toContain(
+        testButton,
+      );
+      expect(renderProfile({ ...options, demo: true })).not.toContain(
+        testButton,
+      );
       expect(profile).toContain(request);
       expect(profile).toContain(`/${locale}/privacy#retention`);
       expect(renderProfile({ ...options, demo: true })).not.toContain(request);

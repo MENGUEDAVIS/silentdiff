@@ -1,3 +1,4 @@
+import { nextCheckTime } from "@/domain/check-schedule";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import type { AppConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
@@ -10,6 +11,16 @@ import type { UserSubscriptionWithSourceRecord } from "@/db/repository";
 export function toLiveSubscription(
   subscription: UserSubscriptionWithSourceRecord,
 ): LiveSubscription {
+  const due = nextCheckTime({
+    lastCheckedAtIso: subscription.lastCheckedAt,
+    checkFrequency: subscription.checkFrequency,
+    recheckAt: subscription.recheckAt,
+  });
+  const scheduled =
+    subscription.sourceStatus === "active" &&
+    (subscription.status === "active" || subscription.status === "expiring") &&
+    due !== null &&
+    due < Date.parse(subscription.expiresAt);
   return {
     id: subscription.id,
     ownerUserId: subscription.userId,
@@ -24,6 +35,8 @@ export function toLiveSubscription(
     monitoringStatus: subscription.sourceStatus,
     expiresAt: subscription.expiresAt,
     lastCheckedAt: subscription.lastCheckedAt ?? "",
+    lastFailedAt: subscription.lastFailedAt,
+    nextCheckAt: scheduled ? new Date(due).toISOString() : null,
   };
 }
 

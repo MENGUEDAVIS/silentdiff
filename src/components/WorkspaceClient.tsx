@@ -15,6 +15,7 @@ import { DeleteAccount } from "@/components/DeleteAccount";
 import { LegalLinks } from "@/components/LegalLinks";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
+import { CheckSchedule } from "@/components/CheckSchedule";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { pendingLink, savePendingLink } from "@/components/pending-link";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -218,8 +219,28 @@ export function WorkspaceClient(props: {
       setEmailAlerts(undefined);
       setFeedback(
         isFr
-          ? "Alertes activées pour les prochains changements de vos suivis actifs."
-          : "Email alerts are on for future changes to your active watches.",
+          ? "Alertes activées pour les changements et les échecs répétés de vos suivis actifs."
+          : "You’ll get emails about changes and repeated failures on active watches.",
+      );
+    });
+  }
+
+  function testAlert() {
+    return perform(async () => {
+      const result = await requestApi(
+        "/api/app/profile/test-alert",
+        z.object({ delivery: z.enum(["accepted", "local"]) }),
+        "POST",
+        {},
+      );
+      setFeedback(
+        result.delivery === "local"
+          ? isFr
+            ? "Test enregistré dans la boîte locale. Aucun envoi externe."
+            : "Test saved to the local inbox. No external email was sent."
+          : isFr
+            ? "Le service d’envoi a accepté le message de test. Vérifiez votre boîte de réception et vos indésirables."
+            : "The email provider accepted your test. Check your inbox and spam folder.",
       );
     });
   }
@@ -466,8 +487,8 @@ export function WorkspaceClient(props: {
             tab !== "profile" && (
               <div className="notice-inline email-consent">
                 {isFr
-                  ? "Vos alertes par e-mail sont désactivées. Vous verrez les changements dans cet espace. La première lecture sert de référence et ne déclenche aucune alerte."
-                  : "Email alerts are off. You can see changes here. The first check sets a baseline and sends no alert."}
+                  ? "Vos alertes par e-mail sont désactivées. Vous verrez les changements dans cet espace. La première lecture sert de référence. Les e-mails signalent les changements et les échecs répétés."
+                  : "Email alerts are off. You can see changes here. The first check sets a baseline. Emails report changes and repeated check failures."}
                 <button
                   type="button"
                   className="btn-pill btn-outline"
@@ -756,7 +777,7 @@ export function WorkspaceClient(props: {
                             }}
                           >
                             <CompanyLogo icon={s} name={s.companyName} />
-                            <div>
+                            <div className="watch-info">
                               <strong>
                                 {s.companyName} · {s.documentTitle}
                               </strong>{" "}
@@ -787,10 +808,12 @@ export function WorkspaceClient(props: {
                                 {s.sourceUrl} · {isFr ? "Fin" : "Ends"}{" "}
                                 {date(s.expiresAt)}
                                 {!props.demo && (
-                                  <div>
-                                    {isFr ? "Dernière lecture" : "Last checked"}{" "}
-                                    · {date(s.lastCheckedAt)}
-                                  </div>
+                                  <CheckSchedule
+                                    watch={s}
+                                    locale={props.locale}
+                                    renderedAt={props.renderedAt}
+                                    disabled={killSwitch || needsVerification}
+                                  />
                                 )}
                               </div>
                             </div>
@@ -922,9 +945,16 @@ export function WorkspaceClient(props: {
                           marginBottom: 16,
                         }}
                       >
-                        {isFr
-                          ? `Dernière vérification · ${date(selectedSub.lastCheckedAt)}. Fin du suivi le ${date(selectedSub.expiresAt)}.`
-                          : `Last checked · ${date(selectedSub.lastCheckedAt)}. Monitoring ends on ${date(selectedSub.expiresAt)}.`}
+                        {isFr ? "Fin du suivi" : "Monitoring ends"} ·{" "}
+                        {date(selectedSub.expiresAt)}
+                        {!props.demo && (
+                          <CheckSchedule
+                            watch={selectedSub}
+                            locale={props.locale}
+                            renderedAt={props.renderedAt}
+                            disabled={killSwitch || needsVerification}
+                          />
+                        )}
                       </div>
                       {homepage && (
                         <p className="notice-inline">
@@ -1025,6 +1055,7 @@ export function WorkspaceClient(props: {
               <RadarDiscovery
                 locale={props.locale}
                 role="user"
+                emailAlertsEnabled={profile.emailAlertsEnabled}
                 demo={props.demo}
                 initialDomain=""
                 initialCategories={discoveryCategories(undefined)}
@@ -1332,11 +1363,28 @@ export function WorkspaceClient(props: {
                   />
                   <span>
                     {isFr
-                      ? "Recevoir un email dès qu'un changement est détecté"
-                      : "Receive an email whenever a change is detected"}
+                      ? "Recevoir les changements et les échecs répétés de vérification par e-mail"
+                      : "Email me about changes and repeated check failures"}
                   </span>
                 </label>
 
+                {!props.demo && !needsVerification && (
+                  <div className="email-test">
+                    <button
+                      className="btn-pill btn-outline"
+                      type="button"
+                      disabled={busy}
+                      onClick={testAlert}
+                    >
+                      {isFr ? "Envoyer un e-mail de test" : "Send a test email"}
+                    </button>
+                    <p>
+                      {isFr
+                        ? "Un message à votre adresse vérifiée, sans modifier vos préférences. Un test toutes les dix minutes."
+                        : "One message to your verified address, with no change to your preferences. One test every ten minutes."}
+                    </p>
+                  </div>
+                )}
                 {profile.hasPassword === false ? (
                   <Link href={`/${props.locale}/forgot-password`}>
                     {isFr

@@ -77,6 +77,8 @@ export interface LiveSubscription {
   monitoringStatus?: "active" | "paused";
   expiresAt: string;
   lastCheckedAt: string;
+  lastFailedAt?: string | null;
+  nextCheckAt?: string | null;
 }
 
 export interface AdminAnalyticsSnapshot {
@@ -275,7 +277,7 @@ export function authenticateOrRegisterUser(params: {
         params.displayName?.trim() || normalized.split("@")[0] || "User",
       passwordHash: hashPassword(params.password),
       alertLanguage: params.locale === "en" ? "en" : "fr",
-      emailAlertsEnabled: true,
+      emailAlertsEnabled: false,
       createdAt: new Date().toISOString().slice(0, 10),
     };
     store.users.push(created);

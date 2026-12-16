@@ -59,7 +59,7 @@ it.skipIf(!database)(
         (
           await db.query(`SELECT
       (SELECT jsonb_agg(to_jsonb(u)-'google_user_id'-'google_picture_url' ORDER BY id) FROM users u) AS profiles,
-      (SELECT jsonb_agg(to_jsonb(s)-'uses_context_changes'-'recheck_at'-'failed_checks') FROM shared_sources s) AS documents,
+      (SELECT jsonb_agg(to_jsonb(s)-'uses_context_changes'-'recheck_at'-'failed_checks'-'last_failed_at') FROM shared_sources s) AS documents,
       (SELECT jsonb_agg(a) FROM auth_tokens a) AS links,
       (SELECT jsonb_agg(b) FROM sessions b) AS sessions,
       (SELECT jsonb_agg(c) FROM user_subscriptions c) AS watches`)
@@ -75,6 +75,7 @@ it.skipIf(!database)(
           "0013_account_deletion.sql",
           "0014_context_changes.sql",
           "0015_alert_preferences.sql",
+          "0016_monitor_notices.sql",
         ]),
       );
       expect(await runMigrations(url.href)).toEqual([]);

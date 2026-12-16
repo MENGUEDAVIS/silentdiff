@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { ApiError, problemMessage, requestApi } from "@/components/api";
 import { CompanyLogo } from "@/components/CompanyLogo";
@@ -50,6 +51,7 @@ export function RadarDiscovery({
   initialSelection = [],
   initialRegion = "",
   verificationPending,
+  emailAlertsEnabled = false,
 }: {
   locale: Locale;
   demo: boolean;
@@ -61,6 +63,7 @@ export function RadarDiscovery({
   initialSelection?: readonly string[];
   initialRegion?: string;
   verificationPending: boolean;
+  emailAlertsEnabled?: boolean;
 }) {
   const isFr = locale === "fr";
   const [domain, setDomain] = useState(initialDirect ? "" : initialDomain);
@@ -87,6 +90,9 @@ export function RadarDiscovery({
   );
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [activationBusy, setActivationBusy] = useState(false);
+  const [wantAlerts, setWantAlerts] = useState(false);
+  const router = useRouter();
+
   const [activated, setActivated] = useState<string[]>([]);
   const [login, setLogin] = useState<string | null>(null);
   const [verify, setVerify] = useState(verificationPending);
@@ -179,6 +185,7 @@ export function RadarDiscovery({
     setRegion("");
     setSelectedDocIds([]);
     setCustom(undefined);
+    setWantAlerts(false);
     setActivated([]);
     try {
       const data = await requestApi(
@@ -259,35 +266,53 @@ export function RadarDiscovery({
       );
       return;
     }
+    const optIn = !demo && !emailAlertsEnabled && wantAlerts;
+    const preference = optIn ? { enableEmailAlerts: true } : {};
+    const warning = isFr
+      ? "L’activation des e-mails n’a pas pu être confirmée. Vérifiez votre profil."
+      : "We couldn't confirm email alerts. Check your profile.";
+    let alertsUnavailable = false;
     setActivationBusy(true);
     resetMessages();
     try {
       if (first?.verifiedBy === "user_supplied") {
         if (!custom?.companyName.trim() || !custom.documentTitle.trim())
           throw new ApiError("INVALID_INPUT");
-        await requestApi(
+        const result = await requestApi(
           "/api/app/subscriptions",
-          z.object({ subscription: z.object({ id: z.string() }) }),
+          z.object({
+            subscription: z.object({ id: z.string() }),
+            alertsEnabled: z.boolean().optional(),
+          }),
           "POST",
           {
             ...custom,
+            ...preference,
             sourceUrl: first.officialUrl,
           },
         );
+        alertsUnavailable = optIn && !result.alertsEnabled;
         if (pendingLink()?.url === first.officialUrl) savePendingLink(null);
       } else {
         const result = await requestApi(
           "/api/app/monitors",
           z.object({
+            alertsEnabled: z.boolean().optional(),
             activated: z.array(z.object({ sourceUrl: z.string() })),
             failed: z.array(
               z.object({ sourceUrl: z.string(), code: z.string() }),
             ),
           }),
           "POST",
-          { documentIds: selectedDocIds },
+          { documentIds: selectedDocIds, ...preference },
         );
+        alertsUnavailable =
+          optIn && result.activated.length > 0 && !result.alertsEnabled;
         if (result.failed.length) {
+          if (result.activated.length) {
+            setWantAlerts(false);
+            router.refresh();
+          }
           const success = new Set(
             result.activated.map((item) => item.sourceUrl),
           );
@@ -313,6 +338,7 @@ export function RadarDiscovery({
                 : isFr
                   ? "Aucun suivi activé."
                   : "No monitors activated.",
+              ...(alertsUnavailable ? [warning] : []),
               ...failures,
             ].join("\n"),
           );
@@ -321,7 +347,9 @@ export function RadarDiscovery({
         if (result.activated.length !== docs.length)
           throw new ApiError("MONITOR_ACTIVATION_FAILED");
       }
-      window.location.assign(`/${locale}/app?monitoring=activated`);
+      window.location.assign(
+        `/${locale}/app?monitoring=activated${alertsUnavailable ? "&error=alerts_unconfirmed" : ""}`,
+      );
     } catch (error) {
       showFailure(error);
     } finally {
@@ -687,6 +715,45 @@ export function RadarDiscovery({
                         </label>
                       </div>
                     </details>
+                  )}
+                  {role === "user" && !demo && (
+                    <div className="watch-preferences">
+                      {emailAlertsEnabled ? (
+                        <strong>
+                          {isFr
+                            ? "Alertes par e-mail activées"
+                            : "Email alerts are on"}
+                        </strong>
+                      ) : (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={wantAlerts}
+                            disabled={activationBusy}
+                            onChange={(event) =>
+                              setWantAlerts(event.target.checked)
+                            }
+                          />
+                          <strong>
+                            {isFr
+                              ? "Recevoir les alertes par e-mail pour tous mes suivis actifs"
+                              : "Email me alerts for all my active watches"}
+                          </strong>
+                        </label>
+                      )}
+                      <p>
+                        {isFr
+                          ? "La première lecture sert de référence. Les e-mails signalent les changements et les échecs répétés de vérification."
+                          : "The first check sets a baseline. Emails report changes and repeated check failures."}
+                      </p>
+                      {!emailAlertsEnabled && !wantAlerts && (
+                        <p>
+                          {isFr
+                            ? "Sans e-mail, consultez vos suivis dans le tableau de bord."
+                            : "With email off, check your watches in the dashboard."}
+                        </p>
+                      )}
+                    </div>
                   )}
                   <button
                     type="button"

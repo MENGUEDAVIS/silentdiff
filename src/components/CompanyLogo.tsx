@@ -12,7 +12,11 @@ export function CompanyLogo({
 }) {
   if (!icon || icon.logoUrl === "/logo.png") {
     return name ? (
-      <span aria-hidden="true" className="badge badge-blue">
+      <span
+        aria-hidden="true"
+        className="badge badge-blue"
+        style={{ flexShrink: 0, whiteSpace: "nowrap" }}
+      >
         {name.slice(0, 2).toUpperCase()}
       </span>
     ) : null;

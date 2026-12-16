@@ -1,3 +1,6 @@
+import { POST as testAlert } from "@/app/api/app/profile/test-alert/route";
+import { GET as getProfile } from "@/app/api/app/profile/route";
+import { GET as getWatches } from "@/app/api/app/subscriptions/route";
 import { getSharedLocalEmailProvider } from "@/adapters/email";
 import { POST as forgotPassword } from "@/app/api/auth/forgot-password/route";
 import { POST as resetPassword } from "@/app/api/auth/reset-password/route";
@@ -172,6 +175,39 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
       token,
     };
   }
+
+  it("reads the incoming session in the account APIs and sends a test only to its verified owner", async () => {
+    const { session, user } = await existing();
+    const req = (path: string) =>
+      new Request(origin + path, { headers: { cookie: session } });
+    expect((await getProfile(req("/api/app/profile"))).status).toBe(200);
+    expect((await getWatches(req("/api/app/subscriptions"))).status).toBe(200);
+    const mailbox = getSharedLocalEmailProvider();
+    const before = mailbox.sent.length;
+    const send = (cookie: string, body: unknown = {}, site = origin) =>
+      testAlert(
+        new Request(origin + "/api/app/profile/test-alert", {
+          method: "POST",
+          headers: { origin: site, cookie, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await send("")).status).toBe(401);
+    expect((await send(session, {}, "https://other.example")).status).toBe(403);
+    expect((await send(session, { to: "stranger@example.test" })).status).toBe(
+      400,
+    );
+    expect(mailbox.sent).toHaveLength(before);
+    const response = await send(session);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ delivery: "local" });
+    expect(mailbox.sent[before]?.to).toBe(user.email);
+    expect((await send(session)).status).toBe(429);
+    expect((await repo.findUserById(user.id))?.emailAlertsEnabled).toBe(false);
+    await logout(post("/api/auth/logout", {}, session));
+    expect((await send(session)).status).toBe(401);
+    expect(mailbox.sent).toHaveLength(before + 1);
+  });
 
   async function recover(userId: string) {
     const hash = hashSingleUseToken(random());
