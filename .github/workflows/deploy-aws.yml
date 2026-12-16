@@ -157,6 +157,7 @@ jobs:
       - name: Deploy new image to AWS Lightsail Container Service
         id: deploy
         env:
+          ENABLE_CONTEXT_CHANGES: ${{ vars.ENABLE_CONTEXT_CHANGES }}
           IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
         run: |
           DEPLOY_FILE=$(mktemp)
@@ -184,6 +185,7 @@ jobs:
               SILENTDIFF_IMPORT_POPULAR_SOURCES: String(secrets.SILENTDIFF_IMPORT_POPULAR_SOURCES ?? "false"),
               SILENTDIFF_RELEASE: process.env.GITHUB_SHA,
               ENABLE_AI_EXPLAINER: String(secrets.ENABLE_AI_EXPLAINER ?? "false"),
+              ENABLE_CONTEXT_CHANGES: process.env.ENABLE_CONTEXT_CHANGES || String(secrets.ENABLE_CONTEXT_CHANGES ?? "false"),
               ENABLE_GLOBAL_KILL_SWITCH: String(secrets.ENABLE_GLOBAL_KILL_SWITCH ?? "false"),
               CONTEXT_DEV_MONTHLY_CREDIT_CAP: secrets.CONTEXT_DEV_MONTHLY_CREDIT_CAP == null ? "" : String(secrets.CONTEXT_DEV_MONTHLY_CREDIT_CAP),
               CONTEXT_DEV_MAX_ACTIVE_MONITORS: secrets.CONTEXT_DEV_MAX_ACTIVE_MONITORS == null ? "" : String(secrets.CONTEXT_DEV_MAX_ACTIVE_MONITORS),
@@ -195,10 +197,18 @@ jobs:
               CONTEXT_DEV_API_KEY: secrets.CONTEXT_DEV_API_KEY || "",
               CONTEXT_OAUTH_CLIENT_ID: secrets.CONTEXT_OAUTH_CLIENT_ID || "",
               CONTEXT_OAUTH_CLIENT_SECRET: secrets.CONTEXT_OAUTH_CLIENT_SECRET || "",
+              ENABLE_GOOGLE_OAUTH: String(secrets.ENABLE_GOOGLE_OAUTH ?? "false"),
+              GOOGLE_OAUTH_CLIENT_ID: secrets.GOOGLE_OAUTH_CLIENT_ID || "",
+              GOOGLE_OAUTH_CLIENT_SECRET: secrets.GOOGLE_OAUTH_CLIENT_SECRET || "",
               AWS_BEARER_TOKEN_BEDROCK: secrets.AWS_BEARER_TOKEN_BEDROCK || "",
               CRON_SECRET: secrets.CRON_SECRET || "",
               CONTEXT_DEV_WEBHOOK_SECRET: secrets.CONTEXT_DEV_WEBHOOK_SECRET || "",
             };
+            if (!["true", "false"].includes(env.ENABLE_CONTEXT_CHANGES) ||
+                !["true", "false"].includes(env.ENABLE_GOOGLE_OAUTH) ||
+                (env.ENABLE_GOOGLE_OAUTH === "true" && (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET))) {
+              throw new Error("Invalid Google or change detection configuration.");
+            }
             for (const k of Object.keys(env)) {
               if (!env[k]) delete env[k];
             }
