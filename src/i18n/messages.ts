@@ -14,6 +14,7 @@ export interface Messages {
   readonly seo: {
     readonly title: string;
     readonly description: string;
+    readonly imageAlt: string;
   };
   readonly nav: {
     readonly explore: string;
@@ -61,6 +62,8 @@ export const MESSAGES: Record<Locale, Messages> = {
   en: {
     seo: {
       title: "SilentDiff: The web changes. Stay ahead.",
+      imageAlt:
+        "SilentDiff. See what changed, line by line. A magnifying glass highlights a removal and an addition in a document about terms, pricing and privacy.",
       description:
         "Follow the companies you rely on. Get notified when their terms of service, privacy policies, pricing, or documentation change.",
     },
@@ -122,6 +125,8 @@ export const MESSAGES: Record<Locale, Messages> = {
   fr: {
     seo: {
       title: "SilentDiff : Le web évolue. Restez informé.",
+      imageAlt:
+        "SilentDiff. Ce qui change, ligne par ligne. Une loupe montre une suppression et un ajout dans un document sur les CGU, les tarifs et la confidentialité.",
       description:
         "Suivez les entreprises dont vous dépendez. Recevez une alerte lorsque leurs conditions d'utilisation, leurs politiques de confidentialité, leurs tarifs ou leur documentation évoluent.",
     },

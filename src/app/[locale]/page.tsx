@@ -9,7 +9,8 @@ import { RadarDiscovery } from "@/components/RadarDiscovery";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { loadConfig, loadPublicConfig } from "@/config";
+import { publicMetadata } from "@/app/public-metadata";
+import { loadConfig } from "@/config";
 import { searchCatalogue } from "@/application/popular-catalogue";
 import { savedCandidates } from "@/application/saved-candidates";
 import { getRuntimePostgresRepository } from "@/db/runtime";
@@ -42,35 +43,8 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
-  const msg = MESSAGES[locale];
-  const { appBaseUrl } = loadPublicConfig();
-  const canonical = `${appBaseUrl}/${locale}`;
-
-  return {
-    title: msg.seo.title,
-    description: msg.seo.description,
-    alternates: {
-      canonical,
-      languages: {
-        en: `${appBaseUrl}/en`,
-        fr: `${appBaseUrl}/fr`,
-        "x-default": `${appBaseUrl}/en`,
-      },
-    },
-    openGraph: {
-      title: msg.seo.title,
-      description: msg.seo.description,
-      url: canonical,
-      siteName: "SilentDiff",
-      locale: locale === "fr" ? "fr_FR" : "en_US",
-      type: "website",
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: msg.seo.title,
-      description: msg.seo.description,
-    },
-  };
+  const { title, description } = MESSAGES[locale].seo;
+  return publicMetadata({ locale, path: "", title, description });
 }
 
 export default async function LocalizedHomePage({

@@ -8,7 +8,8 @@ import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { requestSession } from "@/application/request-session";
 import { cataloguePath, catalogueRegion } from "@/domain/discovery";
-import { loadConfig, loadPublicConfig } from "@/config";
+import { publicMetadata } from "@/app/public-metadata";
+import { loadConfig } from "@/config";
 import { publicCatalogue } from "@/application/popular-catalogue";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { isLocale, MESSAGES } from "@/i18n/messages";
@@ -25,7 +26,6 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
-  const { appBaseUrl } = loadPublicConfig();
   const isFr = locale === "fr";
   const title = isFr
     ? "Catalogue public des entreprises"
@@ -34,27 +34,7 @@ export async function generateMetadata({
     ? "Parcourez les entreprises vérifiées sur SilentDiff et suivez leurs conditions d'utilisation, politiques de confidentialité et tarifs."
     : "Browse verified public companies on SilentDiff and follow their official terms of service, privacy policies, and pricing.";
 
-  return {
-    title,
-    description,
-    alternates: {
-      canonical: `${appBaseUrl}/${locale}/companies`,
-      languages: {
-        en: `${appBaseUrl}/en/companies`,
-        fr: `${appBaseUrl}/fr/companies`,
-        "x-default": `${appBaseUrl}/en/companies`,
-      },
-    },
-    openGraph: {
-      title,
-      description,
-      url: `${appBaseUrl}/${locale}/companies`,
-      siteName: "SilentDiff",
-      locale: isFr ? "fr_FR" : "en_US",
-      type: "website",
-    },
-    twitter: { card: "summary_large_image", title, description },
-  };
+  return publicMetadata({ locale, path: "/companies", title, description });
 }
 
 export default async function CompaniesCataloguePage({
