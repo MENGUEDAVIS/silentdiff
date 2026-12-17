@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requestSession } from "@/application/request-session";
 import { loadConfig } from "@/config";
+import { assessCaptureQuality } from "@/domain/capture-quality";
+import { UnsafeUrlError } from "@/domain/url";
+import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
+
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { listSubscriptionsForUser } from "@/application/subscription-view";
 import { checkSource } from "@/application/check-source";
@@ -77,4 +81,30 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "CHECK_FAILED" }, { status: 503 });
   }
+
+  let fetched;
+  try {
+    fetched = await fetchPublicDocumentSafely(sub.sourceUrl);
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) {
+      return NextResponse.json({ error: err.code }, { status: 422 });
+    }
+    throw err;
+  }
+  const assessment = assessCaptureQuality({
+    httpStatus: fetched.httpStatus,
+    rawHtml: fetched.rawHtml,
+    extractedText: fetched.extractedText,
+    provenance: "live_raw_html",
+  });
+
+  return NextResponse.json({
+    ok: assessment.quality === "complete_capture",
+    subscriptionId: sub.id,
+    httpStatus: fetched.httpStatus,
+    quality: assessment.quality,
+    extractedChars: fetched.extractedText.length,
+    checkedAtIso: new Date().toISOString(),
+    diagnostics: assessment.diagnostics,
+  });
 }
