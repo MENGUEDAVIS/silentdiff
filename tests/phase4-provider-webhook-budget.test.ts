@@ -94,46 +94,58 @@ describe("SharedMonitorCoordinator concurrency", () => {
 });
 
 describe("ContextDevMonitorProvider contract & error handling", () => {
-  it("parses valid Context.dev monitor creation and handles 402 USAGE_EXCEEDED explicitly", async () => {
-    const mockFetch = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            id: "mon_live_1",
-            status: "active",
-            initial_run_id: "run_1",
-            webhook: { secret: "whsec_real_secret_123456" },
+  it.each(["run_1", null])(
+    "accepts initial_run_id %s and handles HTTP 402",
+    async (runId) => {
+      const mockFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              id: "mon_live_1",
+              status: "active",
+              initial_run_id: runId,
+              webhook: { secret: "whsec_real_secret_123456" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ error_code: "USAGE_EXCEEDED" }), {
+            status: 402,
           }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error_code: "USAGE_EXCEEDED" }), {
-          status: 402,
-        }),
+        );
+
+      const adapter = new ContextDevMonitorProvider({
+        apiKey: "ctx_test_key",
+        fetchImpl: mockFetch,
+      });
+
+      const created = await adapter.createMonitor({
+        name: "A".repeat(199) + "🌍 Terms",
+        canonicalUrl: "https://stripe.com/pricing",
+        webhookUrl: "https://silentdiff.example/api/webhooks/context/watch_1",
+        intervalDays: 1,
+      });
+      expect(created.providerMonitorId).toBe("mon_live_1");
+      expect(created.initialRunId).toBe(runId ?? undefined);
+      expect(
+        JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body)),
+      ).toMatchObject({
+        name: "A".repeat(199) + "🌍",
+        target: { url: "https://stripe.com/pricing" },
+      });
+      expect(created.webhookSecret).toBe("whsec_real_secret_123456");
+
+      await expect(adapter.getActiveMonitorCount()).rejects.toThrow(
+        ProviderError,
       );
-
-    const adapter = new ContextDevMonitorProvider({
-      apiKey: "ctx_test_key",
-      fetchImpl: mockFetch,
-    });
-
-    const created = await adapter.createMonitor({
-      name: "Stripe Pricing",
-      canonicalUrl: "https://stripe.com/pricing",
-      webhookUrl: "https://silentdiff.example/api/webhooks/context/watch_1",
-      intervalDays: 1,
-    });
-    expect(created.providerMonitorId).toBe("mon_live_1");
-    expect(created.webhookSecret).toBe("whsec_real_secret_123456");
-
-    await expect(adapter.getActiveMonitorCount()).rejects.toThrow(ProviderError);
-  });
+    },
+  );
 });
 
 describe("Webhook ingestion & IdempotentChangeWorker", () => {
-  const secret = "whsec_route_secret_9876543210";
+  const secret = "whsec_fixture";
   const now = 1796571000;
 
   function makeStore(): {
@@ -182,6 +194,31 @@ describe("Webhook ingestion & IdempotentChangeWorker", () => {
     );
     const sig = sign(raw, now);
 
+    for (const data of [
+      {},
+      { monitor_id: "mon_ctx_1", change: { id: "chg_1", monitor_id: "other" } },
+    ]) {
+      const body = Buffer.from(
+        JSON.stringify({
+          id: "evt_999",
+          event: "change.detected",
+          created_at: "2026-12-06T15:00:00Z",
+          data,
+        }),
+      );
+      expect(
+        await ingestContextWebhook({
+          watchId: "watch_valid",
+          rawBody: body,
+          signatureHeader: sign(body, now),
+          eventIdHeader: "evt_999",
+          eventTypeHeader: "change.detected",
+          nowSeconds: now,
+          store,
+        }),
+      ).toMatchObject({ status: 401, error: "MONITOR_ID_MISMATCH" });
+    }
+    expect(events.size).toBe(0);
     // First delivery succeeds
     const r1 = await ingestContextWebhook({
       watchId: "watch_valid",
@@ -192,7 +229,13 @@ describe("Webhook ingestion & IdempotentChangeWorker", () => {
       nowSeconds: now,
       store,
     });
-    expect(r1).toEqual({ status: 204, duplicate: false, eventId: "evt_999" });
+    expect(r1).toEqual({
+      status: 204,
+      duplicate: false,
+      eventId: "evt_999",
+      eventType: "change.detected",
+      monitorId: "local_mon_1",
+    });
 
     // Duplicate retry returns 204 idempotently without duplicating inbox row
     const r2 = await ingestContextWebhook({
@@ -204,7 +247,13 @@ describe("Webhook ingestion & IdempotentChangeWorker", () => {
       nowSeconds: now,
       store,
     });
-    expect(r2).toEqual({ status: 204, duplicate: true, eventId: "evt_999" });
+    expect(r2).toEqual({
+      status: 204,
+      duplicate: true,
+      eventId: "evt_999",
+      eventType: "change.detected",
+      monitorId: "local_mon_1",
+    });
     expect(events.size).toBe(1);
 
     // Unknown watchId rejected 404

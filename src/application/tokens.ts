@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
-export type SingleUseTokenPurpose = "verify_email" | "reset_password" | "unsubscribe";
+export type SingleUseTokenPurpose =
+  "verify_email" | "reset_password" | "unsubscribe";
 
 export interface GeneratedSingleUseToken {
   readonly rawToken: string;
@@ -32,7 +33,10 @@ declare global {
 
 function getTokenStore(): Map<string, StoredSingleUseToken> {
   if (!globalThis.__silentdiffTokenStoreV1) {
-    globalThis.__silentdiffTokenStoreV1 = new Map<string, StoredSingleUseToken>();
+    globalThis.__silentdiffTokenStoreV1 = new Map<
+      string,
+      StoredSingleUseToken
+    >();
   }
   return globalThis.__silentdiffTokenStoreV1;
 }
@@ -42,6 +46,17 @@ function getTokenStore(): Map<string, StoredSingleUseToken> {
  */
 export function hashSingleUseToken(rawToken: string): string {
   return createHash("sha256").update(rawToken, "utf8").digest("hex");
+}
+
+// Repeat the same message after a crash without storing the raw link in PostgreSQL.
+export function deliveryToken(
+  secret: string,
+  purpose: SingleUseTokenPurpose,
+  id: string,
+) {
+  return createHmac("sha256", secret)
+    .update(`${purpose}:${id}`)
+    .digest("base64url");
 }
 
 /**
@@ -65,7 +80,9 @@ export function issueToken(params: {
   readonly nowMs?: number;
 }): IssuedSingleUseToken {
   if (!Number.isFinite(params.ttlMs) || params.ttlMs <= 0) {
-    throw new Error("Token TTL must be a positive finite duration in milliseconds.");
+    throw new Error(
+      "Token TTL must be a positive finite duration in milliseconds.",
+    );
   }
 
   const now = params.nowMs ?? Date.now();
@@ -144,9 +161,15 @@ export function consumeToken(params: {
   };
 }
 
-/**
- * Clears all in-memory tokens. Intended for deterministic test isolation.
- */
+export function expireRecoveryLinks(userId: string) {
+  const tokens = getTokenStore();
+  for (const [hash, entry] of tokens) {
+    if (entry.userId === userId && entry.purpose !== "unsubscribe")
+      tokens.delete(hash);
+  }
+}
+
+/** Clears all in-memory tokens for test isolation. */
 export function resetTokenStore(): void {
   getTokenStore().clear();
 }

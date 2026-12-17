@@ -1,59 +1,42 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PublicFooter } from "@/components/LegalLinks";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { loadPublicConfig } from "@/config";
+import { requestSession } from "@/application/request-session";
+import { publicMetadata } from "@/app/public-metadata";
+import { loadConfig } from "@/config";
 import { isLocale, MESSAGES } from "@/i18n/messages";
 
 interface PageProps {
   params: Promise<{ locale: string }>;
 }
 
-export async function generateStaticParams() {
-  return [{ locale: "en" }, { locale: "fr" }];
-}
+export const dynamic = "force-dynamic";
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
   const { locale } = await params;
   if (!isLocale(locale)) return {};
-  const { appBaseUrl } = loadPublicConfig();
   const isFr = locale === "fr";
   const title = isFr
     ? "Documentation et auto-hébergement (BYOK)"
     : "Documentation & Self-Hosting (BYOK)";
   const description = isFr
-    ? "Déployez SilentDiff avec Docker Compose, Context.dev, Resend ou SMTP, et vos propres clés IA (Claude, OpenAI, Gemini, Grok ou AWS Bedrock)."
-    : "Deploy SilentDiff with Docker Compose, Context.dev, Resend or SMTP, and Bring Your Own AI Keys (Claude, OpenAI, Gemini, Grok, or AWS Bedrock).";
+    ? "Déployez SilentDiff avec Docker Compose, Context.dev, Resend et vos propres clés IA (Claude, OpenAI, Gemini, Grok ou AWS Bedrock)."
+    : "Deploy SilentDiff with Docker Compose, Context.dev, Resend, and Bring Your Own AI Keys (Claude, OpenAI, Gemini, Grok, or AWS Bedrock).";
 
-  return {
-    title,
-    description,
-    alternates: {
-      canonical: `${appBaseUrl}/${locale}/docs`,
-      languages: {
-        en: `${appBaseUrl}/en/docs`,
-        fr: `${appBaseUrl}/fr/docs`,
-        "x-default": `${appBaseUrl}/en/docs`,
-      },
-    },
-    openGraph: {
-      title,
-      description,
-      url: `${appBaseUrl}/${locale}/docs`,
-      siteName: "SilentDiff",
-      locale: isFr ? "fr_FR" : "en_US",
-      type: "article",
-    },
-    twitter: { card: "summary_large_image", title, description },
-  };
+  return publicMetadata({ locale, path: "/docs", title, description });
 }
 
 export default async function DocsPage({ params }: PageProps) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const msg = MESSAGES[locale];
+  const session = await requestSession(loadConfig());
   const isFr = locale === "fr";
   const otherLocale = isFr ? "en" : "fr";
 
@@ -67,31 +50,63 @@ export default async function DocsPage({ params }: PageProps) {
           </Link>
           <ResponsiveNavigation locale={locale}>
             <nav className="nav-links" aria-label="Primary">
-            <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
-            <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
-            <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
-            <a href="https://github.com/MENGUEDAVIS/silentdiff" target="_blank" rel="noreferrer">
-              {msg.nav.github}
-            </a>
-          </nav>
-          <div className="header-actions">
-            <Link href={`/${otherLocale}/docs`} className="btn-pill btn-outline mono">
-              {otherLocale.toUpperCase()}
-            </Link>
-            <ThemeToggle locale={locale} />
-            <Link href={`/${locale}/login`} className="btn-pill btn-ink">
-              {msg.nav.startFree}
-            </Link>
-          </div>
+              <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
+              <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
+              <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
+              <a
+                href="https://github.com/MENGUEDAVIS/silentdiff"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {msg.nav.github}
+              </a>
+            </nav>
+            <div className="header-actions">
+              <a
+                href={`/${otherLocale}/docs`}
+                className="btn-pill btn-outline mono"
+              >
+                {otherLocale.toUpperCase()}
+              </a>
+              <ThemeToggle locale={locale} />
+              <Link
+                href={
+                  session
+                    ? `/${locale}/${session.role === "instance_admin" ? "admin" : "app"}`
+                    : `/${locale}/login`
+                }
+                className="btn-pill btn-ink"
+              >
+                {session
+                  ? isFr
+                    ? "Mon espace"
+                    : "Dashboard"
+                  : msg.nav.startFree}
+              </Link>
+            </div>
           </ResponsiveNavigation>
         </div>
       </header>
 
       <main className="container public-inner-page" style={{ maxWidth: 880 }}>
-        <div style={{ fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", color: "var(--accent-text)", marginBottom: 8 }}>
+        <div
+          style={{
+            fontSize: "0.75rem",
+            fontWeight: 700,
+            textTransform: "uppercase",
+            color: "var(--accent-text)",
+            marginBottom: 8,
+          }}
+        >
           {isFr ? "Documentation complète" : "Documentation"}
         </div>
-        <h1 style={{ margin: "0 0 12px", fontSize: "2.125rem", letterSpacing: "-0.025em" }}>
+        <h1
+          style={{
+            margin: "0 0 12px",
+            fontSize: "2.125rem",
+            letterSpacing: "-0.025em",
+          }}
+        >
           {isFr
             ? "Auto-hébergement, BYOK (IA) et architecture SilentDiff"
             : "Self-Hosting, Bring Your Own Keys (AI), and Architecture"}
@@ -102,50 +117,86 @@ export default async function DocsPage({ params }: PageProps) {
             : "The hosted service and the open-source self-hosted edition share the exact same codebase. No feature is crippled for self-hosters."}
         </p>
 
-        <h2>{isFr ? "1. Démarrage rapide (Docker Compose)" : "1. Quickstart (Docker Compose)"}</h2>
+        <h2>{isFr ? "1. Essayer la démo locale" : "1. Run the local demo"}</h2>
         <div className="byok-terminal" style={{ marginBottom: 28 }}>
-          <pre className="mono">{`git clone https://github.com/MENGUEDAVIS/silentdiff.git
+          <pre
+            tabIndex={0}
+            className="mono"
+            aria-label={isFr ? "Commandes de démarrage" : "Startup commands"}
+          >{`git clone https://github.com/MENGUEDAVIS/silentdiff.git
 cd silentdiff
-cp .env.example .env
-docker compose up -d
-pnpm install && pnpm db:migrate && pnpm dev`}</pre>
+pnpm install --frozen-lockfile
+SILENTDIFF_DEMO_MODE=true pnpm dev`}</pre>
         </div>
-
-        <h2>{isFr ? "2. Bring Your Own Keys (IA) et AWS Bedrock" : "2. Bring Your Own Keys (AI) & AWS Bedrock"}</h2>
-        <p style={{ color: "var(--text-secondary)" }}>
+        <p>
           {isFr
-            ? "Le diff déterministe reste toujours la source de vérité. La couche IA est optionnelle : vous pouvez la désactiver ou brancher votre propre clé. En production AWS, SilentDiff utilise AWS Bedrock avec un modèle léger et économique (Amazon Nova Lite ou Claude Haiku) pour résumer les diffs sans surcoût."
-            : "Deterministic diffing is always the source of truth. The AI explanation layer is optional: disable it or supply your own key. On AWS production, SilentDiff uses AWS Bedrock with a fast, cost-efficient model (Amazon Nova Lite or Claude Haiku) to explain verified diffs."}
+            ? "La démo conserve les données en mémoire jusqu’au redémarrage. Elle simule les suivis et n’envoie aucun e-mail."
+            : "The demo keeps data in memory until restart. It simulates monitoring and sends no email."}
         </p>
-
+        <h2>
+          {isFr
+            ? "2. Activer les suivis persistants"
+            : "2. Enable persistent monitoring"}
+        </h2>
+        <p>
+          {isFr
+            ? "Dans votre environnement privé, définissez APP_BASE_URL avec l’adresse HTTPS publique, SESSION_SECRET avec une valeur aléatoire stable, DATABASE_URL avec votre connexion PostgreSQL, SILENTDIFF_DEMO_MODE=false et CONTEXT_DEV_API_KEY. Lancez pnpm db:migrate avant le serveur et pnpm worker:loop dans un processus séparé. Docker Compose de production lance déjà le processus de suivi."
+            : "In your private environment, set APP_BASE_URL to the public HTTPS origin, SESSION_SECRET to a stable random value, DATABASE_URL to your PostgreSQL connection, SILENTDIFF_DEMO_MODE=false and CONTEXT_DEV_API_KEY. Run pnpm db:migrate before starting the server, then run pnpm worker:loop separately. Production Docker Compose already starts the worker."}
+        </p>
+        <p>
+          {isFr
+            ? "La connexion Context.dev par OAuth sert à identifier le compte. La découverte et la surveillance utilisent la clé et le budget de l’instance."
+            : "Context.dev OAuth signs users in. Discovery and monitoring use the instance API key and budget."}
+        </p>
+        <h2>{isFr ? "3. Envoyer les e-mails" : "3. Deliver emails"}</h2>
+        <p>
+          {isFr
+            ? "Pour envoyer les liens de confirmation, les demandes de réinitialisation et les alertes, configurez EMAIL_PROVIDER=resend, RESEND_API_KEY et EMAIL_FROM avec une adresse autorisée. EMAIL_PROVIDER=local conserve les messages en mémoire."
+            : "To deliver verification links, password resets and alerts, configure EMAIL_PROVIDER=resend, RESEND_API_KEY and EMAIL_FROM with an authorized address. EMAIL_PROVIDER=local keeps messages in memory."}
+        </p>
+        <h2>
+          {isFr
+            ? "4. Activer les résumés facultatifs"
+            : "4. Enable optional summaries"}
+        </h2>
+        <p>
+          {isFr
+            ? "Les comparaisons fonctionnent sans IA. Si vous activez les résumés, le fournisseur peut facturer ses appels. Choisissez un modèle accessible dans votre région. Exemple pour AWS Bedrock."
+            : "Comparisons work without AI. Enabling summaries may incur provider charges. Choose a model available in your region. The example below uses AWS Bedrock."}
+        </p>
         <div className="byok-terminal" style={{ marginBottom: 28 }}>
-          <pre className="mono">{`# Choose one provider: disabled | anthropic | openai | gemini | grok | bedrock
+          <pre
+            tabIndex={0}
+            className="mono"
+            aria-label={
+              isFr ? "Configuration Bedrock" : "Bedrock configuration"
+            }
+          >{`ENABLE_AI_EXPLAINER=true
 AI_PROVIDER=bedrock
-AI_MODEL=amazon.nova-lite-v1:0 # or anthropic.claude-haiku-4-5-20251001-v1:0
+AI_MODEL=amazon.nova-lite-v1:0
 AWS_REGION=us-east-1
-
-# Self-hosted BYOK examples:
-# AI_PROVIDER=anthropic  -> ANTHROPIC_API_KEY=sk-ant-...
-# AI_PROVIDER=openai     -> OPENAI_API_KEY=sk-...
-# AI_PROVIDER=gemini     -> GEMINI_API_KEY=AIza...
-# AI_PROVIDER=grok       -> XAI_API_KEY=xai-...`}</pre>
+AWS_BEARER_TOKEN_BEDROCK=<token>`}</pre>
         </div>
-
-        <h2>{isFr ? "3. Context.dev & Emails (Resend ou SMTP)" : "3. Context.dev & Email Delivery (Resend or SMTP)"}</h2>
-        <p style={{ color: "var(--text-secondary)" }}>
-          {isFr
-            ? "Configurez CONTEXT_DEV_API_KEY (ou utilisez la connexion OAuth Context.dev depuis les paramètres de votre espace). Pour les notifications, branchez Resend (RESEND_API_KEY) ou votre propre serveur SMTP (SMTP_URL). En mode démo (SILENTDIFF_DEMO_MODE=true), aucune clé payante n'est requise."
-            : "Configure CONTEXT_DEV_API_KEY (or connect your Context.dev account from workspace settings). For notifications, configure Resend (RESEND_API_KEY) or any SMTP server (SMTP_URL). In demo mode (SILENTDIFF_DEMO_MODE=true), zero paid credentials are required."}
-        </p>
-
-        <h2>{isFr ? "4. Sécurité (OWASP Top 10)" : "4. Security (OWASP Top 10)"}</h2>
+        <h2>{isFr ? "5. Protection des données" : "5. Data protection"}</h2>
         <ul style={{ color: "var(--text-secondary)", paddingLeft: 20 }}>
-          <li>{isFr ? "Contrôle d'accès serveur strict (A01) : chaque route /app/* et /api/app/* vérifie la session signée et la propriété userId." : "Strict server-side access control (A01): every /app/* and /api/app/* route enforces signed session and userId ownership."}</li>
-          <li>{isFr ? "Protection SSRF (A10) : blocage des IP privées, loopback, métadonnées cloud (169.254.169.254) et IPv4 mappées en IPv6 hexadécimal." : "SSRF protection (A10): blocks private IPs, loopback, cloud metadata (169.254.169.254), and hex-encoded IPv4-mapped IPv6."}</li>
-          <li>{isFr ? "Webhooks signés : HMAC-SHA256 sur octets bruts avant JSON.parse, comparaison en temps constant et fenêtre anti-rejeu de 300 s." : "Signed webhooks: raw-body HMAC-SHA256 before JSON parsing, constant-time compare, and 300s replay window."}</li>
-          <li>{isFr ? "Anti prompt-injection (LLM01) : chaque extrait cité par l'IA est vérifié contre les captures immuables avant affichage." : "Prompt-injection defense (LLM01): every AI-cited passage is verified against immutable snapshots before display."}</li>
+          <li>
+            {isFr
+              ? "L’historique des changements dépend des abonnements du compte au moment de la détection."
+              : "History is scoped to the account’s subscriptions at detection time."}
+          </li>
+          <li>
+            {isFr
+              ? "La capture des pages vérifie les adresses publiques et les redirections."
+              : "Document capture checks public addresses and redirects."}
+          </li>
+          <li>
+            {isFr
+              ? "Le serveur vérifie la signature HMAC des notifications Context.dev avant de lire leur contenu JSON."
+              : "The server verifies the HMAC signature of Context.dev webhooks before parsing JSON."}
+          </li>
         </ul>
       </main>
+      <PublicFooter locale={locale} />
     </div>
   );
 }

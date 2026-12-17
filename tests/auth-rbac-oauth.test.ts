@@ -1,5 +1,9 @@
+import { authDestination } from "@/application/auth-destination";
+import { POST as demoLogin } from "@/app/api/auth/demo-login/route";
+import { POST as logout } from "@/app/api/auth/logout/route";
+import { POST as resetPassword } from "@/app/api/auth/reset-password/route";
 import { createHash } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   OAUTH_PKCE_COOKIE,
   SESSION_COOKIE_NAME,
@@ -13,30 +17,32 @@ import {
   authenticateOrRegisterUser,
   listSharedSources,
   listUserSubscriptions,
+  mutateUserSubscription,
+  toggleSharedSourceStatus,
 } from "@/application/runtime-state";
 import { POST as adminLogin } from "@/app/api/auth/admin-login/route";
 import { GET as startContextOAuth } from "@/app/api/auth/context/start/route";
 import { POST as userLogin } from "@/app/api/auth/request-link/route";
 
 describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE", () => {
-  const originalEnv = { ...process.env };
-
+  const sessionSecret = "test-session-secret-min-32-characters-long-1234";
+  const adminKey = "test-operator-key-999";
   beforeEach(() => {
-    process.env = {
-      ...originalEnv,
+    const env = {
       NODE_ENV: "test",
       APP_BASE_URL: "http://localhost:3000",
-      SESSION_SECRET: "test-session-secret-min-32-characters-long-1234",
-      ADMIN_ACCESS_KEY: "test-operator-key-999",
-      SILENTDIFF_DEMO_MODE: "false",
+      SESSION_SECRET: sessionSecret,
+      ADMIN_ACCESS_KEY: adminKey,
+      SILENTDIFF_DEMO_MODE: "true",
       CONTEXT_DEV_API_KEY: "ctxt_test_key_for_unit_tests",
     };
-    delete process.env.CONTEXT_OAUTH_CLIENT_ID;
-    delete process.env.CONTEXT_OAUTH_CLIENT_SECRET;
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_ID", undefined);
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_SECRET", undefined);
   });
 
   afterEach(() => {
-    process.env = { ...originalEnv };
+    vi.unstubAllEnvs();
   });
 
   it("hashes and verifies passwords with scrypt constant-time comparison", () => {
@@ -48,9 +54,15 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
 
   it("enforces strictly separate admins and users tables with different credentials", () => {
     // Admin credentials work ONLY in admins table
-    expect(authenticateAdmin("admin@silentdiff.local", "Admin!SilentDiff2026")).toBeTruthy();
-    expect(authenticateAdmin("admin@silentdiff.local", "User!SilentDiff2026")).toBeNull();
-    expect(authenticateAdmin("user@silentdiff.local", "User!SilentDiff2026")).toBeNull();
+    expect(
+      authenticateAdmin("admin@silentdiff.local", "Admin!SilentDiff2026"),
+    ).toBeTruthy();
+    expect(
+      authenticateAdmin("admin@silentdiff.local", "User!SilentDiff2026"),
+    ).toBeNull();
+    expect(
+      authenticateAdmin("user@silentdiff.local", "User!SilentDiff2026"),
+    ).toBeNull();
 
     // User credentials work ONLY in users table
     const okUser = authenticateOrRegisterUser({
@@ -66,6 +78,38 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       mode: "login",
     });
     expect(adminInUserTable.ok).toBe(false);
+  });
+
+  it("resumes a demo subscription once and respects an operator pause", () => {
+    const page = {
+      userId: "demo-pause",
+      companyName: "Example",
+      domain: "example.com",
+      documentTitle: "Prices",
+      sourceUrl: "https://example.com/plans",
+    };
+    const first = addUserSubscription(page);
+    if (!first) throw new Error("Missing subscription");
+    const change = (action: "pause" | "resume" | "renew") =>
+      mutateUserSubscription({ userId: page.userId, id: first.id, action });
+    expect(change("pause")?.status).toBe("paused");
+    expect(addUserSubscription(page)).toMatchObject({
+      id: first.id,
+      status: "active",
+      expiresAt: first.expiresAt,
+    });
+    expect(
+      toggleSharedSourceStatus(first.sharedSourceId, true)?.subscriberCount,
+    ).toBe(1);
+    expect(listUserSubscriptions(page.userId)[0]?.monitoringStatus).toBe(
+      "paused",
+    );
+    expect(addUserSubscription(page)).toBeNull();
+    expect(change("renew")).toBeNull();
+    expect(change("pause")?.status).toBe("paused");
+    expect(change("resume")).toBeNull();
+    toggleSharedSourceStatus(first.sharedSourceId, false);
+    expect(change("resume")?.status).toBe("active");
   });
 
   it("starts new users with zero pre-filled subscriptions and deduplicates shared URLs globally", () => {
@@ -89,9 +133,11 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       sourceUrl: url,
     });
 
-    // Both users share the EXACT SAME canonical shared source monitor!
+    if (!subA || !subB) throw new Error("Missing subscriptions");
     expect(subA.sharedSourceId).toBe(subB.sharedSourceId);
-    const shared = listSharedSources().find((s) => s.id === subA.sharedSourceId);
+    const shared = listSharedSources().find(
+      (s) => s.id === subA.sharedSourceId,
+    );
     expect(shared?.subscriberCount).toBe(2);
   });
 
@@ -119,7 +165,9 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       "utf8",
     ).toString("base64url");
 
-    expect(verifySessionToken(`${forgedPayload}.${sig}`, secret, now)).toBeNull();
+    expect(
+      verifySessionToken(`${forgedPayload}.${sig}`, secret, now),
+    ).toBeNull();
   });
 
   it("authenticates admin via email+password route and blocks invalid credentials", async () => {
@@ -150,13 +198,15 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       }),
     );
     expect(goodRes.status).toBe(303);
-    expect(goodRes.headers.get("location")).toBe("http://localhost:3000/fr/admin");
+    expect(goodRes.headers.get("location")).toBe(
+      "http://localhost:3000/fr/admin",
+    );
     const setCookie = goodRes.headers.get("set-cookie") ?? "";
     const match = setCookie.match(new RegExp(`${SESSION_COOKIE_NAME}=([^;]+)`));
     expect(match).toBeTruthy();
     const verified = verifySessionToken(
       decodeURIComponent(match![1]!),
-      process.env.SESSION_SECRET!,
+      sessionSecret,
       Math.floor(Date.now() / 1000),
     );
     expect(verified?.role).toBe("instance_admin");
@@ -175,7 +225,9 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       }),
     );
     expect(blocked.status).toBe(303);
-    expect(blocked.headers.get("location")).toContain("error=invalid_credentials");
+    expect(blocked.headers.get("location")).toContain(
+      "error=invalid_credentials",
+    );
 
     const okForm = new FormData();
     okForm.set("locale", "fr");
@@ -193,8 +245,8 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
   });
 
   it("builds a valid PKCE S256 Context.dev OAuth URL when configured", async () => {
-    process.env.CONTEXT_OAUTH_CLIENT_ID = "ctxt_app_test123";
-    process.env.CONTEXT_OAUTH_CLIENT_SECRET = "ctxt_cs_secret456";
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_ID", "ctxt_app_test123");
+    vi.stubEnv("CONTEXT_OAUTH_CLIENT_SECRET", "ctxt_cs_secret456");
 
     const res = await startContextOAuth(
       new Request("http://localhost:3000/api/auth/context/start?locale=fr"),
@@ -202,6 +254,7 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
     expect(res.status).toBe(302);
     const authUrl = new URL(res.headers.get("location")!);
     expect(authUrl.origin).toBe("https://www.context.dev");
+    expect(authUrl.searchParams.get("scope")).toBe("profile");
     expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
 
     const setCookie = res.headers.get("set-cookie") ?? "";
@@ -214,5 +267,76 @@ describe("Strict Admin/User Separation, Deduplication & Context.dev OAuth PKCE",
       .update(pkce.codeVerifier, "utf8")
       .digest("base64url");
     expect(authUrl.searchParams.get("code_challenge")).toBe(expectedChallenge);
+  });
+
+  it("retains only validated actions across failed sign-in and preserves logout locale", async () => {
+    const next = "/api/auth/verify-email?token=token123&locale=fr";
+    const form = new FormData();
+    form.set("locale", "fr");
+    form.set("next", next);
+    form.set("email", "user@silentdiff.local");
+    form.set("password", "wrong-password");
+    const post = () =>
+      new Request("http://localhost:3000/api/auth/request-link", {
+        method: "POST",
+        body: form,
+      });
+    const invalid = await userLogin(post());
+    expect(
+      new URL(invalid.headers.get("location") ?? "").searchParams.get("next"),
+    ).toBe(next);
+    form.set("password", "User!SilentDiff2026");
+    expect((await userLogin(post())).headers.get("location")).toBe(
+      "http://localhost:3000" + next,
+    );
+    expect(authDestination("//example.com", "fr")).toBeNull();
+    expect(authDestination("/fr/app/changes/nope", "fr")).toBeNull();
+    expect(
+      authDestination("/fr?company=stripe.com&categories=pricing,api", "fr"),
+    ).toBe("/fr?company=stripe.com&categories=pricing%2Capi#explore");
+    expect((await logout(post())).headers.get("location")).toBe(
+      "http://localhost:3000/fr",
+    );
+  });
+
+  it("keeps the reset token on an overlong password", async () => {
+    const form = new FormData();
+    form.set("locale", "fr");
+    form.set("password", "a".repeat(129));
+    form.set("token", "reset-token");
+    const result = await resetPassword(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        body: form,
+      }),
+    );
+    expect(result.headers.get("location")).toBe(
+      "http://localhost:3000/fr/reset-password?token=reset-token&error=password_too_long",
+    );
+  });
+
+  it("uses the seeded account in demo and disables both demo roles in production", async () => {
+    const form = new FormData();
+    const request = () =>
+      new Request("http://localhost:3000/api/auth/demo-login", {
+        method: "POST",
+        body: form,
+      });
+    const response = await demoLogin(request());
+    const cookie = response.headers
+      .get("set-cookie")
+      ?.split(";")[0]
+      ?.split("=")[1];
+    expect(
+      verifySessionToken(cookie, sessionSecret, Math.floor(Date.now() / 1000))
+        ?.userId,
+    ).toBe("usr_local_1");
+    vi.stubEnv("SILENTDIFF_DEMO_MODE", "false");
+    vi.stubEnv("CONTEXT_DEV_API_KEY", "local-test");
+    vi.stubEnv("DATABASE_URL", "postgres://localhost/silentdiff_test");
+    expect((await demoLogin(request())).status).toBe(403);
+    form.set("role", "instance_admin");
+    form.set("adminKey", adminKey);
+    expect((await demoLogin(request())).status).toBe(403);
   });
 });

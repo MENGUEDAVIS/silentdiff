@@ -10,7 +10,7 @@ export interface ProviderMonitorRecord {
   readonly provider: "context_dev" | "fixture";
   readonly providerMonitorId: string;
   readonly webhookSecret: string;
-  readonly status: "active" | "paused";
+  readonly status: "active" | "paused" | "failed";
   readonly initialRunId?: string;
 }
 
@@ -26,8 +26,13 @@ export interface MonitorProvider {
   createMonitor(input: CreateMonitorInput): Promise<ProviderMonitorRecord>;
   pauseMonitor(providerMonitorId: string): Promise<void>;
   deleteMonitor(providerMonitorId: string): Promise<void>;
-  listRecentRuns(providerMonitorId: string): Promise<readonly ProviderMonitorRun[]>;
-  getActiveMonitorCount(): Promise<{ readonly used: number; readonly limit: number }>;
+  listRecentRuns(
+    providerMonitorId: string,
+  ): Promise<readonly ProviderMonitorRun[]>;
+  getActiveMonitorCount(): Promise<{
+    readonly used: number;
+    readonly limit: number;
+  }>;
 }
 
 export class ProviderError extends Error {

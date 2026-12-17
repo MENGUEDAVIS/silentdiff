@@ -18,7 +18,7 @@ export function literalFlag(
   raw: string | undefined,
   defaultValue = false,
 ): boolean {
-  if (raw === undefined || raw === "") {
+  if (raw === undefined) {
     return defaultValue;
   }
   if (raw === "true") {
@@ -28,13 +28,14 @@ export function literalFlag(
     return false;
   }
   throw new ConfigError(
-    `Invalid boolean flag ${name}: expected exact "true" or "false", received ${JSON.stringify(raw)}`,
+    `Invalid boolean flag ${name}: expected exact "true" or "false"`,
   );
 }
 
 const RawEnvSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  APP_BASE_URL: z.string().url().default("http://localhost:3000"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -48,6 +49,8 @@ const RawEnvSchema = z.object({
   CONTEXT_DEV_WEBHOOK_SECRET: z.string().optional(),
   CONTEXT_OAUTH_CLIENT_ID: z.string().optional(),
   CONTEXT_OAUTH_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_OAUTH_CLIENT_ID: z.string().trim().optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().trim().optional(),
   CRON_SECRET: z.string().optional(),
   CONTEXT_DEV_MONTHLY_CREDIT_CAP: z.coerce.number().int().min(0).default(10000),
   CONTEXT_DEV_MAX_ACTIVE_MONITORS: z.coerce.number().int().min(1).default(85),
@@ -62,10 +65,15 @@ const RawEnvSchema = z.object({
   AWS_REGION: z.string().optional(),
   AWS_BEARER_TOKEN_BEDROCK: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
-  SMTP_URL: z.string().optional(),
-  EMAIL_PROVIDER: z.enum(["local", "resend", "smtp"]).default("local"),
+  EMAIL_PROVIDER: z.enum(["local", "resend"]).default("local"),
   EMAIL_FROM: z.string().email().default("alerts@silentdiff.example"),
 });
+
+export interface GoogleOAuthConfig {
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly redirectUri: string;
+}
 
 export interface AppConfig {
   readonly nodeEnv: "development" | "test" | "production";
@@ -78,16 +86,17 @@ export interface AppConfig {
   readonly contextDevWebhookSecret: string | undefined;
   readonly contextOAuthClientId: string | undefined;
   readonly contextOAuthClientSecret: string | undefined;
+  readonly googleOAuth?: GoogleOAuthConfig;
   readonly cronSecret: string | undefined;
   readonly contextDevMonthlyCreditCap: number;
   readonly contextDevMaxActiveMonitors: number;
+  readonly enforcedLimits?: {
+    readonly monthlyCreditCap?: number;
+    readonly maxActiveMonitors?: number;
+    readonly killSwitchActive: boolean;
+  };
   readonly aiProvider:
-    | "disabled"
-    | "anthropic"
-    | "openai"
-    | "gemini"
-    | "grok"
-    | "bedrock";
+    "disabled" | "anthropic" | "openai" | "gemini" | "grok" | "bedrock";
   readonly aiModel: string | undefined;
   readonly anthropicApiKey: string | undefined;
   readonly openaiApiKey: string | undefined;
@@ -96,12 +105,13 @@ export interface AppConfig {
   readonly awsRegion: string | undefined;
   readonly awsBearerTokenBedrock: string | undefined;
   readonly resendApiKey: string | undefined;
-  readonly smtpUrl: string | undefined;
-  readonly emailProvider: "local" | "resend" | "smtp";
+  readonly emailProvider: "local" | "resend";
   readonly emailFrom: string;
   readonly flags: {
+    readonly importPopularSources: boolean;
     readonly enableAiExplainer: boolean;
     readonly enableGoogleOAuth: boolean;
+    readonly enableContextChanges: boolean;
     readonly enableGlobalKillSwitch: boolean;
   };
 }
@@ -110,20 +120,32 @@ export interface PublicConfig {
   readonly appBaseUrl: string;
 }
 
-/**
- * Safe build-time / static metadata configuration (no runtime secrets required).
- */
+// Only a public origin may be used for links, redirects and search metadata.
 export function loadPublicConfig(
   env: Record<string, string | undefined> = process.env,
 ): PublicConfig {
-  const rawUrl = env.APP_BASE_URL || "http://localhost:3000";
-  const parsed = z.string().url().safeParse(rawUrl);
-  if (!parsed.success) {
-    throw new ConfigError(`Invalid APP_BASE_URL: ${JSON.stringify(rawUrl)}`);
+  const raw = env.APP_BASE_URL ?? "http://localhost:3000";
+  if (!URL.canParse(raw)) throw new ConfigError("Invalid APP_BASE_URL.");
+  const url = new URL(raw);
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/^\/+$/.test(url.pathname)
+  ) {
+    throw new ConfigError("APP_BASE_URL must be an HTTP or HTTPS origin.");
   }
-  return Object.freeze({
-    appBaseUrl: parsed.data.replace(/\/+$/, ""),
-  });
+  return Object.freeze({ appBaseUrl: url.origin });
+}
+
+// Only expose an exact public Git commit ID in deployment health responses.
+export function releaseRevision(
+  env: Record<string, string | undefined> = process.env,
+) {
+  const revision = env.SILENTDIFF_RELEASE;
+  return revision && /^[0-9a-f]{40}$/.test(revision) ? revision : undefined;
 }
 
 export function loadConfig(
@@ -137,7 +159,11 @@ export function loadConfig(
     throw new ConfigError(`Configuration validation failed: ${details}`);
   }
 
-  const demoMode = literalFlag("SILENTDIFF_DEMO_MODE", env.SILENTDIFF_DEMO_MODE, true);
+  const demoMode = literalFlag(
+    "SILENTDIFF_DEMO_MODE",
+    env.SILENTDIFF_DEMO_MODE,
+    true,
+  );
   const enableAiExplainer = literalFlag(
     "ENABLE_AI_EXPLAINER",
     env.ENABLE_AI_EXPLAINER,
@@ -160,29 +186,67 @@ export function loadConfig(
     );
   }
 
-  if (
-    parsed.data.NODE_ENV === "production" &&
-    parsed.data.SESSION_SECRET.startsWith("dev-only-")
-  ) {
+  if (!demoMode && !env.DATABASE_URL?.trim()) {
+    throw new ConfigError(
+      "DATABASE_URL is required when SILENTDIFF_DEMO_MODE is false.",
+    );
+  }
+
+  const exampleSecret = /^(dev-only-|replace-)/.test(
+    parsed.data.SESSION_SECRET,
+  );
+  if (parsed.data.NODE_ENV === "production" && exampleSecret) {
     throw new ConfigError(
       "SESSION_SECRET must be set to a strong random value in production.",
     );
   }
 
+  const { appBaseUrl } = loadPublicConfig(env);
+  const origin = new URL(appBaseUrl);
+  const clientId = parsed.data.GOOGLE_OAUTH_CLIENT_ID;
+  const clientSecret = parsed.data.GOOGLE_OAUTH_CLIENT_SECRET;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
+  const googleOAuth =
+    enableGoogleOAuth &&
+    !demoMode &&
+    clientId &&
+    clientSecret &&
+    !exampleSecret &&
+    (origin.protocol === "https:" || local)
+      ? Object.freeze({
+          clientId,
+          clientSecret,
+          redirectUri: appBaseUrl + "/api/auth/google/callback",
+        })
+      : undefined;
   return Object.freeze({
     nodeEnv: parsed.data.NODE_ENV,
-    appBaseUrl: parsed.data.APP_BASE_URL.replace(/\/+$/, ""),
+    appBaseUrl,
+    googleOAuth,
     databaseUrl: parsed.data.DATABASE_URL,
     sessionSecret: parsed.data.SESSION_SECRET,
     adminAccessKey: parsed.data.ADMIN_ACCESS_KEY,
     demoMode,
     contextDevApiKey: parsed.data.CONTEXT_DEV_API_KEY || undefined,
-    contextDevWebhookSecret: parsed.data.CONTEXT_DEV_WEBHOOK_SECRET || undefined,
+    contextDevWebhookSecret:
+      parsed.data.CONTEXT_DEV_WEBHOOK_SECRET || undefined,
     contextOAuthClientId: parsed.data.CONTEXT_OAUTH_CLIENT_ID || undefined,
-    contextOAuthClientSecret: parsed.data.CONTEXT_OAUTH_CLIENT_SECRET || undefined,
+    contextOAuthClientSecret:
+      parsed.data.CONTEXT_OAUTH_CLIENT_SECRET || undefined,
     cronSecret: parsed.data.CRON_SECRET || undefined,
     contextDevMonthlyCreditCap: parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,
     contextDevMaxActiveMonitors: parsed.data.CONTEXT_DEV_MAX_ACTIVE_MONITORS,
+    enforcedLimits: Object.freeze({
+      monthlyCreditCap:
+        env.CONTEXT_DEV_MONTHLY_CREDIT_CAP === undefined
+          ? undefined
+          : parsed.data.CONTEXT_DEV_MONTHLY_CREDIT_CAP,
+      maxActiveMonitors:
+        env.CONTEXT_DEV_MAX_ACTIVE_MONITORS === undefined
+          ? undefined
+          : parsed.data.CONTEXT_DEV_MAX_ACTIVE_MONITORS,
+      killSwitchActive: enableGlobalKillSwitch,
+    }),
     aiProvider: parsed.data.AI_PROVIDER,
     aiModel: parsed.data.AI_MODEL || undefined,
     anthropicApiKey: parsed.data.ANTHROPIC_API_KEY || undefined,
@@ -192,12 +256,19 @@ export function loadConfig(
     awsRegion: parsed.data.AWS_REGION || undefined,
     awsBearerTokenBedrock: parsed.data.AWS_BEARER_TOKEN_BEDROCK || undefined,
     resendApiKey: parsed.data.RESEND_API_KEY || undefined,
-    smtpUrl: parsed.data.SMTP_URL || undefined,
     emailProvider: parsed.data.EMAIL_PROVIDER,
     emailFrom: parsed.data.EMAIL_FROM,
     flags: Object.freeze({
+      importPopularSources: literalFlag(
+        "SILENTDIFF_IMPORT_POPULAR_SOURCES",
+        env.SILENTDIFF_IMPORT_POPULAR_SOURCES,
+      ),
       enableAiExplainer,
       enableGoogleOAuth,
+      enableContextChanges: literalFlag(
+        "ENABLE_CONTEXT_CHANGES",
+        env.ENABLE_CONTEXT_CHANGES,
+      ),
       enableGlobalKillSwitch,
     }),
   });

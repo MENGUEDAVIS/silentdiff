@@ -4,7 +4,29 @@ on:
   push:
     branches:
       - main
+    paths:
+      - "src/**"
+      - "public/**"
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - next.config.mjs
+      - tsconfig.json
+      - eslint.config.mjs
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect the service or deploy the selected revision
+        type: choice
+        options: [inspect, deploy]
+        default: inspect
+        required: true
+      migrated_version:
+        description: Active Lightsail version whose in-memory records have been preserved
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -20,9 +42,60 @@ env:
   AWS_SECRET_ID: silentdiff/prod
 
 jobs:
-  verify:
-    name: Lint, Typecheck & Behavioral Tests
+  storage:
+    name: Check whether the active deployment stores accounts in PostgreSQL
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation == 'deploy')
     runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Protect accounts held in container memory
+        id: check
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          MIGRATED_VERSION: ${{ inputs.migrated_version }}
+        run: |
+          history=$(aws lightsail get-container-service-deployments \
+            --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+            --query "deployments[].{state:state,version:version,storage:containers.web.environment.SILENTDIFF_STORAGE,configured:length(containers.web.environment.DATABASE_URL || '') > \`0\` && containers.web.environment.SILENTDIFF_DEMO_MODE=='false'}" \
+            --output json)
+          if [[ $(jq -r 'length' <<< "$history") == 0 ]]; then
+            # An empty history alone cannot distinguish a fresh service from a failed lookup.
+            ready=$(aws lightsail get-container-services \
+              --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+              --query 'containerServices[].{state:state,version:currentDeployment.version}' \
+              --output json | jq -r 'length == 1 and .[0].state == "READY" and .[0].version == null')
+          else
+            ready=$(jq -r --arg migrated "$MIGRATED_VERSION" '
+              map(select(.state == "ACTIVE")) |
+              length == 1 and (.[0].version | type == "number" and . > 0) and
+              ((.[0].storage == "postgresql" and .[0].configured == true) or
+               (.[0].version | tostring) == $migrated)
+            ' <<< "$history")
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          if [[ "$ready" != true ]]; then
+            echo "::warning::Deployment paused. Check the active version and preserve its records before setting migrated_version."
+            echo "No image published. Check the active deployment and its account storage." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  verify:
+    name: Verify the production build
+    if: github.event_name == 'push' || inputs.operation == 'deploy'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: silentdiff_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d silentdiff_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -33,16 +106,26 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+        env:
+          SILENTDIFF_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/silentdiff_test
 
   build-and-deploy:
     name: Build Docker Image, Push to ECR & Deploy to Lightsail
-    needs: verify
+    needs: [verify, storage]
+    if: needs.storage.outputs.ready == 'true'
+    outputs:
+      rollout: ${{ steps.rollout.outcome }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -62,6 +145,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: lightsail
           platforms: linux/amd64
           push: true
           tags: |
@@ -71,7 +155,9 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy new image to AWS Lightsail Container Service
+        id: deploy
         env:
+          ENABLE_CONTEXT_CHANGES: ${{ vars.ENABLE_CONTEXT_CHANGES }}
           IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
         run: |
           DEPLOY_FILE=$(mktemp)
@@ -79,15 +165,30 @@ jobs:
           trap 'rm -f "$DEPLOY_FILE"' EXIT
           aws secretsmanager get-secret-value --secret-id "$AWS_SECRET_ID" --region "$AWS_REGION" --query SecretString --output text | node -e '
             const fs = require("fs");
-            const secrets = JSON.parse(fs.readFileSync(0, "utf8"));
+            let secrets;
+            try { secrets = JSON.parse(fs.readFileSync(0, "utf8")); }
+            catch { throw new Error("Invalid AWS production configuration."); }
+            if (!secrets || typeof secrets !== "object" || Array.isArray(secrets)) {
+              throw new Error("Invalid AWS production configuration.");
+            }
+            const { lightsailDatabaseUrl } = require("./scripts/lightsail-database.ts");
             const env = {
               NODE_ENV: "production",
               APP_BASE_URL: "https://silentdiff.ndjanajerry.com",
               AWS_REGION: "us-east-1",
+              DATABASE_URL: lightsailDatabaseUrl(secrets.DATABASE_URL),
               AI_PROVIDER: secrets.AI_PROVIDER || "bedrock",
               AI_MODEL: secrets.AI_MODEL || "amazon.nova-lite-v1:0",
               SILENTDIFF_DEMO_MODE: "false",
-              ENABLE_AI_EXPLAINER: "true",
+              SILENTDIFF_STORAGE: "postgresql",
+              SILENTDIFF_RUN_WORKER: "true",
+              SILENTDIFF_IMPORT_POPULAR_SOURCES: String(secrets.SILENTDIFF_IMPORT_POPULAR_SOURCES ?? "false"),
+              SILENTDIFF_RELEASE: process.env.GITHUB_SHA,
+              ENABLE_AI_EXPLAINER: String(secrets.ENABLE_AI_EXPLAINER ?? "false"),
+              ENABLE_CONTEXT_CHANGES: process.env.ENABLE_CONTEXT_CHANGES || String(secrets.ENABLE_CONTEXT_CHANGES ?? "false"),
+              ENABLE_GLOBAL_KILL_SWITCH: String(secrets.ENABLE_GLOBAL_KILL_SWITCH ?? "false"),
+              CONTEXT_DEV_MONTHLY_CREDIT_CAP: secrets.CONTEXT_DEV_MONTHLY_CREDIT_CAP == null ? "" : String(secrets.CONTEXT_DEV_MONTHLY_CREDIT_CAP),
+              CONTEXT_DEV_MAX_ACTIVE_MONITORS: secrets.CONTEXT_DEV_MAX_ACTIVE_MONITORS == null ? "" : String(secrets.CONTEXT_DEV_MAX_ACTIVE_MONITORS),
               EMAIL_PROVIDER: secrets.EMAIL_PROVIDER || "local",
               EMAIL_FROM: secrets.EMAIL_FROM || "alerts@silentdiff.example",
               RESEND_API_KEY: secrets.RESEND_API_KEY || "",
@@ -96,10 +197,18 @@ jobs:
               CONTEXT_DEV_API_KEY: secrets.CONTEXT_DEV_API_KEY || "",
               CONTEXT_OAUTH_CLIENT_ID: secrets.CONTEXT_OAUTH_CLIENT_ID || "",
               CONTEXT_OAUTH_CLIENT_SECRET: secrets.CONTEXT_OAUTH_CLIENT_SECRET || "",
+              ENABLE_GOOGLE_OAUTH: String(secrets.ENABLE_GOOGLE_OAUTH ?? "false"),
+              GOOGLE_OAUTH_CLIENT_ID: secrets.GOOGLE_OAUTH_CLIENT_ID || "",
+              GOOGLE_OAUTH_CLIENT_SECRET: secrets.GOOGLE_OAUTH_CLIENT_SECRET || "",
               AWS_BEARER_TOKEN_BEDROCK: secrets.AWS_BEARER_TOKEN_BEDROCK || "",
               CRON_SECRET: secrets.CRON_SECRET || "",
               CONTEXT_DEV_WEBHOOK_SECRET: secrets.CONTEXT_DEV_WEBHOOK_SECRET || "",
             };
+            if (!["true", "false"].includes(env.ENABLE_CONTEXT_CHANGES) ||
+                !["true", "false"].includes(env.ENABLE_GOOGLE_OAUTH) ||
+                (env.ENABLE_GOOGLE_OAUTH === "true" && (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET))) {
+              throw new Error("Invalid Google or change detection configuration.");
+            }
             for (const k of Object.keys(env)) {
               if (!env[k]) delete env[k];
             }
@@ -127,4 +236,128 @@ jobs:
             };
             fs.writeFileSync(process.argv[1], JSON.stringify(payload), { mode: 0o600 });
           ' "$DEPLOY_FILE"
-          aws lightsail create-container-service-deployment --cli-input-json "file://${DEPLOY_FILE}" --region "$AWS_REGION" --query 'containerService.{state:state,url:url}' --output json
+          deployment=$(aws lightsail create-container-service-deployment \
+            --cli-input-json "file://${DEPLOY_FILE}" --region "$AWS_REGION" \
+            --query 'containerService.{state:state,url:url,version:nextDeployment.version}' --output json)
+          echo "$deployment"
+          echo "version=$(jq -r '.version // empty' <<< "$deployment")" >> "$GITHUB_OUTPUT"
+
+      - name: Confirm the revision served by Lightsail
+        id: rollout
+        shell: bash
+        timeout-minutes: 21
+        env:
+          IMAGE_URI: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          DEPLOY_VERSION: ${{ steps.deploy.outputs.version }}
+          AWS_MAX_ATTEMPTS: "1"
+        run: |
+          health=$(mktemp)
+          trap 'rm -f "$health"' EXIT
+          target="containers.web.image=='$IMAGE_URI'"
+          if [[ "$DEPLOY_VERSION" =~ ^[0-9]+$ ]]; then
+            target+=" && version==\`$DEPLOY_VERSION\`"
+          fi
+
+          matches=0
+          for attempt in {1..60}; do
+            if ! state=$(aws lightsail get-container-service-deployments \
+              --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+              --query "max_by(deployments[?$target], &version).state" \
+              --output text --cli-connect-timeout 4 --cli-read-timeout 6 2>/dev/null); then
+              state=UNKNOWN
+              if (( attempt == 1 )); then
+                echo "::warning::Cannot read Lightsail deployment status. Checking the public revision only."
+              fi
+            fi
+            echo "Lightsail deployment state: $state"
+            if [[ "$state" == FAILED || "$state" == INACTIVE ]]; then
+              echo "::error::Lightsail did not activate the requested deployment."
+              exit 1
+            fi
+            if [[ "$state" == ACTIVE || "$state" == UNKNOWN ]] &&
+              result=$(curl --fail --silent --max-time 8 --output "$health" \
+                --write-out '%{http_code} %header{x-silentdiff-revision}' \
+                https://silentdiff.ndjanajerry.com/api/health) &&
+              [[ "$result" == "200 $GITHUB_SHA" ]] &&
+              jq -e '.status == "ok" and .service == "silentdiff"' "$health" >/dev/null; then
+              matches=$((matches + 1))
+              if (( matches == 2 )); then
+                echo "The public endpoint is serving $GITHUB_SHA."
+                exit 0
+              fi
+            else
+              matches=0
+            fi
+            if (( SECONDS >= 1080 || attempt == 60 )); then break; fi
+            sleep 15
+          done
+          echo "::error::The public health check did not confirm the expected revision."
+          exit 1
+
+  inspect:
+    name: Inspect Lightsail deployments
+    needs: build-and-deploy
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (inputs.operation == 'inspect' || needs.build-and-deploy.outputs.rollout == 'failure')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/lightsail-database.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Identify the active release and count startup errors
+        shell: bash
+        run: |
+          if ! deployments=$(aws lightsail get-container-service-deployments \
+            --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+            --query 'deployments[].{version:version,state:state,image:containers.web.image,start:createdAt}' \
+            --output json 2>/dev/null | jq -e 'select(length > 0) | sort_by(.version) | reverse | map(
+              .image = ((.image // "") | split(":") | (last // "") |
+                if test("^[a-f0-9]{40}$") then . else "untagged" end))' 2>/dev/null); then
+            echo "::error::No deployment history available for this service."
+            exit 1
+          fi
+          jq -r '.[] | select(.state != "INACTIVE") |
+            "Version \(.version) \(.state) \(.image)"' <<< "$deployments"
+          if [[ $(jq -r '.[0].state' <<< "$deployments") != FAILED ]]; then exit 0; fi
+          start=$(date -u -d "$(jq -r '.[0].start' <<< "$deployments")" +%s)
+          version=$(jq -r '.[0].version' <<< "$deployments")
+          aws lightsail get-container-service-deployments \
+            --region "$AWS_REGION" --service-name "$LIGHTSAIL_SERVICE" \
+            --query "deployments[?version==\`$version\`].containers.web.environment.DATABASE_URL | [0]" \
+            --output json 2>/dev/null | node -e '
+              const { lightsailDatabaseIssue } = require("./scripts/lightsail-database.ts");
+              const input = require("node:fs").readFileSync(0, "utf8");
+              let url;
+              try { url = JSON.parse(input); }
+              catch { throw new Error("Unable to check the deployment configuration."); }
+              const issue = lightsailDatabaseIssue(url);
+              if (issue) console.log("::warning::" + issue);
+              else console.log("Database URL passed the offline check.");
+            '
+          errors=$(mktemp)
+          trap 'rm -f "$errors"' EXIT
+          if ! aws lightsail get-container-log --region "$AWS_REGION" \
+            --service-name "$LIGHTSAIL_SERVICE" --container-name web --start-time "$start" \
+            --query "{
+              configuration:length(logEvents[?contains(message,'ConfigError')]),
+              migrations:length(logEvents[?contains(message,'Migration failed')]),
+              dependencies:length(logEvents[?contains(message,'MODULE_NOT_FOUND')]),
+              imagePulls:length(logEvents[?contains(message,'pull') && contains(message,'image')]),
+              ready:length(logEvents[?contains(message,'Ready in')])
+            }" --output json 2>"$errors"; then
+            if grep -Eqi 'AccessDenied|not authorized|Unauthorized' "$errors"; then
+              echo "::warning::The deployment role cannot read lightsail:GetContainerLog."
+            else
+              echo "::warning::No startup counts available for this service."
+            fi
+          fi

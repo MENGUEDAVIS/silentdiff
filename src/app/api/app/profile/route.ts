@@ -1,19 +1,12 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
-import { getUserProfile, updateUserProfile } from "@/application/runtime-state";
+import { requestSession } from "@/application/request-session";
+import { getUserAuthStore } from "@/application/user-auth-store";
 import { loadConfig } from "@/config";
 
-async function requireUserSession() {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+async function requireUserSession(request: Request) {
   const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
+  const session = await requestSession(config, { request });
   if (!session || session.role !== "user") return null;
   return session;
 }
@@ -26,12 +19,12 @@ const UpdateUserProfileSchema = z.object({
   newPassword: z.string().min(8).max(128).optional(),
 });
 
-export async function GET() {
-  const session = await requireUserSession();
+export async function GET(request: Request) {
+  const session = await requireUserSession(request);
   if (!session) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  const profile = getUserProfile(session.userId);
+  const profile = await getUserAuthStore().getUserProfile(session.userId);
   if (!profile) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   }
@@ -39,7 +32,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const session = await requireUserSession();
+  const session = await requireUserSession(request);
   if (!session) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
@@ -48,7 +41,7 @@ export async function PATCH(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
-  const result = updateUserProfile({
+  const result = await getUserAuthStore().updateUserProfile({
     userId: session.userId,
     displayName: parsed.data.displayName,
     alertLanguage: parsed.data.alertLanguage,
@@ -57,7 +50,10 @@ export async function PATCH(request: Request) {
     newPassword: parsed.data.newPassword,
   });
   if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: 400 });
+    return NextResponse.json(
+      { error: result.error },
+      { status: result.error === "USER_NOT_FOUND" ? 404 : 400 },
+    );
   }
   return NextResponse.json({ profile: result.profile });
 }

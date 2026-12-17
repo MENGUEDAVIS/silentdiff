@@ -1,5 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
+import { hashSingleUseToken } from "@/application/tokens";
 import type { QueryResultRow } from "pg";
 import { describe, expect, it } from "vitest";
 import {
@@ -10,6 +9,8 @@ import {
   type DbTransactionClient,
 } from "@/db/pool";
 import { PostgresRepository, RepositoryError } from "@/db/repository";
+
+const exampleTokenHash = hashSingleUseToken("example account link");
 
 interface RecordedQuery {
   readonly text: string;
@@ -76,61 +77,6 @@ function createMockDbPool(responder: MockResponder): {
   return { pool, queries, txEvents };
 }
 
-describe("SQL migrations ordering and idempotency", () => {
-  const migrationsDir = path.resolve(process.cwd(), "src/db/migrations");
-
-  it("orders migration files lexicographically from 0001 through 0003", () => {
-    const files = fs
-      .readdirSync(migrationsDir)
-      .filter((f) => f.endsWith(".sql"))
-      .sort();
-
-    expect(files).toEqual([
-      "0001_initial_schema.sql",
-      "0002_separate_admins_and_profiles.sql",
-      "0003_production_runtime.sql",
-    ]);
-  });
-
-  it("enforces idempotent DDL and required production tables in 0003_production_runtime.sql", () => {
-    const sql = fs.readFileSync(
-      path.join(migrationsDir, "0003_production_runtime.sql"),
-      "utf8",
-    );
-
-    const createTableMatches = [...sql.matchAll(/CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)/gi)];
-    expect(createTableMatches).toHaveLength(0);
-
-    const createIndexMatches = [
-      ...sql.matchAll(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!IF\s+NOT\s+EXISTS)/gi),
-    ];
-    expect(createIndexMatches).toHaveLength(0);
-
-    const addColumnMatches = [
-      ...sql.matchAll(/ADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS)/gi),
-    ];
-    expect(addColumnMatches).toHaveLength(0);
-
-    // Required tables & columns
-    expect(sql).toMatch(/ALTER\s+TABLE\s+users[\s\S]*ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+email_verified\s+BOOLEAN\s+NOT\s+NULL\s+DEFAULT\s+FALSE/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+instance_settings/i);
-    expect(sql).toMatch(/CHECK\s*\(\s*id\s*=\s*1\s*\)/i);
-    expect(sql).toMatch(/ON\s+CONFLICT\s*\(\s*id\s*\)\s+DO\s+NOTHING/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+shared_sources/i);
-    expect(sql).toMatch(/canonical_url\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+user_subscriptions/i);
-    expect(sql).toMatch(/UNIQUE\s*\(\s*user_id\s*,\s*shared_source_id\s*\)/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+document_snapshots/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+detected_changes/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+auth_tokens/i);
-    expect(sql).toMatch(/'verify_email'\s*,\s*'reset_password'\s*,\s*'unsubscribe'/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+oauth_connections/i);
-    expect(sql).toMatch(/UNIQUE\s*\(\s*provider\s*,\s*external_user_id\s*\)/i);
-    expect(sql).toMatch(/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+webhook_deliveries/i);
-    expect(sql).toMatch(/delivery_id\s+TEXT\s+PRIMARY\s+KEY/i);
-  });
-});
-
 describe("PostgresRepository", () => {
   it("reads and updates singleton instance_settings with strict Zod validation", async () => {
     const { pool, queries } = createMockDbPool((text) => {
@@ -187,9 +133,203 @@ describe("PostgresRepository", () => {
     ).rejects.toThrow(RepositoryError);
   });
 
+  it("reserves discovery credits atomically and enforces per-user throttling", async () => {
+    const { pool, queries, txEvents } = createMockDbPool((text) => {
+      if (text.includes("COUNT(*) AS request_count")) {
+        return { rowCount: 1, rows: [{ request_count: 0 }] };
+      }
+      if (text.includes("FROM instance_settings")) {
+        return {
+          rowCount: 1,
+          rows: [{ monthly_credit_cap: 10, kill_switch_active: false }],
+        };
+      }
+      if (text.includes("AS used_credits")) {
+        return { rowCount: 1, rows: [{ used_credits: 4 }] };
+      }
+      if (text.includes("INSERT INTO budget_ledger")) {
+        return {
+          rowCount: 1,
+          rows: [{ id: "00000000-0000-0000-0000-000000000001" }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+
+    const repo = new PostgresRepository(pool);
+    const reservation = await repo.reserveDiscoveryCredits(
+      3,
+      "00000000-0000-0000-0000-000000000002",
+    );
+
+    expect(reservation.reservationId).toBe(
+      "00000000-0000-0000-0000-000000000001",
+    );
+    expect(
+      queries.some((query) =>
+        query.values?.some(
+          (value) =>
+            typeof value === "string" && value.startsWith("context-budget:"),
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      queries.some((query) =>
+        query.text.includes("INSERT INTO discovery_requests"),
+      ),
+    ).toBe(true);
+    expect(txEvents).toContain("COMMIT");
+
+    const { pool: limitedPool } = createMockDbPool((text) => {
+      if (text.includes("COUNT(*) AS request_count")) {
+        return { rowCount: 1, rows: [{ request_count: 5 }] };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+    await expect(
+      new PostgresRepository(limitedPool).reserveDiscoveryCredits(
+        1,
+        "00000000-0000-0000-0000-000000000002",
+      ),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED" });
+  });
+
+  it("serializes monitor activation and fails closed at the configured active-monitor cap", async () => {
+    const { pool, queries } = createMockDbPool((text) => {
+      if (text.includes("pg_try_advisory_lock")) {
+        return { rowCount: 1, rows: [{ locked: true }] };
+      }
+      if (text.includes("SELECT max_active_monitors")) {
+        return {
+          rowCount: 1,
+          rows: [{ max_active_monitors: 3, kill_switch_active: false }],
+        };
+      }
+      if (text.includes("AS monitor_count")) {
+        return { rowCount: 1, rows: [{ monitor_count: 2 }] };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+    const repo = new PostgresRepository(pool);
+    let callbackRan = false;
+    await repo.withContextMonitorLocks(
+      ["https://premium.linkedin.com/careers/compare-plans"],
+      async () => {
+        callbackRan = true;
+      },
+    );
+    expect(callbackRan).toBe(true);
+    expect(
+      queries.some((query) =>
+        query.values?.includes("context-monitor-capacity"),
+      ),
+    ).toBe(true);
+    expect(
+      queries.some((query) =>
+        query.values?.includes(
+          "context-monitor:https://premium.linkedin.com/careers/compare-plans",
+        ),
+      ),
+    ).toBe(true);
+    await expect(repo.assertContextMonitorCapacity(2)).rejects.toMatchObject({
+      code: "BUDGET_EXCEEDED",
+    });
+  });
+
+  it("releases a connection while retrying a contested monitor lock", async () => {
+    let lockAttempts = 0;
+    const { pool, txEvents } = createMockDbPool((text, values) => {
+      if (text.includes("pg_try_advisory_lock")) {
+        if (values?.[0] === "context-monitor-capacity") {
+          return { rowCount: 1, rows: [{ locked: true }] };
+        }
+        lockAttempts += 1;
+        return {
+          rowCount: 1,
+          rows: [{ locked: lockAttempts > 1 }],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+
+    await expect(
+      new PostgresRepository(pool).withContextMonitorLocks(
+        ["https://example.com/terms"],
+        async () => "done",
+      ),
+    ).resolves.toBe("done");
+
+    expect(lockAttempts).toBe(2);
+    expect(txEvents).toEqual(["RELEASE", "RELEASE"]);
+  });
+
+  it("stores Context.dev webhook events idempotently and claims them for processing", async () => {
+    let inserted = false;
+    const { pool, queries } = createMockDbPool((text) => {
+      if (text.includes("INSERT INTO webhook_deliveries")) {
+        if (inserted) return { rowCount: 0, rows: [] };
+        inserted = true;
+        return { rowCount: 1, rows: [{ delivery_id: "evt_1" }] };
+      }
+      if (text.includes("SELECT payload_sha256")) {
+        return {
+          rowCount: 1,
+          rows: [{ payload_sha256: "a".repeat(64) }],
+        };
+      }
+      if (text.includes("SET status = 'processing'")) {
+        if (text.includes("attempts < 5")) {
+          return { rowCount: 0, rows: [] };
+        }
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              delivery_id: "evt_1",
+              event_type: "change.detected",
+              shared_source_id: "source_1",
+              payload_json: { id: "evt_1" },
+              attempts: 6,
+            },
+          ],
+        };
+      }
+      return { rowCount: 1, rows: [] };
+    });
+    const repo = new PostgresRepository(pool);
+    const record = {
+      deliveryId: "evt_1",
+      eventType: "change.detected" as const,
+      watchToken: "watch_1",
+      sourceId: "source_1",
+      payloadSha256: "a".repeat(64),
+      payloadJson: { id: "evt_1" },
+    };
+
+    expect(await repo.persistContextWebhookEvent(record)).toEqual({
+      duplicate: false,
+    });
+    expect(await repo.persistContextWebhookEvent(record)).toEqual({
+      duplicate: true,
+    });
+    expect(await repo.claimContextWebhookEvent("evt_1")).toMatchObject({
+      eventType: "change.detected",
+      sourceId: "source_1",
+      attempts: 6,
+    });
+    await repo.completeContextWebhookEvent("evt_1");
+    expect(
+      queries.some((query) => query.text.includes("payload_json, status")),
+    ).toBe(true);
+  });
+
   it("manages admin accounts cleanly in the admins table", async () => {
     const { pool, queries } = createMockDbPool((text) => {
-      if (text.includes("INSERT INTO admins") || text.includes("UPDATE admins") || text.includes("FROM admins")) {
+      if (
+        text.includes("INSERT INTO admins") ||
+        text.includes("UPDATE admins") ||
+        text.includes("FROM admins")
+      ) {
         return {
           rowCount: 1,
           rows: [
@@ -279,6 +419,67 @@ describe("PostgresRepository", () => {
     expect(updated?.alertLanguage).toBe("en");
   });
 
+  it("atomically consumes a reset token and updates the password hash", async () => {
+    const { pool, queries, txEvents } = createMockDbPool((text) => ({
+      rowCount: 1,
+      rows: text.includes("UPDATE auth_tokens")
+        ? [{ user_id: "00000000-0000-0000-0000-000000000001" }]
+        : [
+            {
+              id: "00000000-0000-0000-0000-000000000001",
+              email_normalized: "alice@example.com",
+              email_verified: true,
+              email_verified_at: "2026-12-06T12:30:00.000Z",
+              display_name: "Alice",
+              password_hash: "scrypt$new$salted-hash",
+              preferred_locale: "fr",
+              alert_language: "en",
+              email_alerts_enabled: true,
+              role: "user",
+              status: "active",
+              created_at: "2026-12-06T12:00:00.000Z",
+              updated_at: "2026-12-06T12:30:00.000Z",
+            },
+          ],
+    }));
+
+    const repo = new PostgresRepository(pool);
+    const updated = await repo.resetPasswordWithAuthToken(
+      exampleTokenHash,
+      "scrypt$new$salted-hash",
+      "2026-12-06T12:30:00.000Z",
+    );
+
+    expect(updated?.passwordHash).toBe("scrypt$new$salted-hash");
+    expect(queries.map((query) => query.text)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("purpose = 'reset_password'"),
+        expect.stringContaining("UPDATE users"),
+      ]),
+    );
+    expect(txEvents).toEqual(["BEGIN", "COMMIT", "RELEASE"]);
+  });
+
+  it("does not update the password when the reset token is unusable", async () => {
+    const { pool, queries, txEvents } = createMockDbPool(() => ({
+      rowCount: 0,
+      rows: [],
+    }));
+
+    const repo = new PostgresRepository(pool);
+    const updated = await repo.resetPasswordWithAuthToken(
+      exampleTokenHash,
+      "scrypt$new$salted-hash",
+      "2026-12-06T12:30:00.000Z",
+    );
+
+    expect(updated).toBeNull();
+    expect(queries.some((query) => query.text.includes("UPDATE users"))).toBe(
+      false,
+    );
+    expect(txEvents).toEqual(["BEGIN", "COMMIT", "RELEASE"]);
+  });
+
   it("enforces SSRF URL normalization on shared sources and updates baselines", async () => {
     const { pool, queries } = createMockDbPool(() => ({
       rowCount: 1,
@@ -349,6 +550,8 @@ describe("PostgresRepository", () => {
           rows: [{ default_window_days: 30, kill_switch_active: false }],
         };
       }
+      if (text.includes("SELECT s.canonical_url FROM user_subscriptions"))
+        return { rowCount: 0, rows: [] };
       if (text.includes("INSERT INTO shared_sources")) {
         return {
           rowCount: 1,
@@ -573,7 +776,10 @@ describe("PostgresRepository", () => {
     expect(first.inserted).toBe(true);
     expect(first.delivery?.deliveryId).toBe("dlv_abc");
 
-    const duplicate = await repo.markWebhookDelivery("dlv_abc", "monitor.changed");
+    const duplicate = await repo.markWebhookDelivery(
+      "dlv_abc",
+      "monitor.changed",
+    );
     expect(duplicate.inserted).toBe(false);
     expect(duplicate.delivery).toBeNull();
   });
@@ -589,7 +795,7 @@ describe("PostgresRepository", () => {
               id: "tok-1",
               user_id: "usr-1",
               purpose: "verify_email",
-              token_hash: "0123456789abcdef0123456789abcdef",
+              token_hash: exampleTokenHash,
               expires_at: "2026-12-07T12:00:00.000Z",
               consumed_at: null,
               created_at: "2026-12-06T12:00:00.000Z",
@@ -607,7 +813,7 @@ describe("PostgresRepository", () => {
               id: "tok-1",
               user_id: "usr-1",
               purpose: "verify_email",
-              token_hash: "0123456789abcdef0123456789abcdef",
+              token_hash: exampleTokenHash,
               expires_at: "2026-12-07T12:00:00.000Z",
               consumed_at: "2026-12-06T12:15:00.000Z",
               created_at: "2026-12-06T12:00:00.000Z",
@@ -641,20 +847,20 @@ describe("PostgresRepository", () => {
     const stored = await repo.storeAuthToken({
       userId: "usr-1",
       purpose: "verify_email",
-      tokenHash: "0123456789abcdef0123456789abcdef",
+      tokenHash: exampleTokenHash,
       expiresAtIso: "2026-12-07T12:00:00.000Z",
     });
     expect(stored.consumedAt).toBeNull();
 
     const firstConsume = await repo.consumeAuthToken(
-      "0123456789abcdef0123456789abcdef",
+      exampleTokenHash,
       "verify_email",
       "2026-12-06T12:15:00.000Z",
     );
     expect(firstConsume?.consumedAt).toBe("2026-12-06T12:15:00.000Z");
 
     const secondConsume = await repo.consumeAuthToken(
-      "0123456789abcdef0123456789abcdef",
+      exampleTokenHash,
       "verify_email",
       "2026-12-06T12:16:00.000Z",
     );

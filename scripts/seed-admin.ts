@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { loadConfig } from "@/config";
 import { hashPassword } from "@/application/passwords";
@@ -6,9 +7,7 @@ import { PostgresRepository } from "@/db/repository";
 
 const SeedAdminOptionsSchema = z.object({
   email: z.string().trim().email("A valid admin email is required (--email)"),
-  password: z
-    .string()
-    .min(10, "Admin password must be at least 10 characters (--password)"),
+  password: z.string().min(10, "Admin password must be at least 10 characters"),
   displayName: z.string().trim().min(1).max(120).default("Instance Operator"),
   databaseUrl: z.string().trim().min(1),
   updateExisting: z.boolean().default(false),
@@ -50,6 +49,9 @@ export function parseSeedAdminArgs(
     const consumeNext = inlineValue === undefined;
 
     switch (flag) {
+      case "--password-stdin":
+        password = readFileSync(0, "utf8").replace(/\r?\n$/, "");
+        break;
       case "--email":
         if (nextValue !== undefined) {
           email = nextValue;
@@ -153,7 +155,7 @@ export async function seedAdmin(
 function printUsage(): void {
   console.error(
     [
-      "Usage: tsx scripts/seed-admin.ts --email <admin@example.com> --password <min-10-chars> [--display-name <name>] [--database-url <url>] [--update]",
+      "Usage: tsx scripts/seed-admin.ts --email <admin@example.com> --password-stdin [--display-name <name>] [--database-url <url>] [--update]",
       "Reads default DATABASE_URL via loadConfig() from src/config.",
     ].join("\n"),
   );
@@ -165,9 +167,7 @@ if (require.main === module) {
 
   seedAdmin(options)
     .then((result) => {
-      console.log(
-        `Admin ${result.action}: ${result.email} (${result.adminId}, "${result.displayName}")`,
-      );
+      console.log(`Admin ${result.action}.`);
     })
     .catch((err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);

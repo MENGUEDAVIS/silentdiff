@@ -9,31 +9,34 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests",
+    "lint": "eslint src tests scripts",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.ts\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed-admin": "tsx scripts/seed-admin.ts",
-    "worker:once": "tsx src/worker/run-monitors.ts --once",
-    "worker:loop": "tsx src/worker/run-monitors.ts --interval-ms=300000"
+    "worker:once": "tsx src/worker/cli.ts --once",
+    "worker:loop": "tsx src/worker/cli.ts --interval-ms=300000"
   },
   "dependencies": {
+    "htmlparser2": "^10.1.0",
+    "jose": "^6.3.1",
     "next": "^15.3.0",
     "pg": "^8.14.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.24.0",
+    "@next/eslint-plugin-next": "15.5.29",
     "@types/node": "^22.14.0",
     "@types/pg": "^8.11.11",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "eslint": "^9.24.0",
     "prettier": "^3.5.3",
-    "tsx": "^4.19.3",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.29.0",
     "vitest": "^5.1.2"

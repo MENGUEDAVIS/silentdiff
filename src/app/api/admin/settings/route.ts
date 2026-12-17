@@ -1,49 +1,35 @@
-import { cookies } from "next/headers";
+import { requireAdmin, loadAdminPanel } from "@/application/admin";
+import { importPopularSources } from "@/application/popular-catalogue";
+import { POPULAR_SOURCES } from "@/data/popular-sources";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
-import { IdempotentEmailDispatcher } from "@/adapters/email";
+import { resolvePublicDocument } from "@/adapters/public-document";
 import { ContextDevMonitorProvider } from "@/adapters/monitor-context-dev";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
 import {
-  InMemoryBaselineStore,
-  createEmailProviderFromConfig,
-  createExplainerFromConfig,
-} from "@/application/change-pipeline";
+  reconcileMonitor,
+  reconcileMonitors,
+} from "@/application/reconcile-monitors";
+import { runConfiguredCycle } from "@/worker/scheduler";
+import { cycleIncomplete } from "@/worker/run-monitors";
 import {
   addCatalogueSource,
   getAdminAnalytics,
-  getAdminSettings,
   listSharedSources,
   toggleSharedSourceStatus,
   updateAdminSettings,
 } from "@/application/runtime-state";
-import { loadConfig } from "@/config";
+import { RepositoryError, UpdateInstanceSettingsSchema } from "@/db/repository";
+import { getRuntimePostgresRepository } from "@/db/runtime";
+import {
+  belongsToDomain,
+  publicDomain,
+  UnsafeUrlError,
+  validateAndNormalizePublicUrl,
+} from "@/domain/url";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
-import { runScheduledMonitorCycle } from "@/worker/run-monitors";
-
-async function requireAdmin() {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-  if (!session || session.role !== "instance_admin") return null;
-  return { session, config };
-}
-
-const UpdateSettingsSchema = z.object({
-  monthlyCreditCap: z.number().int().min(0).optional(),
-  maxActiveMonitors: z.number().int().min(1).optional(),
-  defaultWindowDays: z.number().int().min(7).max(90).optional(),
-  allowPublicSignups: z.boolean().optional(),
-  killSwitchActive: z.boolean().optional(),
-});
 
 const AddSourceSchema = z.object({
   action: z.literal("add_source"),
@@ -57,42 +43,118 @@ const AddSourceSchema = z.object({
 const ToggleSourceSchema = z.object({
   action: z.literal("toggle_source"),
   sourceId: z.string().min(1),
+  paused: z.boolean().optional(),
+});
+
+const ImportSourcesSchema = z.object({
+  action: z.literal("import_popular_sources"),
+  urls: z.array(z.string().max(2048)).min(1).max(POPULAR_SOURCES.length),
 });
 
 const ProbeSchema = z.object({
-  action: z.enum(["probe_context", "probe_bedrock", "probe_resend", "run_monitor_cycle"]),
+  locale: z.enum(["fr", "en"]).default("en"),
+  action: z.enum([
+    "probe_context",
+    "probe_bedrock",
+    "probe_resend",
+    "run_monitor_cycle",
+  ]),
 });
 
-export async function GET() {
-  const auth = await requireAdmin();
+function bedrockFailure(
+  status: number | undefined,
+  fr: boolean,
+  restricted: boolean,
+) {
+  if (restricted)
+    return fr
+      ? "AWS refuse l’appel Bedrock (HTTP 400, Operation not allowed). Demandez à AWS Support de vérifier les restrictions du compte."
+      : "AWS blocked the Bedrock call (HTTP 400, Operation not allowed). Ask AWS Support to review the account restrictions.";
+  if (!status)
+    return fr
+      ? "Aucune réponse de Bedrock. Vérifiez la région et la connexion."
+      : "No response from Bedrock. Check the region and connection.";
+  if (status === 401 || status === 403)
+    return fr
+      ? `Bedrock a refusé l’accès (HTTP ${status}). Vérifiez la clé et le droit bedrock:InvokeModel.`
+      : `Bedrock denied access (HTTP ${status}). Check the key and bedrock:InvokeModel permission.`;
+  if (status === 400 || status === 404)
+    return fr
+      ? `Requête Bedrock refusée (HTTP ${status}). Vérifiez le modèle et la région.`
+      : `Bedrock rejected the request (HTTP ${status}). Check the model and region.`;
+  if (status === 429)
+    return fr
+      ? "Bedrock est temporairement indisponible ou le quota est atteint (HTTP 429)."
+      : "Bedrock is not ready or its quota was reached (HTTP 429).";
+  if (status >= 200 && status < 300)
+    return fr
+      ? "Bedrock a répondu, mais le format ou les citations du résumé n’ont pas pu être validés."
+      : "Bedrock responded, but the summary format or quotations could not be verified.";
+  return fr
+    ? `Erreur Bedrock (HTTP ${status}).`
+    : `Bedrock error (HTTP ${status}).`;
+}
+
+export async function GET(request: Request) {
+  const auth = await requireAdmin(request);
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  return NextResponse.json({
-    settings: getAdminSettings(),
-    sharedSources: listSharedSources(),
-    analytics: getAdminAnalytics(),
-  });
+  return NextResponse.json(await loadAdminPanel(auth.config));
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdmin();
+  const auth = await requireAdmin(request);
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
   const body: unknown = await request.json().catch(() => null);
-  const parsed = UpdateSettingsSchema.safeParse(body);
+  const parsed = UpdateInstanceSettingsSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
-  return NextResponse.json({
-    settings: updateAdminSettings(parsed.data),
-    analytics: getAdminAnalytics(),
-  });
+  if (auth.config.demoMode) {
+    return NextResponse.json({
+      settings: updateAdminSettings(parsed.data),
+      analytics: getAdminAnalytics(),
+    });
+  }
+  const repository = getRuntimePostgresRepository();
+  let settings;
+  try {
+    settings = await repository.updateInstanceSettings(parsed.data);
+  } catch (error) {
+    if (
+      error instanceof RepositoryError &&
+      error.code === "ACTIVE_MONITORS_EXCEED_LIMIT"
+    ) {
+      return NextResponse.json({ error: error.code }, { status: 409 });
+    }
+    return NextResponse.json(
+      { error: "SETTINGS_UNAVAILABLE" },
+      { status: 503 },
+    );
+  }
+
+  const pending =
+    parsed.data.killSwitchActive !== undefined ||
+    parsed.data.monthlyCreditCap !== undefined
+      ? await reconcileMonitors(repository, auth.config)
+      : [];
+  return NextResponse.json(
+    {
+      settings,
+      ...(await repository.getAdminOverview()),
+      ...(pending.length
+        ? { error: "MONITOR_SYNC_PENDING", pendingCount: pending.length }
+        : {}),
+    },
+    { status: pending.length ? 503 : 200 },
+  );
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdmin();
+  const auth = await requireAdmin(request);
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
@@ -100,7 +162,33 @@ export async function POST(request: Request) {
 
   const toggleParsed = ToggleSourceSchema.safeParse(body);
   if (toggleParsed.success) {
-    const updated = toggleSharedSourceStatus(toggleParsed.data.sourceId);
+    const { sourceId, paused } = toggleParsed.data;
+    if (!auth.config.demoMode) {
+      const repository = getRuntimePostgresRepository();
+      const source = z.string().uuid().safeParse(sourceId).success
+        ? await repository.getSharedSource(sourceId)
+        : null;
+      if (!source)
+        return NextResponse.json(
+          { error: "SOURCE_NOT_FOUND" },
+          { status: 404 },
+        );
+      try {
+        await reconcileMonitor(repository, auth.config, source.canonicalUrl, {
+          pauseByAdmin: paused ?? source.status === "active",
+        });
+        return NextResponse.json(await repository.getAdminOverview());
+      } catch {
+        return NextResponse.json(
+          {
+            error: "MONITOR_SYNC_PENDING",
+            ...(await repository.getAdminOverview()),
+          },
+          { status: 503 },
+        );
+      }
+    }
+    const updated = toggleSharedSourceStatus(sourceId, paused);
     if (!updated) {
       return NextResponse.json({ error: "SOURCE_NOT_FOUND" }, { status: 404 });
     }
@@ -111,18 +199,61 @@ export async function POST(request: Request) {
     });
   }
 
+  const batch = ImportSourcesSchema.safeParse(body);
+  if (batch.success) {
+    try {
+      const inserted = await importPopularSources(
+        auth.config.demoMode ? null : getRuntimePostgresRepository(),
+        batch.data.urls,
+      );
+      return inserted === null
+        ? NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 })
+        : NextResponse.json({ inserted });
+    } catch {
+      return NextResponse.json(
+        { error: "SOURCE_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
+  }
+
   const addParsed = AddSourceSchema.safeParse(body);
   if (addParsed.success) {
+    const duplicate = () =>
+      NextResponse.json({ error: "SOURCE_ALREADY_EXISTS" }, { status: 409 });
     try {
-      const icon = await resolveCompanyIcon(
-        addParsed.data.domain || addParsed.data.sourceUrl,
-        auth.config.contextDevApiKey,
-      );
-      const source = addCatalogueSource({
-        ...addParsed.data,
-        logoUrl: icon.logoUrl,
-        invertInDark: icon.invertInDark,
-      });
+      const { name, sourceUrl, documentTitle, category } = addParsed.data;
+      const domain = publicDomain(addParsed.data.domain);
+      if (
+        !belongsToDomain(
+          validateAndNormalizePublicUrl(sourceUrl).hostname,
+          domain,
+        )
+      )
+        return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
+      const sourceData = {
+        domain,
+        documentTitle,
+        category,
+        sourceUrl,
+        ...resolveCompanyIcon(sourceUrl),
+      };
+      if (!auth.config.demoMode) {
+        const repository = getRuntimePostgresRepository();
+        await resolvePublicDocument(sourceUrl);
+        const added = await repository.withContextMonitorLocks(
+          [sourceUrl],
+          (locked) =>
+            locked.addAdminSource({ companyName: name, ...sourceData }),
+          { reserveCapacityLock: false },
+        );
+        if (!added) return duplicate();
+        return NextResponse.json(await repository.getAdminOverview(), {
+          status: 201,
+        });
+      }
+      const source = addCatalogueSource({ name, ...sourceData });
+      if (!source) return duplicate();
       return NextResponse.json(
         {
           source,
@@ -131,105 +262,173 @@ export async function POST(request: Request) {
         },
         { status: 201 },
       );
-    } catch (err) {
+    } catch (error) {
+      if (
+        error instanceof UnsafeUrlError ||
+        (error instanceof RepositoryError && error.code === "INVALID_INPUT")
+      )
+        return NextResponse.json({ error: "INVALID_SOURCE" }, { status: 400 });
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : "INVALID_SOURCE" },
-        { status: 400 },
+        { error: "SOURCE_UNAVAILABLE" },
+        { status: 503 },
       );
     }
   }
 
   const probeParsed = ProbeSchema.safeParse(body);
   if (probeParsed.success) {
-    if (probeParsed.data.action === "probe_context") {
-      if (!auth.config.contextDevApiKey) {
-        return NextResponse.json({ ok: false, message: "CONTEXT_DEV_API_KEY not configured." });
-      }
-      const provider = new ContextDevMonitorProvider({
-        apiKey: auth.config.contextDevApiKey,
-      });
-      const limits = await provider.getActiveMonitorCount();
-      return NextResponse.json({
-        ok: true,
-        message: `Context.dev OK: ${limits.used}/${limits.limit} monitors used (0 credits spent).`,
-      });
+    const fr = probeParsed.data.locale === "fr";
+    if (auth.config.demoMode)
+      return NextResponse.json(
+        { ok: false, error: "MONITORING_DISABLED_IN_DEMO" },
+        { status: 409 },
+      );
+    if (
+      probeParsed.data.action !== "run_monitor_cycle" &&
+      (await getRuntimePostgresRepository().getInstanceSettings())
+        .killSwitchActive
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "KILL_SWITCH_ACTIVE" },
+        { status: 423 },
+      );
     }
-
-    if (probeParsed.data.action === "probe_bedrock") {
-      if (!auth.config.awsBearerTokenBedrock) {
-        return NextResponse.json({ ok: false, message: "AWS_BEARER_TOKEN_BEDROCK not configured." });
-      }
-      const v1 = loadVerifiedFixture("northstar-pricing-v1");
-      const v2 = loadVerifiedFixture("northstar-pricing-v2");
-      const diff = computeDeterministicDiff(v1.content, v2.content);
-      const explainer = new ByokChangeExplainer({
-        provider: "bedrock",
-        model: auth.config.aiModel,
-        awsRegion: auth.config.awsRegion,
-        awsBearerTokenBedrock: auth.config.awsBearerTokenBedrock,
-      });
-      const res = await explainer.explain({
-        oldText: v1.content,
-        newText: v2.content,
-        diff,
-        language: "en",
-        documentTitle: "Pricing",
-        sourceUrl: v2.sourceUrl,
-      });
-      return NextResponse.json({
-        ok: res.analysisStatus === "completed",
-        message: `Bedrock (${res.model}): ${res.analysisStatus} | ${res.summary}`,
-      });
-    }
-
-    if (probeParsed.data.action === "probe_resend") {
-      if (!auth.config.resendApiKey) {
+    try {
+      if (probeParsed.data.action === "probe_context") {
+        if (!auth.config.contextDevApiKey) {
+          return NextResponse.json({
+            ok: false,
+            message: fr
+              ? "La clé Context.dev est absente."
+              : "Context.dev key is missing.",
+          });
+        }
+        const provider = new ContextDevMonitorProvider({
+          apiKey: auth.config.contextDevApiKey,
+        });
+        const limits = await provider.getActiveMonitorCount();
         return NextResponse.json({
-          ok: false,
-          message: "RESEND_API_KEY not configured.",
+          ok: true,
+          message: fr
+            ? `Context.dev · ${limits.used} suivis sur ${limits.limit}.`
+            : `Context.dev · ${limits.used} of ${limits.limit} monitors used.`,
         });
       }
-      const fromDomain = auth.config.emailFrom.split("@")[1]?.toLowerCase() ?? "";
-      const domainsRes = await fetch("https://api.resend.com/domains", {
-        headers: { Authorization: `Bearer ${auth.config.resendApiKey}` },
-      });
-      if (!domainsRes.ok) {
+
+      if (probeParsed.data.action === "probe_bedrock") {
+        if (
+          !auth.config.flags.enableAiExplainer ||
+          auth.config.aiProvider !== "bedrock" ||
+          !auth.config.awsBearerTokenBedrock
+        ) {
+          return NextResponse.json({
+            ok: false,
+            message: fr
+              ? "Activez et configurez Bedrock avant de le tester."
+              : "Enable and configure Bedrock before testing.",
+          });
+        }
+        const v1 = loadVerifiedFixture("northstar-pricing-v1");
+        const v2 = loadVerifiedFixture("northstar-pricing-v2");
+        const diff = computeDeterministicDiff(v1.content, v2.content);
+        // The production explainer deliberately falls back on any failure.
+        // Only expose a known error category and status, never AWS error bodies.
+        let status: number | undefined;
+        let restricted = false;
+        const explainer = new ByokChangeExplainer({
+          provider: "bedrock",
+          model: auth.config.aiModel,
+          awsRegion: auth.config.awsRegion,
+          awsBearerTokenBedrock: auth.config.awsBearerTokenBedrock,
+          fetchImpl: async (url, init) => {
+            const response = await fetch(url, init);
+            status = response.status;
+            if (status === 400) {
+              const error: unknown = await response.json().catch(() => null);
+              restricted = z
+                .object({ message: z.literal("Operation not allowed") })
+                .safeParse(error).success;
+            }
+            return response;
+          },
+        });
+        const res = await explainer.explain({
+          oldText: v1.content,
+          newText: v2.content,
+          diff,
+          language: probeParsed.data.locale,
+          documentTitle: "Pricing",
+          sourceUrl: v2.sourceUrl,
+        });
         return NextResponse.json({
-          ok: false,
-          message: `Resend API error HTTP ${domainsRes.status}. Check RESEND_API_KEY.`,
+          ok: res.analysisStatus === "completed",
+          message:
+            res.analysisStatus === "completed"
+              ? `Bedrock (${res.model}) · ${res.summary}`
+              : bedrockFailure(status, fr, restricted),
         });
       }
-      const domainsJson = (await domainsRes.json()) as {
-        data?: { name?: string; status?: string }[];
-      };
-      const verifiedDomains = (domainsJson.data ?? [])
-        .filter((d) => d.status === "verified" && typeof d.name === "string")
-        .map((d) => d.name!.toLowerCase());
-      const domainOk =
-        fromDomain === "resend.dev" || verifiedDomains.includes(fromDomain);
-      return NextResponse.json({
-        ok: domainOk && auth.config.emailProvider === "resend",
-        message: domainOk
-          ? `Resend OK: EMAIL_PROVIDER=${auth.config.emailProvider}, EMAIL_FROM=${auth.config.emailFrom} (verified domains: ${verifiedDomains.join(", ") || "none"}).`
-          : `Resend domain mismatch: EMAIL_FROM uses "${fromDomain}" which is NOT verified in Resend. Verified domains: ${verifiedDomains.join(", ") || "none"}.`,
-      });
-    }
 
-    if (probeParsed.data.action === "run_monitor_cycle") {
-      const emailProvider = createEmailProviderFromConfig(auth.config);
-      const summary = await runScheduledMonitorCycle({
-        baselineStore: new InMemoryBaselineStore(),
-        explainer: createExplainerFromConfig(auth.config),
-        emailDispatcher: new IdempotentEmailDispatcher(emailProvider),
-        emailProvider,
-        appBaseUrl: auth.config.appBaseUrl,
-      });
-      return NextResponse.json({
-        ok: !summary.skippedByKillSwitch,
-        message: summary.skippedByKillSwitch
-          ? "Monitor cycle skipped: Global Kill Switch is active."
-          : `Monitor cycle done: checked=${summary.checked}, changes=${summary.changesDetected}, initialized=${summary.initializedBaselines}, preserved=${summary.preservedBaselines}, expired=${summary.expiredSubscriptions}.`,
-      });
+      if (probeParsed.data.action === "probe_resend") {
+        if (
+          auth.config.emailProvider !== "resend" ||
+          !auth.config.resendApiKey
+        ) {
+          return NextResponse.json({
+            ok: false,
+            message: fr
+              ? "Activez et configurez Resend avant de le tester."
+              : "Enable and configure Resend before testing.",
+          });
+        }
+        const fromDomain =
+          auth.config.emailFrom.split("@")[1]?.toLowerCase() ?? "";
+        const domainsRes = await fetch("https://api.resend.com/domains", {
+          redirect: "error",
+          signal: AbortSignal.timeout(10000),
+          headers: { Authorization: `Bearer ${auth.config.resendApiKey}` },
+        });
+        if (!domainsRes.ok) {
+          return NextResponse.json({
+            ok: false,
+            message: fr
+              ? `Échec de la vérification Resend (HTTP ${domainsRes.status}).`
+              : `Resend check failed (HTTP ${domainsRes.status}).`,
+          });
+        }
+        const domainsJson = z
+          .object({
+            data: z.array(z.object({ name: z.string(), status: z.string() })),
+          })
+          .parse(await domainsRes.json());
+        const verifiedDomains = domainsJson.data
+          .filter((d) => d.status === "verified")
+          .map((d) => d.name.toLowerCase());
+        const domainOk = verifiedDomains.includes(fromDomain);
+        return NextResponse.json({
+          ok: domainOk,
+          message: domainOk
+            ? fr
+              ? "Resend a vérifié le domaine d’envoi."
+              : "Resend has verified the sending domain."
+            : fr
+              ? "Le domaine d’envoi est absent des domaines vérifiés par Resend."
+              : "The sending domain is missing from the verified Resend domains.",
+        });
+      }
+
+      if (probeParsed.data.action === "run_monitor_cycle") {
+        const summary = await runConfiguredCycle(auth.config);
+        return NextResponse.json({
+          ok: !summary.skippedByKillSwitch && !cycleIncomplete(summary),
+          summary,
+        });
+      }
+    } catch {
+      return NextResponse.json(
+        { ok: false, error: "PROVIDER_UNAVAILABLE" },
+        { status: 503 },
+      );
     }
   }
 

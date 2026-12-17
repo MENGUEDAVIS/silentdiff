@@ -1,7 +1,11 @@
+import { readWebhookBody, MAX_WEBHOOK_BYTES } from "@/application/webhook-body";
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { ByokChangeExplainer } from "@/adapters/ai-explainer";
-import { IdempotentEmailDispatcher, LocalEmailProvider } from "@/adapters/email";
+import {
+  IdempotentEmailDispatcher,
+  LocalEmailProvider,
+} from "@/adapters/email";
 import { POST as cronPost } from "@/app/api/cron/run-monitors/route";
 import { POST as webhookPost } from "@/app/api/webhooks/context-dev/route";
 import {
@@ -41,7 +45,11 @@ const COMPLETE_V2_TEXT = [
   "Enterprise Plan: Custom annual pricing with dedicated SLA.",
 ].join("\n");
 
-function signContextWebhook(rawBody: string, secret: string, ts: number): string {
+function signContextWebhook(
+  rawBody: string,
+  secret: string,
+  ts: number,
+): string {
   const digest = createHmac("sha256", secret)
     .update(`${ts}.`)
     .update(Buffer.from(rawBody, "utf8"))
@@ -107,7 +115,9 @@ describe("End-to-end change detection pipeline", () => {
     expect(degradedResult.diagnostics.length).toBeGreaterThan(0);
 
     // Baseline MUST still point to v1_complete, and ZERO emails may be sent
-    const storedBaseline = await baselineStore.getBaseline(PRICING_SOURCE.sourceId);
+    const storedBaseline = await baselineStore.getBaseline(
+      PRICING_SOURCE.sourceId,
+    );
     expect(storedBaseline?.versionId).toBe("v1_complete");
     expect(emailProvider.sent).toHaveLength(0);
   });
@@ -208,7 +218,9 @@ describe("End-to-end change detection pipeline", () => {
                 "Starter Plan: $22 per seat per month with 100GB storage and standard email support.",
             },
           ],
-          uncertainties: ["Effective date for existing customers is not stated."],
+          uncertainties: [
+            "Effective date for existing customers is not stated.",
+          ],
           recommendedReview: "Verify directly on the publisher pricing page.",
           language: "en",
         });
@@ -248,16 +260,25 @@ describe("End-to-end change detection pipeline", () => {
     expect(result.deliveryReport.failed).toBe(0);
     expect(emailProvider.sent).toHaveLength(2);
 
-    const enMail = emailProvider.sent.find((m) => m.to === "english@example.com");
-    const frMail = emailProvider.sent.find((m) => m.to === "francais@example.com");
+    const enMail = emailProvider.sent.find(
+      (m) => m.to === "english@example.com",
+    );
+    const frMail = emailProvider.sent.find(
+      (m) => m.to === "francais@example.com",
+    );
     expect(enMail?.locale).toBe("en");
     expect(enMail?.subject).toContain("Observed change");
-    expect(enMail?.unsubscribeUrl).toContain("subscriptionId=sub_en_active");
-    expect(enMail?.text).toContain("Starter and Pro monthly seat prices increased.");
+    expect(enMail?.unsubscribeUrl).toContain("/api/unsubscribe?token=");
+    expect(enMail?.text).toContain("$15");
+    expect(enMail?.text).toContain("$22");
+    expect(enMail?.text).toContain(
+      "Starter and Pro monthly seat prices increased.",
+    );
 
     expect(frMail?.locale).toBe("fr");
     expect(frMail?.subject).toContain("Changement observé");
-    expect(frMail?.unsubscribeUrl).toContain("subscriptionId=sub_fr_active");
+    expect(frMail?.unsubscribeUrl).toContain("/api/unsubscribe?token=");
+    expect(frMail?.unsubscribeUrl).not.toEqual(enMail?.unsubscribeUrl);
     expect(frMail?.text).toContain("Les tarifs Starter et Pro ont augmenté.");
 
     // Baseline advanced to v2
@@ -441,8 +462,16 @@ describe("Scheduled monitor worker & cron endpoint", () => {
     const nowUtc = new Date("2026-12-06T12:00:00Z");
     const baselineStore = new InMemoryBaselineStore();
     const subs: ExpirableSubscriptionRecord[] = [
-      { id: "sub_past", status: "active", expiresAtIso: "2026-12-05T00:00:00Z" },
-      { id: "sub_future", status: "active", expiresAtIso: "2026-12-20T00:00:00Z" },
+      {
+        id: "sub_past",
+        status: "active",
+        expiresAtIso: "2026-12-05T00:00:00Z",
+      },
+      {
+        id: "sub_future",
+        status: "active",
+        expiresAtIso: "2026-12-20T00:00:00Z",
+      },
     ];
 
     const sources: ScheduledMonitorSource[] = [
@@ -503,6 +532,45 @@ describe("Scheduled monitor worker & cron endpoint", () => {
     expect(summary.initializedBaselines).toBe(1);
   });
 
+  it("reports an incomplete check to the cron caller when the publisher rate limits the worker", async () => {
+    const runCycle = () =>
+      runScheduledMonitorCycle({
+        killSwitchActive: false,
+        baselineStore: new InMemoryBaselineStore(),
+        listSources: () => [
+          {
+            ...PRICING_SOURCE,
+            status: "active",
+            checkFrequency: "daily",
+            lastCheckedAtIso: null,
+          },
+        ],
+        fetchSourceSnapshot: async () => ({
+          httpStatus: 429,
+          rawHtml: "",
+          extractedText: "",
+          provenance: "live_raw_html",
+        }),
+      });
+    const handler = createCronRunMonitorsHandler({
+      cronSecret: "test",
+      runCycle,
+    });
+    const result = await handler(
+      new Request("https://silentdiff.example/api/cron/run-monitors", {
+        method: "POST",
+        headers: { Authorization: "Bearer test" },
+      }),
+    );
+    expect(result).toMatchObject({
+      status: 503,
+      body: {
+        ok: false,
+        summary: { preservedBaselines: 1, changesDetected: 0 },
+      },
+    });
+  });
+
   it("protects POST /api/cron/run-monitors with constant-time Bearer CRON_SECRET", async () => {
     const runCycleSpy = vi.fn().mockResolvedValue({
       ranAtIso: "2026-12-06T12:00:00Z",
@@ -554,4 +622,18 @@ describe("Scheduled monitor worker & cron endpoint", () => {
     );
     expect(routeRes.status).toBe(401);
   });
+});
+
+it("bounds unsigned webhook bodies and preserves exact bytes at the limit", async () => {
+  const post = (length: number) =>
+    new Request("https://example.org", {
+      method: "POST",
+      body: new Uint8Array(length).fill(255),
+    });
+  expect(
+    (await readWebhookBody(post(MAX_WEBHOOK_BYTES)))?.equals(
+      Buffer.alloc(MAX_WEBHOOK_BYTES, 255),
+    ),
+  ).toBe(true);
+  expect(await readWebhookBody(post(MAX_WEBHOOK_BYTES + 1))).toBeNull();
 });

@@ -1,16 +1,15 @@
+import { requestPublicDocument } from "@/adapters/public-document";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { pathToFileURL } from "node:url";
 import type { ChangeExplainer } from "@/adapters/ai-explainer";
-import {
+import type {
   IdempotentEmailDispatcher,
-  type EmailProvider,
+  EmailProvider,
 } from "@/adapters/email";
 import {
   InMemoryBaselineStore,
-  createEmailProviderFromConfig,
-  createExplainerFromConfig,
   processObservedDocumentCapture,
   type BaselineStore,
   type SubscriberDirectory,
@@ -19,14 +18,14 @@ import {
   getAdminSettings,
   listSharedSources,
 } from "@/application/runtime-state";
-import { loadConfig } from "@/config";
 import type { CaptureProvenance } from "@/domain/capture-quality";
+import { nextCheckTime, parseTimestampMs } from "@/domain/check-schedule";
 import {
-  MS_PER_DAY,
   transitionSubscription,
   type SubscriptionStatus,
 } from "@/domain/subscription";
 import {
+  belongsToDomain,
   UnsafeUrlError,
   isBlockedIpAddress,
   validateAndNormalizePublicUrl,
@@ -40,6 +39,7 @@ export interface ScheduledMonitorSource {
   readonly status: "active" | "paused";
   readonly checkFrequency: "daily" | "weekly";
   readonly lastCheckedAtIso: string | null;
+  readonly recheckAt?: string | null;
   readonly expectedMarkers?: readonly string[];
 }
 
@@ -51,6 +51,7 @@ export interface ExpirableSubscriptionRecord {
 
 export interface FetchedDocumentSnapshot {
   readonly httpStatus: number | null;
+  readonly finalUrl?: string;
   readonly rawHtml: string;
   readonly extractedText: string;
   readonly provenance: CaptureProvenance;
@@ -60,6 +61,13 @@ export interface FetchedDocumentSnapshot {
 export interface RunScheduledMonitorCycleDeps {
   readonly nowUtc?: Date;
   readonly killSwitchActive?: boolean;
+  readonly check?: (source: ScheduledMonitorSource) => Promise<{
+    status:
+      | "change_detected"
+      | "no_change"
+      | "initialized_baseline"
+      | "preserved_baseline";
+  } | null>;
   readonly listSources?: () =>
     | Promise<readonly ScheduledMonitorSource[]>
     | readonly ScheduledMonitorSource[];
@@ -81,6 +89,7 @@ export interface RunScheduledMonitorCycleDeps {
 }
 
 export interface ScheduledMonitorCycleSummary {
+  readonly delivery?: { readonly sent: number; readonly failed: number };
   readonly ranAtIso: string;
   readonly checked: number;
   readonly changesDetected: number;
@@ -95,20 +104,16 @@ export interface ScheduledMonitorCycleSummary {
   }[];
 }
 
+export function cycleIncomplete(summary: ScheduledMonitorCycleSummary) {
+  return Boolean(
+    summary.errors.length ||
+    summary.delivery?.failed ||
+    summary.preservedBaselines,
+  );
+}
+
 const MAX_REDIRECTS = 3;
 const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
-
-function parseTimestampMs(raw: string | null): number | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  // Support both ISO-8601 and runtime-state format "YYYY-MM-DD HH:mm UTC"
-  const normalized = trimmed.endsWith(" UTC")
-    ? `${trimmed.slice(0, -4).replace(" ", "T")}:00Z`
-    : trimmed;
-  const parsed = Date.parse(normalized);
-  return Number.isNaN(parsed) ? null : parsed;
-}
 
 /**
  * Determines whether an active shared source is due for a scheduled check.
@@ -120,13 +125,8 @@ export function isSourceDueForCheck(
   if (source.status !== "active") {
     return false;
   }
-  const lastCheckedMs = parseTimestampMs(source.lastCheckedAtIso);
-  if (lastCheckedMs === null) {
-    return true;
-  }
-  const intervalMs =
-    source.checkFrequency === "weekly" ? 7 * MS_PER_DAY : MS_PER_DAY;
-  return nowUtc.getTime() - lastCheckedMs >= intervalMs;
+  const next = nextCheckTime(source);
+  return next === null || next <= nowUtc.getTime();
 }
 
 /**
@@ -218,16 +218,29 @@ export async function fetchPublicDocumentSafely(
   options: {
     readonly fetchImpl?: typeof fetch;
     readonly timeoutMs?: number;
-    readonly resolveHost?: ResolveHostAddresses;
+    readonly domain?: string;
+    readonly signal?: AbortSignal;
   } = {},
 ): Promise<FetchedDocumentSnapshot> {
-  const fetchFn = options.fetchImpl ?? fetch;
+  const fetchFn = options.fetchImpl;
   const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const resolveHost = options.resolveHost ?? resolveHostAddressesWithSystemDns;
   let currentUrl = validateAndNormalizePublicUrl(rawUrl).canonicalUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (
+      options.domain &&
+      !belongsToDomain(new URL(currentUrl).hostname, options.domain)
+    ) {
+      throw new UnsafeUrlError(
+        "URL_OUTSIDE_DOMAIN",
+        "Redirect left the publisher's domain.",
+      );
+    }
     const controller = new AbortController();
+    const signal = options.signal
+      ? AbortSignal.any([controller.signal, options.signal])
+      : controller.signal;
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       await assertHostResolvesPublicly(currentUrl, resolveHost);
@@ -240,6 +253,19 @@ export async function fetchPublicDocumentSafely(
         },
         signal: controller.signal,
       });
+      signal.throwIfAborted();
+      const response = fetchFn
+        ? await fetchFn(currentUrl, {
+            method: "GET",
+            redirect: "manual",
+            headers: {
+              "User-Agent":
+                "SilentDiffMonitor/1.0 (+https://silentdiff.example)",
+              Accept: "text/html,application/xhtml+xml,text/plain;q=0.9",
+            },
+            signal,
+          })
+        : await requestPublicDocument(currentUrl, signal);
 
       if (
         response.status >= 300 &&
@@ -265,6 +291,7 @@ export async function fetchPublicDocumentSafely(
       const extractedText = extractPlainTextFromHtml(rawHtml);
       return {
         httpStatus: response.status,
+        finalUrl: currentUrl,
         rawHtml,
         extractedText,
         provenance: "live_raw_html",
@@ -347,16 +374,9 @@ export async function runScheduledMonitorCycle(
     isSourceDueForCheck(source, nowUtc),
   );
 
-  const baselineStore = deps.baselineStore ?? new InMemoryBaselineStore();
-  let checked = 0;
-  let changesDetected = 0;
-  let preservedBaselines = 0;
-  let initializedBaselines = 0;
-  let unchanged = 0;
-  const errors: { readonly sourceId: string; readonly message: string }[] = [];
-
-  for (const source of dueSources) {
-    try {
+  const check =
+    deps.check ??
+    (async (source: ScheduledMonitorSource) => {
       const snapshot = deps.fetchSourceSnapshot
         ? await deps.fetchSourceSnapshot(source)
         : await fetchPublicDocumentSafely(source.sourceUrl, {
@@ -365,7 +385,7 @@ export async function runScheduledMonitorCycle(
             resolveHost: deps.resolveHost,
           });
 
-      const outcome = await processObservedDocumentCapture({
+      return processObservedDocumentCapture({
         source: {
           sourceId: source.sourceId,
           companyName: source.companyName,
@@ -383,14 +403,28 @@ export async function runScheduledMonitorCycle(
           browserActionsUsed: false,
         },
         appBaseUrl: deps.appBaseUrl,
-        baselineStore,
+        baselineStore:
+          deps.baselineStore ??
+          (localBaselines ??= new InMemoryBaselineStore()),
         subscriberDirectory: deps.subscriberDirectory,
         explainer: deps.explainer,
         emailDispatcher: deps.emailDispatcher,
         emailProvider: deps.emailProvider,
         nowUtc,
       });
+    });
+  let localBaselines: InMemoryBaselineStore | undefined;
+  let checked = 0;
+  let changesDetected = 0;
+  let preservedBaselines = 0;
+  let initializedBaselines = 0;
+  let unchanged = 0;
+  const errors: { readonly sourceId: string; readonly message: string }[] = [];
 
+  for (const source of dueSources) {
+    try {
+      const outcome = await check(source);
+      if (!outcome) continue;
       checked += 1;
       if (outcome.status === "change_detected") {
         changesDetected += 1;
@@ -401,10 +435,10 @@ export async function runScheduledMonitorCycle(
       } else if (outcome.status === "no_change") {
         unchanged += 1;
       }
-    } catch (err) {
+    } catch {
       errors.push({
         sourceId: source.sourceId,
-        message: err instanceof Error ? err.message : "Unknown monitor error",
+        message: "Monitoring check failed.",
       });
     }
   }
@@ -444,9 +478,7 @@ export function verifyConstantTimeBearerSecret(
   const expectedDigest = createHash("sha256")
     .update(expectedSecret, "utf8")
     .digest();
-  const providedDigest = createHash("sha256")
-    .update(provided, "utf8")
-    .digest();
+  const providedDigest = createHash("sha256").update(provided, "utf8").digest();
   return timingSafeEqual(providedDigest, expectedDigest);
 }
 
@@ -481,9 +513,10 @@ export function createCronRunMonitorsHandler(
       ? await deps.runCycle()
       : await runScheduledMonitorCycle();
 
+    const incomplete = cycleIncomplete(summary);
     return {
-      status: 200,
-      body: { ok: true, summary },
+      status: incomplete ? 503 : 200,
+      body: { ok: !incomplete && !summary.skippedByKillSwitch, summary },
     };
   };
 }
@@ -517,58 +550,4 @@ export function parseWorkerCliArgs(argv: readonly string[]): {
     return { mode: "once", intervalMs: 0 };
   }
   return { mode: "interval", intervalMs };
-}
-
-async function runCli(): Promise<void> {
-  const config = loadConfig();
-  const parsed = parseWorkerCliArgs(process.argv.slice(2));
-  const baselineStore = new InMemoryBaselineStore();
-  const emailProvider = createEmailProviderFromConfig(config);
-  const emailDispatcher = new IdempotentEmailDispatcher(emailProvider);
-  const explainer = createExplainerFromConfig(config);
-
-  const executeCycle = async (): Promise<void> => {
-    const summary = await runScheduledMonitorCycle({
-      baselineStore,
-      emailProvider,
-      emailDispatcher,
-      explainer,
-      appBaseUrl: config.appBaseUrl,
-    });
-    process.stdout.write(`${JSON.stringify(summary)}\n`);
-  };
-
-  await executeCycle();
-
-  if (parsed.mode === "interval") {
-    const timer = setInterval(() => {
-      void executeCycle();
-    }, parsed.intervalMs);
-
-    const shutdown = () => {
-      clearInterval(timer);
-      process.exit(0);
-    };
-    process.on("SIGINT", shutdown);
-    process.on("SIGTERM", shutdown);
-  }
-}
-
-function isDirectCliExecution(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return import.meta.url === pathToFileURL(entry).href;
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectCliExecution()) {
-  void runCli().catch((err: unknown) => {
-    process.stderr.write(
-      `${err instanceof Error ? err.message : String(err)}\n`,
-    );
-    process.exit(1);
-  });
 }

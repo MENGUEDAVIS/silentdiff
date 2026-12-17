@@ -1,16 +1,16 @@
+import { issueToken } from "@/application/tokens";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
   ByokChangeExplainer,
   buildDeterministicFallback,
-  verifyCitedSpans,
+  hasChangeEvidence,
   type ChangeExplainer,
   type VerifiedChangeExplanation,
 } from "@/adapters/ai-explainer";
 import {
   IdempotentEmailDispatcher,
   LocalEmailProvider,
-  ResendEmailProvider,
   hashRecipientForLog,
   renderChangeAlertEmail,
   type EmailProvider,
@@ -33,10 +33,8 @@ import {
   isEligibleForNotification,
   type SubscriptionStatus,
 } from "@/domain/subscription";
-import {
-  UnsafeUrlError,
-  validateAndNormalizePublicUrl,
-} from "@/domain/url";
+import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
+import { readWebhookBody } from "@/application/webhook-body";
 import { verifyContextWebhookSignature } from "@/domain/webhook";
 import type { Locale } from "@/i18n/messages";
 
@@ -60,7 +58,14 @@ export interface PipelineSubscriber {
 
 export interface BaselineStore {
   getBaseline(sourceId: string): Promise<DocumentCaptureRecord | null>;
-  saveBaseline(sourceId: string, record: DocumentCaptureRecord): Promise<void>;
+  saveBaseline(
+    sourceId: string,
+    record: DocumentCaptureRecord,
+    change?: {
+      previous: DocumentCaptureRecord;
+      diff: DeterministicDiffResult;
+    },
+  ): Promise<void>;
   markLastChecked(sourceId: string, checkedAtIso: string): Promise<void>;
 }
 
@@ -119,8 +124,7 @@ export type ChangePipelineResult =
       readonly capture: DocumentCaptureRecord;
       readonly baseline: DocumentCaptureRecord | null;
       readonly changeClassification:
-        | "insufficient_evidence"
-        | "incomparable_capture_quality";
+        "insufficient_evidence" | "incomparable_capture_quality";
       readonly reason: string;
       readonly diagnostics: readonly string[];
     }
@@ -178,6 +182,7 @@ export class InMemoryBaselineStore implements BaselineStore {
     record: DocumentCaptureRecord,
   ): Promise<void> {
     this.baselines.set(sourceId, record);
+    this.lastCheckedBySource.set(sourceId, record.capturedAtIso);
   }
 
   public async markLastChecked(
@@ -268,18 +273,6 @@ export function createExplainerFromConfig(
   }
 }
 
-export function createEmailProviderFromConfig(
-  config: AppConfig,
-): EmailProvider {
-  if (config.emailProvider === "resend" && config.resendApiKey) {
-    return new ResendEmailProvider({
-      apiKey: config.resendApiKey,
-      from: config.emailFrom,
-    });
-  }
-  return new LocalEmailProvider();
-}
-
 function isSubscriberEligible(
   subscriber: PipelineSubscriber,
   nowUtc: Date,
@@ -294,7 +287,7 @@ function isSubscriberEligible(
   );
 }
 
-async function explainInLocale(params: {
+export async function explainInLocale(params: {
   readonly explainer: ChangeExplainer | null | undefined;
   readonly oldText: string;
   readonly newText: string;
@@ -318,12 +311,10 @@ async function explainInLocale(params: {
 
   try {
     const candidate = await params.explainer.explain(explainInput);
-    const spanCheck = verifyCitedSpans(
-      candidate,
-      params.oldText,
-      params.newText,
-    );
-    if (!spanCheck.valid) {
+    if (
+      candidate.analysisStatus === "completed" &&
+      !hasChangeEvidence(candidate, explainInput)
+    ) {
       return buildDeterministicFallback(
         explainInput,
         params.explainer.providerName,
@@ -340,20 +331,20 @@ async function explainInLocale(params: {
   }
 }
 
-/**
- * End-to-end change detection pipeline:
- * 1. Assesses capture quality and creates an immutable DocumentCaptureRecord.
- * 2. Evaluates baseline transition (preserving baseline on any incomplete capture).
- * 3. On material change between complete captures, produces verified AI/deterministic
- *    explanations and dispatches bilingual alert emails to eligible subscribers.
- */
-export async function processObservedDocumentCapture(
+type CaptureResult =
+  | Exclude<ChangePipelineResult, { status: "change_detected" }>
+  | Omit<
+      Extract<ChangePipelineResult, { status: "change_detected" }>,
+      "explanation" | "explanationsByLocale" | "deliveryReport"
+    >;
+
+// Persist evidence first. A durable store queues recipients in the same transaction.
+export async function recordObservedDocument(
   input: ProcessObservedCaptureInput,
-): Promise<ChangePipelineResult> {
+): Promise<CaptureResult> {
   const nowUtc = input.nowUtc ?? new Date();
   const capturedAtIso = input.capturedAtIso ?? nowUtc.toISOString();
-  const versionId =
-    input.versionId ?? `cap_${randomBytes(8).toString("hex")}`;
+  const versionId = input.versionId ?? `cap_${randomBytes(8).toString("hex")}`;
 
   const assessment = assessCaptureQuality({
     httpStatus: input.httpStatus,
@@ -363,7 +354,9 @@ export async function processObservedDocumentCapture(
     expectedMarkers: input.source.expectedMarkers,
   });
 
-  const normalized = normalizeDocumentText(input.extractedText);
+  const normalized = normalizeDocumentText(
+    assessment.quality === "complete_capture" ? input.extractedText : "",
+  );
   const candidate = createCaptureRecord({
     versionId,
     sourceUrl: input.source.sourceUrl,
@@ -403,10 +396,6 @@ export async function processObservedDocumentCapture(
       input.source.sourceId,
       decision.nextBaseline,
     );
-    await input.baselineStore.markLastChecked(
-      input.source.sourceId,
-      capturedAtIso,
-    );
     return {
       status: "initialized_baseline",
       sourceId: input.source.sourceId,
@@ -435,18 +424,34 @@ export async function processObservedDocumentCapture(
     };
   }
 
-  // Material change verified between two complete captures
+  if (!previousBaseline)
+    throw new Error("Missing previous baseline for a material change.");
   await input.baselineStore.saveBaseline(
     input.source.sourceId,
     decision.nextBaseline,
+    { previous: previousBaseline, diff: decision.diff },
   );
-  await input.baselineStore.markLastChecked(
-    input.source.sourceId,
-    capturedAtIso,
-  );
+  return {
+    status: "change_detected",
+    sourceId: input.source.sourceId,
+    quality: candidate.quality,
+    capture: candidate,
+    previousBaseline,
+    baseline: decision.nextBaseline,
+    diff: decision.diff,
+    reason: decision.reason,
+    diagnostics: candidate.diagnostics,
+  };
+}
 
-  const oldText = previousBaseline?.normalizedText ?? "";
-  const newText = candidate.normalizedText;
+export async function processObservedDocumentCapture(
+  input: ProcessObservedCaptureInput,
+): Promise<ChangePipelineResult> {
+  const decision = await recordObservedDocument(input);
+  if (decision.status !== "change_detected") return decision;
+  const nowUtc = input.nowUtc ?? new Date();
+  const oldText = decision.previousBaseline.normalizedText;
+  const newText = decision.capture.normalizedText;
   const defaultLocale: Locale = input.defaultLanguage ?? "en";
 
   const subscribers = input.subscriberDirectory
@@ -455,15 +460,16 @@ export async function processObservedDocumentCapture(
       )
     : [];
 
-  const requiredLocales = new Set<Locale>([defaultLocale]);
+  const requiredLocales = new Set<Locale>();
   for (const sub of subscribers) {
     if (sub.emailAlertsEnabled && isSubscriberEligible(sub, nowUtc)) {
       requiredLocales.add(sub.alertLanguage);
     }
   }
 
-  const explanationsByLocale: Partial<Record<Locale, VerifiedChangeExplanation>> =
-    {};
+  const explanationsByLocale: Partial<
+    Record<Locale, VerifiedChangeExplanation>
+  > = {};
   for (const locale of requiredLocales) {
     explanationsByLocale[locale] = await explainInLocale({
       explainer: input.explainer,
@@ -533,7 +539,14 @@ export async function processObservedDocumentCapture(
       explanationsByLocale[subscriber.alertLanguage] ?? primaryExplanation;
     const notificationKey = `${input.source.sourceId}:${decision.diff.oldSha256.slice(0, 12)}:${decision.diff.newSha256.slice(0, 12)}:${subscriber.subscriptionId}`;
     const viewUrl = `${baseUrl}/${subscriber.alertLanguage}/app?source=${encodeURIComponent(input.source.sourceId)}`;
-    const unsubscribeUrl = `${baseUrl}/api/subscriptions/unsubscribe?subscriptionId=${encodeURIComponent(subscriber.subscriptionId)}`;
+    const { rawToken } = issueToken({
+      userId: subscriber.userId,
+      email: subscriber.email,
+      purpose: "unsubscribe",
+      ttlMs: 365 * 86400000,
+      nowMs: nowUtc.getTime(),
+    });
+    const unsubscribeUrl = `${baseUrl}/api/unsubscribe?token=${encodeURIComponent(rawToken)}&locale=${subscriber.alertLanguage}`;
 
     const message = renderChangeAlertEmail({
       notificationKey,
@@ -542,6 +555,7 @@ export async function processObservedDocumentCapture(
       companyName: input.source.companyName,
       documentTitle: input.source.documentTitle,
       summary: localeExplanation.summary,
+      diff: decision.diff,
       viewUrl,
       sourceUrl: input.source.sourceUrl,
       unsubscribeUrl,
@@ -591,13 +605,7 @@ export async function processObservedDocumentCapture(
   }
 
   return {
-    status: "change_detected",
-    sourceId: input.source.sourceId,
-    quality: candidate.quality,
-    capture: candidate,
-    previousBaseline: previousBaseline ?? decision.nextBaseline,
-    baseline: decision.nextBaseline,
-    diff: decision.diff,
+    ...decision,
     explanation: primaryExplanation,
     explanationsByLocale,
     deliveryReport: {
@@ -607,8 +615,6 @@ export async function processObservedDocumentCapture(
       failed,
       items,
     },
-    reason: decision.reason,
-    diagnostics: candidate.diagnostics,
   };
 }
 
@@ -616,7 +622,9 @@ export const ContextDevWebhookPayloadSchema = z.object({
   delivery_id: z.string().min(1).optional(),
   event_id: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
-  event: z.enum(["change.detected", "run.completed"]).default("change.detected"),
+  event: z
+    .enum(["change.detected", "run.completed"])
+    .default("change.detected"),
   created_at: z.string().min(1).optional(),
   data: z.object({
     source_id: z.string().min(1).optional(),
@@ -670,7 +678,7 @@ export interface ContextDevWebhookResponse {
 
 /**
  * Production Context.dev webhook handler:
- * 1. Reads raw request bytes via `await request.text()` BEFORE JSON parsing.
+ * 1. Reads raw request bytes BEFORE JSON parsing.
  * 2. Verifies `X-Context-Signature` with constant-time HMAC-SHA256 (fail closed 401).
  * 3. Validates JSON payload with Zod and checks replay/idempotency on `delivery_id` / `event_id`.
  * 4. Runs `processObservedDocumentCapture` and returns structured JSON.
@@ -683,8 +691,9 @@ export function createContextDevWebhookHandler(
   return async function handleContextDevWebhook(
     request: Request,
   ): Promise<ContextDevWebhookResponse> {
-    const rawBodyText = await request.text();
-    const rawBody = Buffer.from(rawBodyText, "utf8");
+    const rawBody = await readWebhookBody(request);
+    if (!rawBody)
+      return { status: 400, body: { ok: false, error: "PAYLOAD_TOO_LARGE" } };
     const signatureHeader = request.headers.get("x-context-signature") ?? "";
 
     if (!deps.webhookSecret || !signatureHeader) {
@@ -722,7 +731,7 @@ export function createContextDevWebhookHandler(
 
     let parsedJson: unknown;
     try {
-      parsedJson = JSON.parse(rawBodyText) as unknown;
+      parsedJson = JSON.parse(rawBody.toString("utf8")) as unknown;
     } catch {
       return {
         status: 400,
@@ -793,7 +802,8 @@ export function createContextDevWebhookHandler(
         status: 400,
         body: {
           ok: false,
-          error: err instanceof UnsafeUrlError ? err.code : "INVALID_SOURCE_URL",
+          error:
+            err instanceof UnsafeUrlError ? err.code : "INVALID_SOURCE_URL",
         },
       };
     }
@@ -819,7 +829,9 @@ export function createContextDevWebhookHandler(
         versionId: payload.data.version_id ?? deliveryId,
         capturedAtIso: payload.data.captured_at ?? payload.created_at,
         httpStatus:
-          payload.data.http_status === undefined ? 200 : payload.data.http_status,
+          payload.data.http_status === undefined
+            ? 200
+            : payload.data.http_status,
         rawHtml: payload.data.raw_html ?? "",
         extractedText,
         provenance: "context_dev_monitor",

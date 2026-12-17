@@ -12,7 +12,11 @@ export function EditorialShowcase({ locale }: { locale: Locale }) {
     if (!autoPlay) return;
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     if (mq.matches) return;
-    const order: readonly ("before" | "diff" | "after")[] = ["before", "diff", "after"];
+    const order: readonly ("before" | "diff" | "after")[] = [
+      "before",
+      "diff",
+      "after",
+    ];
     const timer = window.setInterval(() => {
       setMode((cur) => {
         const nextIdx = (order.indexOf(cur) + 1) % order.length;
@@ -36,7 +40,11 @@ export function EditorialShowcase({ locale }: { locale: Locale }) {
               ? "Northstar Cloud (Simulation), extrait tarifaire"
               : "Northstar Cloud (Simulation), billing clause excerpt"}
           </div>
-          <div className="version-switch" role="group" aria-label="Document version">
+          <div
+            className="version-switch"
+            role="group"
+            aria-label="Document version"
+          >
             <button
               type="button"
               aria-pressed={mode === "diff"}
@@ -68,14 +76,19 @@ export function EditorialShowcase({ locale }: { locale: Locale }) {
               : "Section 4.2, Plan Billing and Unused Credits"}
           </h3>
           <p>
-            All paid workspaces are billed monthly in USD unless a written annual order applies. The
-            Starter plan is priced at{" "}
+            All paid workspaces are billed monthly in USD unless a written
+            annual order applies. The Starter plan is priced at{" "}
             {mode !== "after" && <span className="inline-del">$9</span>}{" "}
-            {mode !== "before" && <span className="inline-add">$19</span>} per seat per month and
-            includes 10,000 monthly requests. Unused monthly request credits{" "}
-            {mode !== "after" && <span className="inline-del">roll over for 30 days</span>}{" "}
+            {mode !== "before" && <span className="inline-add">$19</span>} per
+            seat per month and includes 10,000 monthly requests. Unused monthly
+            request credits{" "}
+            {mode !== "after" && (
+              <span className="inline-del">roll over for 30 days</span>
+            )}{" "}
             {mode !== "before" && (
-              <span className="inline-add">expire at the end of each billing cycle</span>
+              <span className="inline-add">
+                expire at the end of each billing cycle
+              </span>
             )}
             .
           </p>
@@ -90,7 +103,9 @@ export function EditorialShowcase({ locale }: { locale: Locale }) {
           <ul className="note-list">
             <li>
               <strong>
-                {isFr ? "Hausse du tarif mensuel" : "Monthly seat cost increased"}
+                {isFr
+                  ? "Hausse du tarif mensuel"
+                  : "Monthly seat cost increased"}
               </strong>
               <span>
                 {isFr
@@ -109,7 +124,9 @@ export function EditorialShowcase({ locale }: { locale: Locale }) {
               </span>
             </li>
             <li>
-              <strong>{isFr ? "Ce qui reste incertain" : "What remains unknown"}</strong>
+              <strong>
+                {isFr ? "Ce qui reste incertain" : "What remains unknown"}
+              </strong>
               <span>
                 {isFr
                   ? "La date d'effet pour les clients existants n'est pas indiquée dans le passage observé."

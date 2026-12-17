@@ -43,16 +43,23 @@ export async function listWaybackHistory(params: {
   const cdxUrl = new URL("https://web.archive.org/cdx/search/cdx");
   cdxUrl.searchParams.set("url", normalized.canonicalUrl);
   cdxUrl.searchParams.set("output", "json");
-  cdxUrl.searchParams.set("fl", "timestamp,original,mimetype,statuscode,digest");
+  cdxUrl.searchParams.set(
+    "fl",
+    "timestamp,original,mimetype,statuscode,digest",
+  );
   cdxUrl.searchParams.set("filter", "statuscode:200");
   cdxUrl.searchParams.set("collapse", "timestamp:6");
   cdxUrl.searchParams.set("limit", String(-limit)); // negative limit = most recent N captures
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 10_000);
+  const timer = setTimeout(
+    () => controller.abort(),
+    params.timeoutMs ?? 10_000,
+  );
 
   try {
     const res = await fetchFn(cdxUrl.toString(), {
+      redirect: "error",
       headers: { Accept: "application/json" },
       signal: controller.signal,
     });

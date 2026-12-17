@@ -33,8 +33,19 @@ export function ResponsiveNavigation({
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
       >
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d={open ? "m6 6 12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <svg
+          width="24"
+          height="24"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d={open ? "m6 6 12 12M18 6 6 18" : "M4 6h16M4 12h16M4 18h16"}
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
         </svg>
       </button>
       <div
@@ -42,7 +53,10 @@ export function ResponsiveNavigation({
         className="responsive-navigation-panel"
         data-open={open}
         onClick={(event) => {
-          if (event.target instanceof Element && event.target.closest("a, .app-nav button")) {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("a, .app-nav button")
+          ) {
             setOpen(false);
           }
         }}

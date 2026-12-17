@@ -1,4 +1,13 @@
 import { z } from "zod";
+import { validateAndNormalizePublicUrl } from "@/domain/url";
+
+export function creationTag(reservationId: string) {
+  return `sd-${reservationId}`;
+}
+
+export function monitorWebhookUrl(appBaseUrl: string, watchToken: string) {
+  return `${appBaseUrl.replace(/\/+$/, "")}/api/webhooks/context/${watchToken}`;
+}
 import {
   ProviderError,
   type CreateMonitorInput,
@@ -7,10 +16,11 @@ import {
   type ProviderMonitorRun,
 } from "@/application/ports";
 
+const MonitorStatus = z.enum(["active", "paused", "failed"]);
 const CreateMonitorResponseSchema = z.object({
   id: z.string().min(1),
-  status: z.enum(["active", "paused"]).default("active"),
-  initial_run_id: z.string().optional(),
+  status: MonitorStatus.default("active"),
+  initial_run_id: z.string().nullish(),
   webhook: z
     .object({
       secret: z.string().min(1),
@@ -81,6 +91,7 @@ export class ContextDevMonitorProvider implements MonitorProvider {
     try {
       const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method,
+        redirect: "error",
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
           "Content-Type": "application/json",
@@ -112,7 +123,9 @@ export class ContextDevMonitorProvider implements MonitorProvider {
       if (err instanceof ProviderError) throw err;
       throw new ProviderError(
         "PROVIDER_NETWORK_ERROR",
-        err instanceof Error ? err.message : "Unknown Context.dev network error.",
+        err instanceof Error
+          ? err.message
+          : "Unknown Context.dev network error.",
       );
     } finally {
       clearTimeout(timer);
@@ -124,7 +137,7 @@ export class ContextDevMonitorProvider implements MonitorProvider {
   ): Promise<ProviderMonitorRecord> {
     const raw = await this.requestJson("POST", "/monitors", {
       mode: "web",
-      name: input.name,
+      name: Array.from(input.name).slice(0, 200).join(""),
       target: {
         type: "page",
         url: input.canonicalUrl,
@@ -157,14 +170,79 @@ export class ContextDevMonitorProvider implements MonitorProvider {
       providerMonitorId: parsed.data.id,
       webhookSecret: parsed.data.webhook.secret,
       status: parsed.data.status,
-      initialRunId: parsed.data.initial_run_id,
+      initialRunId: parsed.data.initial_run_id ?? undefined,
     };
   }
 
+  // A lost create response also loses the one-time signing secret. Only a
+  // unique match on all three fields can be paused safely.
+  public async findPendingMonitor(input: {
+    reservationId: string;
+    watchToken: string;
+    sourceHash: string;
+    appBaseUrl: string;
+  }) {
+    const tag = creationTag(input.reservationId);
+    const raw = await this.requestJson(
+      "GET",
+      `/monitors?tags=${encodeURIComponent(tag)}&limit=2`,
+    );
+    const page = z
+      .object({
+        data: z
+          .array(
+            z.object({
+              id: z.string().min(1),
+              status: MonitorStatus,
+              tags: z.array(z.string()),
+              webhook: z.object({ url: z.string() }),
+              target: z.object({ url: z.string() }),
+            }),
+          )
+          .max(1),
+        next_cursor: z.null().optional(),
+      })
+      .safeParse(raw);
+    if (!page.success)
+      throw new ProviderError(
+        "INVALID_PROVIDER_RESPONSE",
+        "Ambiguous monitor listing.",
+      );
+    const monitor = page.data.data[0];
+    if (!monitor) return null;
+    if (
+      !monitor.tags.includes(tag) ||
+      monitor.webhook.url !==
+        monitorWebhookUrl(input.appBaseUrl, input.watchToken) ||
+      validateAndNormalizePublicUrl(monitor.target.url).configFingerprint !==
+        input.sourceHash
+    ) {
+      throw new ProviderError(
+        "INVALID_PROVIDER_RESPONSE",
+        "Unexpected monitor binding.",
+      );
+    }
+    return { id: monitor.id, status: monitor.status };
+  }
+
   public async pauseMonitor(providerMonitorId: string): Promise<void> {
-    await this.requestJson("PATCH", `/monitors/${encodeURIComponent(providerMonitorId)}`, {
-      status: "paused",
-    });
+    await this.requestJson(
+      "PATCH",
+      `/monitors/${encodeURIComponent(providerMonitorId)}`,
+      {
+        status: "paused",
+      },
+    );
+  }
+
+  public async resumeMonitor(providerMonitorId: string): Promise<void> {
+    await this.requestJson(
+      "PATCH",
+      `/monitors/${encodeURIComponent(providerMonitorId)}`,
+      {
+        status: "active",
+      },
+    );
   }
 
   public async deleteMonitor(providerMonitorId: string): Promise<void> {

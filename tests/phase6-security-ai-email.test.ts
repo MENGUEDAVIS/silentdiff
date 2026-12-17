@@ -5,7 +5,9 @@ import {
   IdempotentEmailDispatcher,
   LocalEmailProvider,
   renderChangeAlertEmail,
+  renderPasswordResetEmail,
   ResendEmailProvider,
+  createEmailProvider,
 } from "@/adapters/email";
 import { getSubscriptionForUser } from "@/application/subscriptions-store";
 import { computeDeterministicDiff } from "@/domain/diff";
@@ -67,6 +69,41 @@ describe("LLM01: Prompt-injection, hallucination rejection, and deterministic fa
     expect(result.provider).toBe("bedrock");
     expect(result.claims[0]?.oldQuote).toBe("$9 per seat per month");
   });
+
+  it.each([
+    ["Price decreased from $9 to $19.", "en", "$9 per seat", "$19 per seat"],
+    ["Price has risen to $999.", "en", "$9 per seat", "$19 per seat"],
+    ["Pricing changed.", "en", "Section 4.2", null],
+    ["Le prix a changé.", "fr", "$9 per seat", "$19 per seat"],
+  ])(
+    "rejects an unsupported explanation %s",
+    async (summary, language, oldQuote, newQuote) => {
+      const explainer = new ByokChangeExplainer({
+        provider: "openai",
+        callModel: async () =>
+          JSON.stringify({
+            summary,
+            language,
+            potentialImpact: "low",
+            claims: [
+              { title: "Pricing", detail: "Starter", oldQuote, newQuote },
+            ],
+            uncertainties: [],
+            recommendedReview: "Check the terms.",
+          }),
+      });
+      const result = await explainer.explain({
+        oldText: v1.content,
+        newText: v2.content,
+        diff,
+        language: "en",
+        documentTitle: "Pricing",
+        sourceUrl: v2.sourceUrl,
+      });
+      expect(result.analysisStatus).toBe("fallback_deterministic");
+      expect(result.language).toBe("en");
+    },
+  );
 
   it("rejects hallucinated or prompt-injected quotes and falls back to deterministic summary", async () => {
     const injectedOld =
@@ -171,9 +208,11 @@ describe("Bilingual Email Delivery, XSS Escaping, Idempotency & Unsubscribe", ()
   });
 
   it("sends Resend email with Idempotency-Key and List-Unsubscribe header", async () => {
-    const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ id: "re_msg_123" }), { status: 200 }),
-    );
+    const mockFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ id: "re_msg_123" }), { status: 200 }),
+      );
     const resend = new ResendEmailProvider({
       apiKey: "re_test_key",
       from: "alerts@silentdiff.example",
@@ -194,5 +233,49 @@ describe("Bilingual Email Delivery, XSS Escaping, Idempotency & Unsubscribe", ()
     const res = await resend.send(msg);
     expect(res.providerMessageId).toBe("re_msg_123");
     expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(
+      JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      headers: {
+        "List-Unsubscribe": `<${msg.unsubscribeUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    });
+  });
+
+  it("selects Resend from configuration and fails closed when its key is missing", () => {
+    const config = {
+      emailProvider: "resend" as const,
+      nodeEnv: "production" as const,
+      demoMode: false,
+      resendApiKey: "re_test_key",
+      emailFrom: "alerts@silentdiff.example",
+    };
+    expect(createEmailProvider(config).providerName).toBe("resend");
+    expect(() =>
+      createEmailProvider({ ...config, emailProvider: "local" }),
+    ).toThrow("Configure Resend");
+    expect(
+      createEmailProvider({ ...config, emailProvider: "local", demoMode: true })
+        .providerName,
+    ).toBe("local");
+    expect(() =>
+      createEmailProvider({ ...config, resendApiKey: undefined }),
+    ).toThrow("RESEND_API_KEY is required");
+  });
+
+  it("renders a bilingual password-reset message as HTML and plaintext", () => {
+    const message = renderPasswordResetEmail({
+      notificationKey: "reset:test",
+      to: "alice@example.com",
+      locale: "fr",
+      resetUrl: "https://silentdiff.example/fr/reset-password?token=abc",
+      expiresMinutes: 60,
+    });
+
+    expect(message.subject).toContain("Réinitialisation");
+    expect(message.html).toContain("<!doctype html>");
+    expect(message.html).toContain("Choisir un nouveau mot de passe");
+    expect(message.text).toContain("Lien à usage unique valable 60 minutes.");
   });
 });

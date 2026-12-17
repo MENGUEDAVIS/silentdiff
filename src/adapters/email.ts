@@ -1,4 +1,8 @@
+import { ConfigError, type AppConfig } from "@/config";
+import type { DeterministicDiffResult } from "@/domain/diff";
+import { z } from "zod";
 import { createHash } from "node:crypto";
+import { DELETION_CODE_MINUTES } from "@/domain/account-deletion";
 import type { Locale } from "@/i18n/messages";
 
 export interface EmailMessage {
@@ -8,7 +12,7 @@ export interface EmailMessage {
   readonly subject: string;
   readonly html: string;
   readonly text: string;
-  readonly unsubscribeUrl: string;
+  readonly unsubscribeUrl?: string;
 }
 
 export interface EmailSendResult {
@@ -52,8 +56,8 @@ function renderEmailShell(params: {
   readonly preheader: string;
   readonly title: string;
   readonly bodyHtml: string;
-  readonly ctaLabel: string;
-  readonly ctaUrl: string;
+  readonly ctaLabel?: string;
+  readonly ctaUrl?: string;
   readonly footerHtml: string;
 }): string {
   return `<!doctype html>
@@ -80,9 +84,13 @@ function renderEmailShell(params: {
       <td style="padding:28px;">
         <h1 style="margin:0 0 14px;font-size:20px;line-height:1.3;letter-spacing:-0.02em;color:#0b111a;">${escapeHtml(params.title)}</h1>
         ${params.bodyHtml}
-        <p style="margin:24px 0 0;">
+        ${
+          params.ctaUrl && params.ctaLabel
+            ? `<p style="margin:24px 0 0;">
           <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;padding:11px 20px;border-radius:9999px;background-color:#1d5bff;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;">${escapeHtml(params.ctaLabel)}</a>
-        </p>
+        </p>`
+            : ""
+        }
       </td>
     </tr>
     <tr>
@@ -105,6 +113,7 @@ export function renderChangeAlertEmail(params: {
   readonly companyName: string;
   readonly documentTitle: string;
   readonly summary: string;
+  readonly diff?: DeterministicDiffResult;
   readonly viewUrl: string;
   readonly sourceUrl: string;
   readonly unsubscribeUrl: string;
@@ -114,11 +123,28 @@ export function renderChangeAlertEmail(params: {
     ? `[SilentDiff] Changement observé : ${params.companyName} (${params.documentTitle})`
     : `[SilentDiff] Observed change: ${params.companyName} (${params.documentTitle})`;
 
+  const excerpts = (["removed", "added"] as const).flatMap((kind) =>
+    (params.diff?.lines ?? [])
+      .filter((line) => line.kind === kind && line.text.trim())
+      .slice(0, 3)
+      .map((line) => {
+        const label =
+          kind === "removed"
+            ? isFr
+              ? "Avant"
+              : "Before"
+            : isFr
+              ? "Après"
+              : "After";
+        return `${label} — ${line.text.slice(0, 400)}${line.text.length > 400 ? "…" : ""}`;
+      }),
+  );
   const text = isFr
     ? [
         `${params.companyName} · ${params.documentTitle}`,
         "",
         params.summary,
+        ...excerpts,
         "",
         `Ouvrir le comparateur : ${params.viewUrl}`,
         `Page officielle : ${params.sourceUrl}`,
@@ -130,6 +156,7 @@ export function renderChangeAlertEmail(params: {
         `${params.companyName} · ${params.documentTitle}`,
         "",
         params.summary,
+        ...excerpts,
         "",
         `Open diff viewer: ${params.viewUrl}`,
         `Official page: ${params.sourceUrl}`,
@@ -140,14 +167,15 @@ export function renderChangeAlertEmail(params: {
 
   const bodyHtml = `
     <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;">${escapeHtml(params.summary)}</p>
+    ${excerpts.length ? `<pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#0f172a;">${escapeHtml(excerpts.join("\n"))}</pre>` : ""}
     <div style="padding:12px 14px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#475569;">
       <strong style="color:#0b111a;">${isFr ? "Page officielle" : "Official page"}:</strong><br/>
       <a href="${escapeHtml(params.sourceUrl)}" style="color:#1d5bff;word-break:break-all;">${escapeHtml(params.sourceUrl)}</a>
     </div>`;
 
   const footerHtml = isFr
-    ? `Suivi automatisé de pages publiques. Ne constitue pas un avis juridique. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Se désabonner en un clic</a>`
-    : `Automated public page monitoring. Not legal advice. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">One-click unsubscribe</a>`;
+    ? `Suivi automatisé de pages publiques. Ne constitue pas un avis juridique. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Se désabonner des alertes</a>`
+    : `Automated public page monitoring. Not legal advice. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Unsubscribe from alerts</a>`;
 
   const html = renderEmailShell({
     locale: params.locale,
@@ -178,7 +206,6 @@ export function renderVerificationEmail(params: {
   readonly to: string;
   readonly locale: Locale;
   readonly verifyUrl: string;
-  readonly unsubscribeUrl: string;
 }): EmailMessage {
   const isFr = params.locale === "fr";
   const subject = isFr
@@ -216,7 +243,9 @@ export function renderVerificationEmail(params: {
     preheader: isFr
       ? "Confirmez votre email SilentDiff (valable 24 h)."
       : "Confirm your SilentDiff email (valid 24h).",
-    title: isFr ? "Confirmez votre adresse email" : "Confirm your email address",
+    title: isFr
+      ? "Confirmez votre adresse email"
+      : "Confirm your email address",
     bodyHtml,
     ctaLabel: isFr ? "Confirmer mon email" : "Confirm my email",
     ctaUrl: params.verifyUrl,
@@ -230,7 +259,6 @@ export function renderVerificationEmail(params: {
     subject,
     html,
     text,
-    unsubscribeUrl: params.unsubscribeUrl,
   };
 }
 
@@ -243,7 +271,6 @@ export function renderPasswordResetEmail(params: {
   readonly locale: Locale;
   readonly resetUrl: string;
   readonly expiresMinutes: number;
-  readonly unsubscribeUrl: string;
 }): EmailMessage {
   const isFr = params.locale === "fr";
   const subject = isFr
@@ -297,7 +324,100 @@ export function renderPasswordResetEmail(params: {
     subject,
     html,
     text,
-    unsubscribeUrl: params.unsubscribeUrl,
+  };
+}
+
+export function renderMonitoringEmail(
+  params: {
+    notificationKey: string;
+    to: string;
+    locale: Locale;
+    workspaceUrl: string;
+  } & (
+    | { kind: "test" }
+    | { kind: "failure"; hostname: string; unsubscribeUrl: string }
+  ),
+): EmailMessage {
+  const fr = params.locale === "fr";
+  const test = params.kind === "test";
+  const subject = test
+    ? fr
+      ? "SilentDiff · Test de réception"
+      : "SilentDiff · Email test"
+    : fr
+      ? "SilentDiff · Vérification impossible"
+      : "SilentDiff · Unable to check a page";
+  const body = test
+    ? fr
+      ? "Vous avez demandé ce test depuis votre profil. Il ne signale aucun changement et ne modifie pas vos préférences."
+      : "You requested this test from your profile. It reports no document change and leaves your preferences untouched."
+    : fr
+      ? `Nous n’avons pas réussi à lire une page de ${params.hostname} après plusieurs tentatives. Nous gardons la dernière version fiable et réessaierons automatiquement. Vérifiez dans vos suivis que l’adresse est toujours la bonne.`
+      : `We couldn't read a page on ${params.hostname} after several attempts. We kept the last reliable copy and will retry automatically. Open your watches to check that the address is still correct.`;
+  const footer = fr ? "Se désabonner des alertes" : "Unsubscribe from alerts";
+  const unsubscribeUrl = test ? undefined : params.unsubscribeUrl;
+  return {
+    notificationKey: params.notificationKey,
+    to: params.to,
+    locale: params.locale,
+    subject,
+    unsubscribeUrl,
+    text: [
+      subject,
+      body,
+      params.workspaceUrl,
+      ...(unsubscribeUrl ? [footer, unsubscribeUrl] : []),
+    ].join("\n\n"),
+    html: renderEmailShell({
+      locale: params.locale,
+      title: subject,
+      preheader: body,
+      bodyHtml: `<p>${escapeHtml(body)}</p>`,
+      ctaLabel: test
+        ? fr
+          ? "Mon profil"
+          : "My profile"
+        : fr
+          ? "Voir mes suivis"
+          : "View my watches",
+      ctaUrl: params.workspaceUrl,
+      footerHtml: unsubscribeUrl
+        ? `<a href="${escapeHtml(unsubscribeUrl)}">${footer}</a>`
+        : "SilentDiff",
+    }),
+  };
+}
+
+export function renderDeletionCode(params: {
+  notificationKey: string;
+  to: string;
+  locale: Locale;
+  code: string;
+}): EmailMessage {
+  const { to, notificationKey, locale, code } = params;
+  const fr = locale === "fr";
+  const title = fr
+    ? "Confirmer la suppression de votre compte"
+    : "Confirm account deletion";
+  const instructions = fr
+    ? `Saisissez ce code dans le profil SilentDiff où vous avez fait la demande. Il expire dans ${DELETION_CODE_MINUTES} minutes. La suppression efface définitivement votre compte, vos suivis et votre accès aux comparaisons.`
+    : `Enter the code in the SilentDiff profile where you made this request. It expires in ${DELETION_CODE_MINUTES} minutes. Deletion permanently removes your account, watches and access to comparisons.`;
+  const warning = fr
+    ? "Ne communiquez ce code à personne. Si vous n’êtes pas à l’origine de cette demande, ne saisissez pas le code et sécurisez votre compte."
+    : "Never share this code. If you did not make this request, do not enter it and secure your account.";
+  return {
+    to,
+    notificationKey,
+    locale,
+    subject: `[SilentDiff] ${title}`,
+    text: [instructions, code, warning].join("\n\n"),
+    html: renderEmailShell({
+      locale,
+      title,
+      preheader: instructions,
+      bodyHtml: `<p>${escapeHtml(instructions)}</p><p style="font: bold 18px monospace;overflow-wrap:anywhere">${escapeHtml(code)}</p>`,
+      footerHtml: escapeHtml(warning),
+    }),
   };
 }
 
@@ -312,18 +432,31 @@ export function getSharedLocalEmailProvider(): LocalEmailProvider {
   return globalThis.__silentdiffLocalEmailProviderV1;
 }
 
-export function createEmailProvider(options: {
-  readonly emailProvider: "local" | "resend" | "smtp";
-  readonly resendApiKey: string | undefined;
-  readonly emailFrom: string;
-}): EmailProvider {
-  if (options.emailProvider === "resend" && options.resendApiKey) {
-    return new ResendEmailProvider({
-      apiKey: options.resendApiKey,
-      from: options.emailFrom,
-    });
+export type EmailProviderConfig = Pick<
+  AppConfig,
+  "emailProvider" | "resendApiKey" | "emailFrom" | "nodeEnv" | "demoMode"
+>;
+
+export function createEmailProvider(
+  options: EmailProviderConfig,
+): EmailProvider {
+  switch (options.emailProvider) {
+    case "resend":
+      if (!options.resendApiKey?.trim()) {
+        throw new ConfigError(
+          "RESEND_API_KEY is required when EMAIL_PROVIDER=resend.",
+        );
+      }
+      return new ResendEmailProvider({
+        apiKey: options.resendApiKey,
+        from: options.emailFrom,
+      });
+    case "local":
+      if (options.nodeEnv === "production" && !options.demoMode) {
+        throw new ConfigError("Configure Resend for production delivery.");
+      }
+      return getSharedLocalEmailProvider();
   }
-  return getSharedLocalEmailProvider();
 }
 
 export class ResendEmailProvider implements EmailProvider {
@@ -341,6 +474,8 @@ export class ResendEmailProvider implements EmailProvider {
     const fetchFn = this.options.fetchImpl ?? fetch;
     const res = await fetchFn("https://api.resend.com/emails", {
       method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${this.options.apiKey}`,
         "Content-Type": "application/json",
@@ -354,22 +489,22 @@ export class ResendEmailProvider implements EmailProvider {
         subject: message.subject,
         html: message.html,
         text: message.text,
-        headers: {
-          "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
-        },
+        headers: message.unsubscribeUrl
+          ? {
+              "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            }
+          : undefined,
       }),
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(
-        `Resend API failed with HTTP ${res.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`,
-      );
+      throw new Error(`Resend API failed with HTTP ${res.status}.`);
     }
-    const body = (await res.json()) as { id?: string };
+    const body = z.object({ id: z.string().min(1) }).parse(await res.json());
     return {
       provider: "resend",
-      providerMessageId: body.id ?? message.notificationKey,
+      providerMessageId: body.id,
       recipientHash: hashRecipientForLog(message.to),
     };
   }
@@ -401,7 +536,10 @@ export class IdempotentEmailDispatcher {
   public async dispatchIfEligible(params: {
     readonly message: EmailMessage;
     readonly isStillSubscribed: () => boolean;
-  }): Promise<{ readonly dispatched: boolean; readonly result?: EmailSendResult }> {
+  }): Promise<{
+    readonly dispatched: boolean;
+    readonly result?: EmailSendResult;
+  }> {
     if (this.deliveredKeys.has(params.message.notificationKey)) {
       return { dispatched: false };
     }

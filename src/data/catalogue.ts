@@ -1,4 +1,7 @@
-import type { DocumentCategory, VerifiedDocumentCandidate } from "@/domain/discovery";
+import type {
+  DocumentCategory,
+  VerifiedDocumentCandidate,
+} from "@/domain/discovery";
 
 export interface PublicCatalogueCompany {
   readonly slug: string;
@@ -23,7 +26,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           title: "Stripe Services Agreement",
           category: "tos",
           officialUrl: "https://stripe.com/legal/ssa",
-          description: "Main commercial agreement, account terms, and dispute resolution.",
+          description:
+            "Main commercial agreement, account terms, and dispute resolution.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -34,7 +38,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           title: "Stripe Privacy Policy",
           category: "privacy",
           officialUrl: "https://stripe.com/privacy",
-          description: "Personal data handling, sub-processors, and regional privacy rights.",
+          description:
+            "Personal data handling, sub-processors, and regional privacy rights.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -45,7 +50,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           title: "Stripe Pricing & Fees",
           category: "pricing",
           officialUrl: "https://stripe.com/pricing",
-          description: "Card processing fees, billing tiers, and international conversion rates.",
+          description:
+            "Card processing fees, billing tiers, and international conversion rates.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -65,7 +71,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           title: "Terms of Use",
           category: "tos",
           officialUrl: "https://openai.com/policies/terms-of-use/",
-          description: "Consumer and service terms, content ownership, and arbitration.",
+          description:
+            "Consumer and service terms, content ownership, and arbitration.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -76,7 +83,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           title: "Privacy Policy",
           category: "privacy",
           officialUrl: "https://openai.com/policies/privacy-policy/",
-          description: "Data retention, model training controls, and regional notices.",
+          description:
+            "Data retention, model training controls, and regional notices.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -97,7 +105,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           category: "tos",
           officialUrl:
             "https://docs.github.com/site-policy/github-terms/github-terms-of-service",
-          description: "Repository rights, acceptable use, and account termination rules.",
+          description:
+            "Repository rights, acceptable use, and account termination rules.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -109,7 +118,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           category: "privacy",
           officialUrl:
             "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement",
-          description: "How GitHub collects, uses, and shares account and telemetry data.",
+          description:
+            "How GitHub collects, uses, and shares account and telemetry data.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -120,9 +130,10 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           title: "GitHub Plans & Pricing",
           category: "pricing",
           officialUrl: "https://github.com/pricing",
-          description: "Team, Enterprise, Actions minutes, and Copilot billing.",
+          description:
+            "Team, Enterprise, Actions minutes, and Copilot billing.",
           locale: "en",
-          region: "USD",
+          region: "Global",
           alreadyMonitored: true,
           verifiedBy: "curated_catalogue",
         },
@@ -182,7 +193,8 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
           title: "Privacy Policy",
           category: "privacy",
           officialUrl: "https://www.notion.so/privacy",
-          description: "Personal data processing, AI features, and regional compliance.",
+          description:
+            "Personal data processing, AI features, and regional compliance.",
           locale: "en",
           region: "Global",
           alreadyMonitored: true,
@@ -199,6 +211,7 @@ export const PUBLIC_CATALOGUE_COMPANIES: readonly PublicCatalogueCompany[] =
 export function lookupVerifiedCatalogueCandidates(
   rawDomain: string,
   categories: readonly DocumentCategory[],
+  companies = PUBLIC_CATALOGUE_COMPANIES,
 ): readonly VerifiedDocumentCandidate[] {
   const clean = rawDomain
     .trim()
@@ -207,7 +220,7 @@ export function lookupVerifiedCatalogueCandidates(
     .replace(/^www\./, "")
     .split("/")[0];
 
-  const company = PUBLIC_CATALOGUE_COMPANIES.find((c) => c.domain === clean);
+  const company = companies.find((c) => c.domain === clean);
   if (!company) return [];
   const catSet = new Set(categories);
   return company.documents.filter((d) => catSet.has(d.category));

@@ -1,3 +1,5 @@
+> **Context.dev soutient ces travaux** à travers son programme d'ambassadeur. SilentDiff utilise Context.dev pour lire les pages qui changent dans le temps. Les nouveaux comptes Context.dev ont **25 % de réduction pendant 6 mois** avec le code `DAVIS25OFF` ou [ce lien](https://link.context.dev/davis-jerry).
+
 <p align="center">
   <img src="./public/logo.png" alt="Logo SilentDiff" width="260" />
 </p>
@@ -28,7 +30,7 @@ SilentDiff repose sur une conviction simple : **rendre la complexité invisible,
 
 - **Découverte orientée entreprise :** entrez un domaine (par exemple `stripe.com` ou `openai.com`), choisissez jusqu'à deux thèmes et confirmez les pages officielles vérifiées. SilentDiff n'invente jamais d'URL.
 - **Diff déterministe d'abord :** la détection, le hachage et la comparaison fonctionnent sans aucune dépendance à un LLM. Si l'IA est désactivée ou indisponible, le diff exact reste intact.
-- **Explications IA vérifiées sur preuves (optionnelles) :** chaque extrait cité par le modèle est vérifié contre les captures immuables ; toute hallucination ou tentative de prompt injection est rejetée automatiquement.
+- **Explications IA vérifiées sur preuves (optionnelles) :** SilentDiff compare les extraits cités aux versions enregistrées. Consultez le détail du changement avant de vous fier au résumé.
 - **Parité complète hébergé / auto-hébergé :** les utilisateurs qui déploient SilentDiff sur leur propre infrastructure disposent exactement du même cœur open source, y compris la gestion des quotas, les plafonds de crédits et le tableau de bord d'administration.
 - **Bilingue et accessible :** routes SSR natives en français (`/fr`) et en anglais (`/en`), thèmes clair et sombre dédiés, navigation clavier et objectif WCAG 2.2 AA.
 
@@ -51,9 +53,9 @@ SilentDiff repose sur une conviction simple : **rendre la complexité invisible,
 ## Démarrage rapide
 
 ### Prérequis
-- **Node.js** 20+ (vérifié sur Node.js 24 LTS)
+- **Node.js** 22 ou 24
 - **pnpm** 11+
-- **Docker et Docker Compose** (pour PostgreSQL 16 et la boîte mail locale Mailpit)
+- **Docker et Docker Compose** (pour PostgreSQL 16)
 
 ### 1. Lancer en mode démo local (sans aucune clé payante)
 
@@ -61,22 +63,24 @@ SilentDiff repose sur une conviction simple : **rendre la complexité invisible,
 git clone https://github.com/MENGUEDAVIS/silentdiff.git
 cd silentdiff
 cp .env.example .env
-pnpm install
+pnpm install --frozen-lockfile
 pnpm test
 pnpm dev
 ```
 
-Ouvrez `http://localhost:3000/fr` ou `http://localhost:3000/en`. Avec `SILENTDIFF_DEMO_MODE=true`, vous pouvez tester la découverte Radar Stage, parcourir le catalogue public et ouvrir l'espace authentifié local adossé à des fixtures vérifiées par SHA-256.
+Ouvrez `http://localhost:3000/fr` ou `http://localhost:3000/en`. La démo simule les suivis sans envoyer d’e-mails. Les données restent en mémoire jusqu’au redémarrage.
 
-### 2. Lancer avec PostgreSQL 16 et Mailpit
+### 2. Utiliser PostgreSQL 16
+
+Dans votre fichier local `.env`, définissez `SILENTDIFF_DEMO_MODE=false`, un `SESSION_SECRET` aléatoire et stable, `DATABASE_URL` et `CONTEXT_DEV_API_KEY`. Les recherches externes et les suivis partagent les crédits de l’instance. La connexion OAuth sert à vérifier l’identité.
 
 ```bash
-docker compose up -d
-pnpm db:migrate
+docker compose up -d --wait postgres
+pnpm exec tsx --env-file=.env src/db/migrate.ts
 pnpm dev
 ```
 
-L'interface Mailpit est accessible sur `http://localhost:8025` pour inspecter les emails bilingues générés en local sans envoyer de vrais messages.
+Lancez `pnpm exec tsx --env-file=.env src/worker/cli.ts --interval-ms=300000` dans un autre terminal. Le mode `EMAIL_PROVIDER=local` garde les messages de développement en mémoire. Pour recevoir les liens de confirmation et les alertes, configurez Resend et une adresse d’envoi vérifiée. Consultez le [guide de déploiement](./docs/DEPLOYMENT.md) pour créer un compte administrateur.
 
 ---
 
@@ -97,8 +101,8 @@ Déployez SilentDiff sur votre propre infrastructure à vos frais avec les fourn
 | Couche | Fournisseurs supportés | Variables d'environnement |
 |---|---|---|
 | **Surveillance web** | Context.dev Monitors API, Mode Fixture hors-ligne | `CONTEXT_DEV_API_KEY`, `SILENTDIFF_DEMO_MODE`, `CONTEXT_DEV_MONTHLY_CREDIT_CAP`, `CONTEXT_DEV_MAX_ACTIVE_MONITORS` |
-| **Analyse IA (optionnelle)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, ou `disabled` | `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION` |
-| **Envoi d'emails** | **Resend**, **SMTP**, ou **Local** (Mailpit) | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `SMTP_URL`, `EMAIL_FROM` |
+| **Analyse IA (optionnelle)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, ou `disabled` | `ENABLE_AI_EXPLAINER`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION`, `AWS_BEARER_TOKEN_BEDROCK` |
+| **Envoi d'emails** | **Resend** en production, **local** en mémoire pour les tests | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` |
 
 ---
 

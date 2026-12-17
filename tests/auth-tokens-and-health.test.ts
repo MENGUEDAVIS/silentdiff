@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
 import { loadConfig } from "@/config";
 import { getSharedLocalEmailProvider } from "@/adapters/email";
@@ -7,11 +7,15 @@ import { POST as forgotPasswordPost } from "@/app/api/auth/forgot-password/route
 import { POST as resetPasswordPost } from "@/app/api/auth/reset-password/route";
 import { GET as verifyEmailGet } from "@/app/api/auth/verify-email/route";
 import { GET as healthGet } from "@/app/api/health/route";
-import { GET as unsubscribeGet } from "@/app/api/unsubscribe/route";
+import {
+  GET as unsubscribeGet,
+  POST as unsubscribePost,
+} from "@/app/api/unsubscribe/route";
 import {
   authenticateAdmin,
   authenticateOrRegisterUser,
   getUserProfile,
+  updateUserProfile,
 } from "@/application/runtime-state";
 import {
   consumeToken,
@@ -128,10 +132,24 @@ describe("Single-use auth & unsubscribe tokens", () => {
   });
 });
 
+it("keeps the French recovery form in French for invalid input", async () => {
+  const form = new FormData();
+  form.set("locale", "fr");
+  form.set("email", "marie@local");
+  const response = await forgotPasswordPost(
+    new Request("https://example.org/api/auth/forgot-password", {
+      method: "POST",
+      body: form,
+    }),
+  );
+  expect(new URL(response.headers.get("location") ?? "").pathname).toBe(
+    "/fr/forgot-password",
+  );
+});
+
 describe("GET /api/health", () => {
   it("returns HTTP 200 with ok status and never leaks secrets or env values", async () => {
-    const prevSecret = process.env.SESSION_SECRET;
-    process.env.SESSION_SECRET = "super-secret-canary-value-123456";
+    vi.stubEnv("SESSION_SECRET", "super-secret-canary-value-123456");
     try {
       const res = await healthGet();
       expect(res.status).toBe(200);
@@ -148,13 +166,13 @@ describe("GET /api/health", () => {
       expect(body.status).toBe("ok");
       expect(body.service).toBe("silentdiff");
       expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
-      expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+      expect(Object.keys(body).sort()).toEqual([
+        "service",
+        "status",
+        "timestamp",
+      ]);
     } finally {
-      if (prevSecret === undefined) {
-        delete process.env.SESSION_SECRET;
-      } else {
-        process.env.SESSION_SECRET = prevSecret;
-      }
+      vi.unstubAllEnvs();
     }
   });
 });
@@ -163,6 +181,11 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
   beforeEach(() => {
     resetTokenStore();
     getSharedLocalEmailProvider().sent.length = 0;
+    vi.stubEnv("EMAIL_PROVIDER", "local");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("returns identical generic confirmation for existing and non-existent emails on forgot-password", async () => {
@@ -215,6 +238,98 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     expect(sent[0]?.text).toContain("/en/reset-password?token=");
   });
 
+  it("keeps the reset response generic during a mail outage", async () => {
+    const send = vi
+      .spyOn(getSharedLocalEmailProvider(), "send")
+      .mockRejectedValueOnce(new Error("Offline"));
+    const request = async (email: string) =>
+      forgotPasswordPost(
+        new Request("https://example.com/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ locale: "fr", email }),
+        }),
+      );
+    try {
+      const known = await request("user@silentdiff.local");
+      const missing = await request("unknown@example.com");
+      expect(known.status).toBe(200);
+      expect(await known.json()).toEqual(await missing.json());
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it("uses the emailed reset link to change the user's password", async () => {
+    const registration = authenticateOrRegisterUser({
+      email: "emailed-reset-target@example.com",
+      password: "OldPassword!2026",
+      mode: "register",
+      displayName: "Emailed Reset Target",
+      locale: "en",
+    });
+    expect(registration.ok).toBe(true);
+
+    const forgotResponse = await forgotPasswordPost(
+      new Request("http://localhost:3000/api/auth/forgot-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          email: "emailed-reset-target@example.com",
+          locale: "en",
+        }),
+      }),
+    );
+    expect(forgotResponse.status).toBe(200);
+
+    const resetEmail = getSharedLocalEmailProvider().sent.at(-1);
+    expect(resetEmail?.to).toBe("emailed-reset-target@example.com");
+    const resetUrl = resetEmail?.text.match(
+      /https?:\/\/\S+\/reset-password\?token=\S+/,
+    )?.[0];
+    expect(resetUrl).toBeDefined();
+    if (!resetUrl) {
+      throw new Error("Reset email did not contain a reset URL.");
+    }
+    const token = new URL(resetUrl).searchParams.get("token");
+    expect(token).toBeTruthy();
+
+    const resetResponse = await resetPasswordPost(
+      new Request("http://localhost:3000/api/auth/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          token,
+          password: "NewPassword!2026",
+          confirmPassword: "NewPassword!2026",
+          locale: "en",
+        }),
+      }),
+    );
+    expect(resetResponse.status).toBe(200);
+    expect(
+      authenticateOrRegisterUser({
+        email: "emailed-reset-target@example.com",
+        password: "NewPassword!2026",
+        mode: "login",
+      }).ok,
+    ).toBe(true);
+    expect(
+      authenticateOrRegisterUser({
+        email: "emailed-reset-target@example.com",
+        password: "OldPassword!2026",
+        mode: "login",
+      }).ok,
+    ).toBe(false);
+  });
+
   it("resets password in users table only, rejects replays, and never touches admins", async () => {
     const reg = authenticateOrRegisterUser({
       email: "reset-target@example.com",
@@ -225,6 +340,13 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     });
     expect(reg.ok).toBe(true);
     if (!reg.ok) return;
+
+    const older = issueToken({
+      purpose: "reset_password",
+      userId: reg.user.id,
+      email: reg.user.email,
+      ttlMs: 3_600_000,
+    });
 
     const issued = issueToken({
       purpose: "reset_password",
@@ -250,6 +372,13 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     );
     expect(resetRes.status).toBe(200);
 
+    expect(getUserProfile(reg.user.id)?.emailVerifiedAt).toBeTruthy();
+    expect(
+      consumeToken({
+        rawToken: older.rawToken,
+        expectedPurpose: "reset_password",
+      }),
+    ).toBeNull();
     // New password works, old password rejected
     expect(
       authenticateOrRegisterUser({
@@ -322,49 +451,67 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     // 1. Unauthenticated -> redirects to login with safe next param, does NOT burn token
     const unauthRes = await verifyEmailGet(new Request(verifyUrl));
     expect(unauthRes.status).toBe(303);
-    expect(unauthRes.headers.get("location")).toContain("/fr/login?info=sign_in_to_verify&next=");
+    expect(unauthRes.headers.get("location")).toContain(
+      "/fr/login?info=sign_in_to_verify&next=",
+    );
 
     // 2. Different signed-in user -> rejected, does NOT burn token
     const now = Math.floor(Date.now() / 1000);
     const secret = loadConfig().sessionSecret;
     const otherCookie = signSessionToken(
-      { userId: "usr_other", email: "other@example.com", role: "user", exp: now + 3600 },
+      {
+        userId: "usr_other",
+        email: "other@example.com",
+        role: "user",
+        exp: now + 3600,
+      },
       secret,
     );
     const wrongUserRes = await verifyEmailGet(
       new Request(verifyUrl, {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(otherCookie)}` },
+        headers: {
+          cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(otherCookie)}`,
+        },
       }),
     );
     expect(wrongUserRes.status).toBe(303);
     expect(wrongUserRes.headers.get("location")).toBe(
-      "http://localhost:3000/fr/app?error=invalid_verify_token",
+      `${loadConfig().appBaseUrl}/fr/app?error=invalid_verify_token`,
     );
 
     // 3. Matching signed-in user -> verifies once and redirects straight to /fr/app?verified=1
     const ownerCookie = signSessionToken(
-      { userId: "usr_local_1", email: "user@silentdiff.local", role: "user", exp: now + 3600 },
+      {
+        userId: "usr_local_1",
+        email: "user@silentdiff.local",
+        role: "user",
+        exp: now + 3600,
+      },
       secret,
     );
     const okRes = await verifyEmailGet(
       new Request(verifyUrl, {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(ownerCookie)}` },
+        headers: {
+          cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(ownerCookie)}`,
+        },
       }),
     );
     expect(okRes.status).toBe(303);
     expect(okRes.headers.get("location")).toBe(
-      "http://localhost:3000/fr/app?verified=1",
+      `${loadConfig().appBaseUrl}/fr/app?verified=1`,
     );
 
     // 4. Replay after verification -> rejected
     const replayRes = await verifyEmailGet(
       new Request(verifyUrl, {
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(ownerCookie)}` },
+        headers: {
+          cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(ownerCookie)}`,
+        },
       }),
     );
     expect(replayRes.status).toBe(303);
     expect(replayRes.headers.get("location")).toBe(
-      "http://localhost:3000/fr/app?error=invalid_verify_token",
+      `${loadConfig().appBaseUrl}/fr/app?error=invalid_verify_token`,
     );
   });
 
@@ -379,7 +526,8 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
     expect(reg.ok).toBe(true);
     if (!reg.ok) return;
 
-    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(true);
+    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(false);
+    updateUserProfile({ userId: reg.user.id, emailAlertsEnabled: true });
 
     const issued = issueToken({
       purpose: "unsubscribe",
@@ -388,21 +536,27 @@ describe("Auth lifecycle & one-click unsubscribe endpoints", () => {
       ttlMs: 3_600_000,
     });
 
-    const res = await unsubscribeGet(
-      new Request(
-        `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
-      ),
+    const url = `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`;
+    const preview = unsubscribeGet(
+      new Request(url, { headers: { purpose: "prefetch" } }),
     );
+    expect(preview.status).toBe(200);
+    expect(await preview.text()).toContain("Confirmer le désabonnement");
+    expect(preview.headers.get("referrer-policy")).toBe("no-referrer");
+    const empty = await unsubscribePost(new Request(url, { method: "POST" }));
+    expect(empty.status).toBe(400);
+    expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(true);
+    const oneClick = () =>
+      unsubscribePost(
+        new Request(url, {
+          method: "POST",
+          body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }),
+        }),
+      );
+    const res = await oneClick();
     expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("Désabonnement confirmé");
+    expect(await res.text()).toContain("Désabonnement confirmé");
     expect(getUserProfile(reg.user.id)?.emailAlertsEnabled).toBe(false);
-
-    const replay = await unsubscribeGet(
-      new Request(
-        `http://localhost:3000/api/unsubscribe?token=${encodeURIComponent(issued.rawToken)}&locale=fr`,
-      ),
-    );
-    expect(replay.status).toBe(400);
+    expect((await oneClick()).status).toBe(400);
   });
 });

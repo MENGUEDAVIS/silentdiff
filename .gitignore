@@ -3,8 +3,25 @@ node_modules/
 dist/
 coverage/
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+.aws/
+# Local Google Cloud tools and downloaded OAuth credentials
+/google-cloud-sdk/
+/google-cloud-cli-*.tar.gz
+client_secret_*.json
+application_default_credentials.json
+*.pem
+*.key
+*.p12
+*.dump
+*.sql.gz
+*.tfstate*
+playwright-report/
+test-results/
+.reports/
+*.har
+*.trace.zip
 .DS_Store
 data/snapshots/
 *.log

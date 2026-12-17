@@ -1,15 +1,7 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
-import {
-  getAdminAnalytics,
-  getAdminProfile,
-  getAdminSettings,
-  listSharedSources,
-} from "@/application/runtime-state";
+import { requireAdmin, loadAdminPanel } from "@/application/admin";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
-import { loadConfig } from "@/config";
 import { isLocale } from "@/i18n/messages";
 
 export async function generateMetadata({
@@ -19,7 +11,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   return {
-    title: locale === "fr" ? "Control Center Admin" : "Admin Control Center",
+    title: locale === "fr" ? "Administration" : "Admin Control Center",
     robots: { index: false, follow: false },
   };
 }
@@ -31,34 +23,24 @@ interface AdminPageProps {
 export default async function InstanceAdminPage({ params }: AdminPageProps) {
   const { locale } = await params;
   const safeLocale = isLocale(locale) ? locale : "en";
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-
-  if (!session || session.role !== "instance_admin") {
-    redirect(`/${safeLocale}/admin/login`);
-  }
-
-  const profile = getAdminProfile(session.userId) ?? {
-    id: session.userId,
-    email: session.email,
-    displayName: "Instance Operator",
-    createdAt: "2026-12-01",
-  };
+  const auth = await requireAdmin();
+  if (!auth) redirect(`/${safeLocale}/admin/login`);
+  const { profile, config } = auth;
+  const { settings, sharedSources, analytics } = await loadAdminPanel(config);
 
   return (
     <AdminConsoleClient
       locale={safeLocale}
       initialProfile={profile}
-      initialSettings={getAdminSettings()}
-      initialSharedSources={listSharedSources()}
-      initialAnalytics={getAdminAnalytics()}
+      initialSettings={settings}
+      initialSharedSources={sharedSources}
+      initialAnalytics={analytics}
+      demo={config.demoMode}
+      forcedStop={
+        !config.demoMode && Boolean(config.enforcedLimits?.killSwitchActive)
+      }
       aiProvider={config.aiProvider}
+      automaticSummaries={config.flags.enableAiExplainer}
       aiModel={config.aiModel ?? "default"}
       hasContextKey={Boolean(config.contextDevApiKey)}
       hasBedrockKey={Boolean(config.awsBearerTokenBedrock)}

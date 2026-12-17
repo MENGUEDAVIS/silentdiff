@@ -18,7 +18,10 @@ export interface SharedMonitorBinding {
  * share exactly ONE upstream monitor and ONE credit reservation.
  */
 export class SharedMonitorCoordinator {
-  private readonly activeByFingerprint = new Map<string, SharedMonitorBinding>();
+  private readonly activeByFingerprint = new Map<
+    string,
+    SharedMonitorBinding
+  >();
   private readonly inFlightByFingerprint = new Map<
     string,
     Promise<SharedMonitorBinding>
@@ -34,14 +37,19 @@ export class SharedMonitorCoordinator {
     readonly rawUrl: string;
     readonly displayName: string;
     readonly intervalDays?: number;
-  }): Promise<{ readonly binding: SharedMonitorBinding; readonly created: boolean }> {
+  }): Promise<{
+    readonly binding: SharedMonitorBinding;
+    readonly created: boolean;
+  }> {
     const normalized = validateAndNormalizePublicUrl(params.rawUrl);
     const existing = this.activeByFingerprint.get(normalized.configFingerprint);
     if (existing) {
       return { binding: existing, created: false };
     }
 
-    const inFlight = this.inFlightByFingerprint.get(normalized.configFingerprint);
+    const inFlight = this.inFlightByFingerprint.get(
+      normalized.configFingerprint,
+    );
     if (inFlight) {
       return { binding: await inFlight, created: false };
     }

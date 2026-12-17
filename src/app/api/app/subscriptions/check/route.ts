@@ -1,13 +1,15 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { SESSION_COOKIE_NAME, verifySessionToken } from "@/application/auth";
-import { listUserSubscriptions } from "@/application/runtime-state";
+import { requestSession } from "@/application/request-session";
 import { loadConfig } from "@/config";
 import { assessCaptureQuality } from "@/domain/capture-quality";
 import { UnsafeUrlError } from "@/domain/url";
 import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
 
+import { getRuntimePostgresRepository } from "@/db/runtime";
+import { listSubscriptionsForUser } from "@/application/subscription-view";
+import { checkSource } from "@/application/check-source";
+import { deliverPendingChanges } from "@/application/deliver-changes";
 const CheckSubSchema = z.object({
   id: z.string().min(1),
 });
@@ -17,15 +19,8 @@ const CheckSubSchema = z.object({
  * Strictly isolated to `role === "user"` and SSRF-protected via fetchPublicDocumentSafely.
  */
 export async function POST(request: Request) {
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const config = loadConfig();
-  const session = verifySessionToken(
-    rawToken,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
-
+  const session = await requestSession(config, { request, checkAccount: true });
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
@@ -39,11 +34,52 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
 
-  const sub = listUserSubscriptions(session.userId).find(
-    (s) => s.id === parsed.data.id,
-  );
-  if (!sub) {
-    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  try {
+    const sub = (await listSubscriptionsForUser(session.userId, config)).find(
+      (item) => item.id === parsed.data.id,
+    );
+    if (!sub) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    if (config.demoMode) {
+      if (
+        sub.monitoringStatus === "paused" ||
+        (sub.status !== "active" && sub.status !== "expiring")
+      )
+        return NextResponse.json(
+          { error: "MONITOR_INACTIVE" },
+          { status: 409 },
+        );
+      return NextResponse.json({
+        ok: true,
+        simulated: true,
+        subscriptionId: sub.id,
+        status: "no_change",
+      });
+    }
+    const repository = getRuntimePostgresRepository();
+    const result = await checkSource(repository, config, sub.sharedSourceId, {
+      trigger: "manual",
+      userId: session.userId,
+    });
+    if (!result)
+      return NextResponse.json({ error: "MONITOR_INACTIVE" }, { status: 409 });
+    if (result.status === "preserved_baseline") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "INCOMPLETE_CAPTURE",
+          quality: result.quality,
+          httpStatus: result.httpStatus,
+        },
+        { status: 502 },
+      );
+    }
+    if (result.status === "change_detected")
+      await deliverPendingChanges(repository, config, {
+        sourceId: sub.sharedSourceId,
+      });
+    return NextResponse.json({ ok: true, subscriptionId: sub.id, ...result });
+  } catch {
+    return NextResponse.json({ error: "CHECK_FAILED" }, { status: 503 });
   }
 
   let fetched;

@@ -6,10 +6,15 @@ export function isLocale(value: string): value is Locale {
   return value === "en" || value === "fr";
 }
 
+export function localeFromPath(pathname: string): Locale {
+  return pathname.split("/")[1] === "fr" ? "fr" : "en";
+}
+
 export interface Messages {
   readonly seo: {
     readonly title: string;
     readonly description: string;
+    readonly imageAlt: string;
   };
   readonly nav: {
     readonly explore: string;
@@ -36,7 +41,10 @@ export interface Messages {
   readonly features: {
     readonly kicker: string;
     readonly title: string;
-    readonly items: readonly { readonly title: string; readonly body: string }[];
+    readonly items: readonly {
+      readonly title: string;
+      readonly body: string;
+    }[];
   };
   readonly developers: {
     readonly kicker: string;
@@ -54,6 +62,8 @@ export const MESSAGES: Record<Locale, Messages> = {
   en: {
     seo: {
       title: "SilentDiff: The web changes. Stay ahead.",
+      imageAlt:
+        "SilentDiff. See what changed, line by line. A magnifying glass highlights a removal and an addition in a document about terms, pricing and privacy.",
       description:
         "Follow the companies you rely on. Get notified when their terms of service, privacy policies, pricing, or documentation change.",
     },
@@ -72,13 +82,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       subtitle:
         "Follow the companies you rely on. Get notified when their terms, privacy policies, pricing, or documentation change.",
       domainLabel: "Which company would you like to follow?",
-      domainPlaceholder: "Enter a company domain, such as stripe.com or openai.com",
+      domainPlaceholder:
+        "Enter a company domain, such as stripe.com or openai.com",
       topicsLabel: "What matters to you?",
-      topicsHint: "Pick up to two topics. SilentDiff finds verified official pages for you.",
+      topicsHint:
+        "Pick up to two topics. SilentDiff finds verified official pages for you.",
       discoverCta: "Start for free",
       directUrlPrompt: "Already have an exact link?",
       directUrlCta: "Use a direct document URL",
-      freeNote: "Free 30-day monitoring, manual renewal, no billing required",
+      freeNote: "Free monitoring with manual renewal",
     },
     features: {
       kicker: "How it works",
@@ -101,7 +113,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     developers: {
       kicker: "Open source. Built for transparency.",
       title: "Your infrastructure. Your rules.",
-      body: "Are you a developer? Deploy SilentDiff yourself with Docker Compose and Bring Your Own Keys (Context.dev for monitoring, Claude, OpenAI, or Gemini for analysis, and Resend or SMTP for alerts).",
+      body: "Are you a developer? Deploy SilentDiff yourself with Docker Compose and Bring Your Own Keys (Context.dev for monitoring, Claude, OpenAI, or Gemini for analysis, and Resend for alerts).",
       docsCta: "Read self-hosting docs",
       githubCta: "View on GitHub",
     },
@@ -113,6 +125,8 @@ export const MESSAGES: Record<Locale, Messages> = {
   fr: {
     seo: {
       title: "SilentDiff : Le web évolue. Restez informé.",
+      imageAlt:
+        "SilentDiff. Ce qui change, ligne par ligne. Une loupe montre une suppression et un ajout dans un document sur les CGU, les tarifs et la confidentialité.",
       description:
         "Suivez les entreprises dont vous dépendez. Recevez une alerte lorsque leurs conditions d'utilisation, leurs politiques de confidentialité, leurs tarifs ou leur documentation évoluent.",
     },
@@ -131,14 +145,15 @@ export const MESSAGES: Record<Locale, Messages> = {
       subtitle:
         "Suivez les entreprises dont vous dépendez. Recevez une alerte lorsque leurs conditions d'utilisation, leurs politiques de confidentialité, leurs tarifs ou leur documentation évoluent.",
       domainLabel: "Quelle entreprise souhaitez-vous suivre ?",
-      domainPlaceholder: "Entrez un domaine d'entreprise, comme stripe.com ou openai.com",
+      domainPlaceholder:
+        "Entrez un domaine d'entreprise, comme stripe.com ou openai.com",
       topicsLabel: "Qu'est-ce qui compte pour vous ?",
       topicsHint:
         "Choisissez jusqu'à deux thèmes. SilentDiff recherche pour vous les pages officielles vérifiées.",
       discoverCta: "Commencer gratuitement",
       directUrlPrompt: "Vous avez déjà le lien exact ?",
       directUrlCta: "Utiliser une URL directe",
-      freeNote: "Suivi gratuit 30 jours, renouvellement manuel, sans carte bancaire",
+      freeNote: "Suivi gratuit avec renouvellement manuel",
     },
     features: {
       kicker: "Comment ça marche",
@@ -161,7 +176,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     developers: {
       kicker: "Open source. Conçu pour la transparence.",
       title: "Votre infrastructure. Vos règles.",
-      body: "Vous êtes développeur ? Déployez SilentDiff chez vous avec Docker Compose et vos propres clés (Context.dev pour la surveillance, Claude, OpenAI ou Gemini pour l'analyse, Resend ou SMTP pour les alertes).",
+      body: "Vous êtes développeur ? Déployez SilentDiff chez vous avec Docker Compose et vos propres clés (Context.dev pour la surveillance, Claude, OpenAI ou Gemini pour l'analyse, et Resend pour les alertes).",
       docsCta: "Lire la documentation",
       githubCta: "Voir sur GitHub",
     },
