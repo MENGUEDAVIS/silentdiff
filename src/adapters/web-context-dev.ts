@@ -77,19 +77,24 @@ export class ContextDevWebClient {
       ).catch(() => {
         throw new ContextWebUnavailable("Context.dev could not be reached.");
       });
+      const header = response.headers.get("x-credits-used");
+      const parsed =
+        header !== null && /^\d+$/.test(header) ? Number(header) : NaN;
+      const reported = Number.isSafeInteger(parsed) ? parsed : null;
       if (!response.ok) {
         // Context.dev's credits contract excludes server, validation, auth,
         // timeout and rate-limit errors. A processed 404 can still cost a credit.
-        if (
-          response.headers.get("x-credits-used") === "0" ||
-          (!response.headers.has("x-credits-used") &&
-            (response.status >= 500 ||
-              [400, 401, 403, 408, 429].includes(response.status)))
+        if (reported !== null) await settle?.(reported);
+        else if (
+          header === null &&
+          (response.status >= 500 ||
+            [400, 401, 403, 408, 429].includes(response.status))
         ) {
           await settle?.(0);
         }
         throw new ContextWebUnavailable(
           `Context.dev web request failed with HTTP ${response.status}.`,
+          reported ?? 0,
         );
       }
       const raw = await readBoundedBody(response, 4 * 1024 * 1024);
@@ -105,13 +110,7 @@ export class ContextDevWebClient {
         "credits_consumed" in responseBody.key_metadata
           ? responseBody.key_metadata.credits_consumed
           : null;
-      const headerCredits = response.headers.get("x-credits-used");
-      const creditsUsed =
-        headerCredits === null
-          ? metadataCredits
-          : /^\d+$/.test(headerCredits)
-            ? Number(headerCredits)
-            : null;
+      const creditsUsed = header === null ? metadataCredits : reported;
       if (
         typeof creditsUsed !== "number" ||
         !Number.isSafeInteger(creditsUsed) ||

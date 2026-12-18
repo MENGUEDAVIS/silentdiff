@@ -115,6 +115,33 @@ describe("Context.dev change detection", () => {
     expect(client.fetchImpl).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [404, "1", 1],
+    [404, "0", 0],
+    [404, null, null],
+    [429, null, 0],
+    [429, "invalid", null],
+    [500, "1", 1],
+    [500, "9007199254740992", null],
+  ] as const)(
+    "accounts for HTTP %i with usage %s before rejecting the page",
+    async (status, header, expected) => {
+      const client = reader(signal(null));
+      client.fetchImpl.mockResolvedValueOnce(
+        new Response(null, {
+          status,
+          headers: header === null ? undefined : { "x-credits-used": header },
+        }),
+      );
+      await expect(client.reader.check(source)).rejects.toMatchObject({
+        message: expect.stringContaining("HTTP " + status),
+        creditsUsed: expected ?? 0,
+      });
+      if (expected === null) expect(client.settle).not.toHaveBeenCalled();
+      else expect(client.settle).toHaveBeenCalledExactlyOnceWith(expected);
+    },
+  );
+
   it("keeps an uncertain reservation and rejects malformed responses even when charged", async () => {
     const unknown = reader(signal(null), "unknown");
     await expect(unknown.reader.check(source)).rejects.toThrow("usage");

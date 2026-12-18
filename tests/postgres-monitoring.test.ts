@@ -1,3 +1,5 @@
+import { unavailableReadingUrls } from "@/application/reading-access";
+import { normalizeDocumentText } from "@/domain/diff";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { POPULAR_SOURCES } from "@/data/popular-sources";
 import { toLiveSubscription } from "@/application/subscription-view";
@@ -72,6 +74,148 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
   });
   afterAll(async () => {
     await pool?.end();
+  });
+
+  it("atomically limits concurrent Bedrock reservations across readers", async () => {
+    expect(await repo.reserveReadingModelCall(0)).toBe(false);
+    const reserved = await Promise.all(
+      Array.from({ length: 12 }, () => repo.reserveReadingModelCall(3)),
+    );
+    expect(reserved.filter(Boolean)).toHaveLength(3);
+    expect(await repo.reserveReadingModelCall(3)).toBe(false);
+  });
+
+  it("counts browsers separately and preserves the newest complete page without monitoring it", async () => {
+    const before = await repo.getAdminOverview();
+    const url = "https://example.org/legal";
+    const page = {
+      versionId: "b".repeat(32),
+      canonicalUrl: url + "?private=test",
+      title: "Terms",
+      observedAt: "2026-03-01T00:00:00Z",
+      quality: "complete_capture" as const,
+      ...normalizeDocumentText(v2.content),
+    };
+    const usage = {
+      readerHash: "a".repeat(64),
+      question: "refund",
+      pages: [page],
+      bedrockAttempts: 1,
+      bedrockSuccesses: 1,
+      fetches: 1,
+      createdAt: page.observedAt,
+    };
+    await Promise.all([
+      repo.recordReadingUsage(usage),
+      repo.recordReadingUsage({
+        ...usage,
+        createdAt: "2026-02-01T00:00:00Z",
+        pages: [{ ...page, ...normalizeDocumentText(v1.content) }],
+      }),
+    ]);
+    await repo.recordReadingUsage({
+      ...usage,
+      readerHash: "b".repeat(64),
+      question: "overview",
+      createdAt: "2026-04-01T00:00:00Z",
+      pages: [{ ...page, quality: "access_restricted", normalizedText: "" }],
+      bedrockAttempts: 0,
+      bedrockSuccesses: 0,
+    });
+    await expect(
+      repo.recordReadingUsage({
+        ...usage,
+        readerHash: "c".repeat(64),
+        bedrockSuccesses: 2,
+      }),
+    ).rejects.toThrow();
+    const after = await repo.getAdminOverview();
+    expect(after.sharedSources).toEqual(before.sharedSources);
+    expect(after.analytics.totalActiveSubscriptions).toBe(
+      before.analytics.totalActiveSubscriptions,
+    );
+    expect(after.readingUsage).toMatchObject({
+      measured: 3,
+      successful: 2,
+      distribution: [{ question: "refund", requests: 2 }],
+      browsers: 1,
+      questions: 2,
+      requests: 3,
+      fetches: 3,
+      attempts: 2,
+      successes: 2,
+      pages: 1,
+      archived: 1,
+      topPages: [{ url, attempts: 3, captures: 2 }],
+    });
+    expect(
+      (
+        await pool.query(
+          "SELECT display_url, normalized_text FROM reading_pages",
+        )
+      ).rows,
+    ).toEqual([{ display_url: url, normalized_text: page.normalizedText }]);
+  });
+
+  it("aggregates visits and provider counts independently, including partial usage", async () => {
+    const ai = {
+      provider: "bedrock",
+      model: "test",
+      scope: "reading" as const,
+      inputTokens: 11,
+      outputTokens: 5,
+    };
+    const initial = (await repo.getAdminOverview()).readingUsage;
+    await Promise.all([
+      ...Array.from({ length: 5 }, () => repo.recordReadingVisit()),
+      repo.recordAiUsage(ai),
+      repo.recordAiUsage({ ...ai, outputTokens: null }),
+      repo.recordAiUsage({
+        ...ai,
+        scope: "monitoring",
+        inputTokens: null,
+        outputTokens: null,
+      }),
+      repo.recordAiUsage({ ...ai, scope: "admin", provider: "grok" }),
+    ]);
+    await expect(
+      repo.recordAiUsage({ ...ai, inputTokens: -1 }),
+    ).rejects.toThrow();
+    const usage = (await repo.getAdminOverview()).readingUsage;
+    expect(usage.visits).toBe(initial.visits + 5);
+    expect(usage.requests).toBe(initial.requests);
+    expect(usage.ai).toEqual([
+      {
+        provider: "grok",
+        model: "test",
+        scope: "admin",
+        calls: 1,
+        inputTokens: "11",
+        outputTokens: "5",
+        missingInput: 0,
+        missingOutput: 0,
+      },
+      {
+        provider: "bedrock",
+        model: "test",
+        scope: "monitoring",
+        calls: 1,
+        inputTokens: "0",
+        outputTokens: "0",
+        missingInput: 1,
+        missingOutput: 1,
+      },
+      {
+        provider: "bedrock",
+        model: "test",
+        scope: "reading",
+        calls: 2,
+        inputTokens: "22",
+        outputTokens: "5",
+        missingInput: 0,
+        missingOutput: 1,
+      },
+    ]);
   });
 
   async function setup() {
@@ -1951,5 +2095,186 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     });
     expect(send).toHaveBeenCalledTimes(3);
     expect(send.mock.calls[0]).toEqual(send.mock.calls[2]);
+  });
+  it("reserves a direct reading for both subjects or neither under concurrent first requests", async () => {
+    const sharedIp = "ip:test-network-shared";
+    const first = await Promise.all(
+      Array.from({ length: 12 }, (_, n) =>
+        repo.reserveReadingSubjects(["browser:independent-" + n, sharedIp]),
+      ),
+    );
+    expect(first.filter(Boolean)).toHaveLength(4);
+    const blocked = first.indexOf(false);
+    const browser = "browser:independent-" + blocked;
+    const second = await Promise.all(
+      Array.from({ length: 12 }, (_, n) =>
+        repo.reserveReadingSubjects([browser, "ip:distinct-" + n]),
+      ),
+    );
+    expect(second.filter(Boolean)).toHaveLength(4);
+    expect(
+      await repo.reserveReadingSubjects([browser, "ip:another-network"]),
+    ).toBe(false);
+    const counters = await pool.query<{ subject_hash: string; used: number }>(
+      "SELECT subject_hash, used FROM reading_allowances",
+    );
+    expect(counters.rows).toHaveLength(10);
+    expect(
+      counters.rows
+        .filter((row) => row.used === 4)
+        .map((row) => row.subject_hash)
+        .sort(),
+    ).toEqual([browser, sharedIp]);
+    expect(counters.rows.reduce((sum, row) => sum + row.used, 0)).toBe(16);
+  });
+
+  it("allows reading a paused monitor unless the global stop is active and stores anonymous feedback", async () => {
+    const page = POPULAR_SOURCES.at(-1);
+    if (!page) throw new Error("Missing catalogue document");
+    await importPopularSources(repo, [page.sourceUrl]);
+    const [row] = await repo.listCatalogueEntries([page.sourceUrl]);
+    if (!row) throw new Error("Missing source");
+    const prev = row.pausedByAdmin;
+    try {
+      await repo.setAdminSourcePause(row.id, true);
+      expect(await unavailableReadingUrls(repo, [page.sourceUrl])).toEqual(
+        new Set(),
+      );
+      await repo.updateInstanceSettings({ killSwitchActive: true });
+      expect(await unavailableReadingUrls(repo, [page.sourceUrl])).toEqual(
+        new Set([page.sourceUrl]),
+      );
+    } finally {
+      await repo.updateInstanceSettings({ killSwitchActive: false });
+      await repo.setAdminSourcePause(row.id, prev);
+    }
+    await repo.insertClauseFeedback({
+      locale: "fr",
+      companySlug: "atelier-lumen",
+      questionId: "refund",
+      message: "Le passage a été déplacé.",
+    });
+    const entries = await pool.query(
+      "SELECT locale,company_slug,question_id,message FROM clause_feedback",
+    );
+    expect(entries.rows).toEqual([
+      {
+        locale: "fr",
+        company_slug: "atelier-lumen",
+        question_id: "refund",
+        message: "Le passage a été déplacé.",
+      },
+    ]);
+  });
+  it("reserves anonymous Context.dev readings independently against the shared monthly cap", async () => {
+    const now = new Date("2037-02-28T22:00:00Z");
+    const limited = new PostgresRepository(pool, {
+      monthlyCreditCap: 3,
+      killSwitchActive: false,
+    });
+    const reserve = () => limited.reserveReadingCredits("example.org", now);
+    const before = (await repo.getAdminOverview()).readingUsage.context;
+    // A scheduled check already consumed one credit from the same allowance.
+    const check = await limited.reserveContextChangeCredits(
+      "https://example.org/legal",
+      now,
+    );
+    await limited.settleWebCredits(check.reservationId, 1);
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, reserve),
+    );
+    const ids = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value.reservationId] : [],
+    );
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).toHaveLength(2);
+    const [first] = ids;
+    if (!first) throw new Error("No reading reservation.");
+    await expect(reserve()).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+    await limited.settleWebCredits(first, 0);
+    const paid = await reserve();
+    await limited.settleWebCredits(paid.reservationId, 1);
+    await expect(reserve()).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+    expect((await repo.getAdminOverview()).readingUsage.context).toEqual({
+      calls: before.calls + 3,
+      used: before.used + 1,
+      reserved: before.reserved + 1,
+    });
+    expect(
+      (
+        await pool.query(
+          "SELECT reference_id FROM budget_ledger WHERE operation='reading' AND period_month='2037-02'",
+        )
+      ).rows,
+    ).toEqual(Array(3).fill({ reference_id: null }));
+    const nextMonth = new Date("2037-03-01T00:00:00Z");
+    const stopped = new PostgresRepository(pool, { killSwitchActive: true });
+    await expect(
+      stopped.reserveReadingCredits("example.org", nextMonth),
+    ).rejects.toMatchObject({ code: "KILL_SWITCH_ACTIVE" });
+    const over = await limited.reserveReadingCredits("example.org", nextMonth);
+    await expect(
+      limited.settleWebCredits(over.reservationId, 2),
+    ).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+    await expect(
+      limited.reserveReadingCredits("example.org", nextMonth),
+    ).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+    expect((await repo.getAdminOverview()).readingUsage.context.used).toBe(
+      before.used + 3,
+    );
+  });
+
+  it("removes private reading and request data only for the confirmed account", async () => {
+    const { userId, other } = await setup();
+    const proof = {
+      userId,
+      sessionHash: hashSingleUseToken(randomUUID()),
+      codeHash: hashSingleUseToken(randomUUID()),
+    };
+    await repo.sessions.issue(
+      userId,
+      proof.sessionHash,
+      Math.floor(Date.now() / 1000) + 600,
+    );
+    const save = async (ownerUserId: string) => {
+      const id = randomUUID();
+      await repo.savePersonalReading({
+        id,
+        ownerUserId,
+        createdAt: new Date().toISOString(),
+        pagesJson: "[]",
+        findingsJson: "[]",
+      });
+      return id;
+    };
+    const mine = await save(userId);
+    const theirs = await save(other);
+    await pool.query("INSERT INTO discovery_requests(user_id) VALUES ($1)", [
+      userId,
+    ]);
+    await pool.query("INSERT INTO alert_test_requests(user_id) VALUES ($1)", [
+      userId,
+    ]);
+    const privateRows = async () =>
+      (
+        await pool.query(
+          `SELECT 1 FROM personal_readings WHERE owner_user_id=$1
+       UNION ALL SELECT 1 FROM discovery_requests WHERE user_id=$1
+       UNION ALL SELECT 1 FROM alert_test_requests WHERE user_id=$1`,
+          [userId],
+        )
+      ).rowCount;
+    expect((await repo.accountDeletion.request(proof)).status).toBe("ready");
+    expect(
+      await repo.accountDeletion.confirm({
+        ...proof,
+        codeHash: hashSingleUseToken(randomUUID()),
+      }),
+    ).toBe(false);
+    expect(await privateRows()).toBe(3);
+    expect(await repo.accountDeletion.confirm(proof)).toBe(true);
+    expect(await privateRows()).toBe(0);
+    expect(await repo.loadPersonalReading(userId, mine)).toBeNull();
+    expect(await repo.loadPersonalReading(other, theirs)).not.toBeNull();
   });
 });

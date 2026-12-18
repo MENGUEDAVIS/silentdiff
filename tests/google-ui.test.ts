@@ -15,7 +15,10 @@ import { WorkspaceClient } from "@/components/WorkspaceClient";
 import { authDestination } from "@/application/auth-destination";
 import { loadConfig } from "@/config";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/fr/app",
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 const clientSecret = randomBytes(32).toString("base64url");
 const origin = "https://silentdiff.example";
@@ -37,6 +40,7 @@ function renderProfile(options: {
   enabled: boolean;
   locale: "fr" | "en";
   demo?: boolean;
+  reading?: boolean;
   watched?: boolean;
   alerts?: boolean;
 }) {
@@ -62,7 +66,12 @@ function renderProfile(options: {
       initialKillSwitch: false,
       defaultWindowDays: 30,
       renderedAt: new Date().toISOString(),
-      initialTab: options.watched ? "watched" : "profile",
+      readingEnabled: !!options.reading,
+      initialTab: options.reading
+        ? "before-you-agree"
+        : options.watched
+          ? "watched"
+          : "profile",
       googleEnabled: options.enabled,
       demo: options.demo ?? false,
     }),
@@ -121,6 +130,22 @@ describe("Google sign-in entry points", () => {
       }
     },
   );
+
+  it("opens the reading tab after login and hides it when disabled", () => {
+    const options = {
+      linked: false,
+      verified: true,
+      enabled: false,
+      locale: "fr" as const,
+    };
+    expect(authDestination("/fr/app?tab=before-you-agree", "fr")).toBe(
+      "/fr/app?tab=before-you-agree",
+    );
+    const html = renderProfile({ ...options, reading: true });
+    expect(html).toContain('action="/fr/before-you-agree"');
+    expect(html).toContain("Que fait WhatsApp de mes discussions");
+    expect(renderProfile(options)).not.toContain("Avant de dire oui");
+  });
 
   it("omits referrers on OAuth redirects and unsubscribe links", async () => {
     for (const path of [

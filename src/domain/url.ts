@@ -11,7 +11,7 @@ export class UnsafeUrlError extends Error {
 }
 
 const ALLOWED_PORTS = new Set(["", "80", "443"]);
-const MAX_URL_LENGTH = 2048;
+export const MAX_URL_LENGTH = 2048;
 
 /**
  * Checks whether an IPv4 or IPv6 literal belongs to a loopback, private,

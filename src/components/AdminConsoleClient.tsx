@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { requestApi, problemMessage } from "@/components/api";
@@ -162,6 +162,7 @@ export function AdminConsoleClient(props: {
   initialSettings: RuntimeAdminSettings;
   initialSharedSources: readonly SharedMonitoredSource[];
   initialAnalytics: AdminAnalyticsSnapshot;
+  readingOverview?: ReactNode;
   aiProvider: string;
   aiModel: string;
   automaticSummaries: boolean;
@@ -643,6 +644,8 @@ export function AdminConsoleClient(props: {
                   ? `Une même page peut servir à plusieurs abonnés. ${analytics.totalActiveSubscriptions} abonnements actifs et ${analytics.uniqueSharedSources} sources enregistrées.`
                   : `Subscribers can share the same page. ${analytics.totalActiveSubscriptions} active subscriptions and ${analytics.uniqueSharedSources} registered sources.`}
               </div>
+
+              {props.readingOverview}
 
               <div
                 style={{

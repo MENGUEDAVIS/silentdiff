@@ -43,7 +43,11 @@ export async function deliverPendingChanges(
             const explanation = await explainInLocale({
               ...change,
               language,
-              explainer: options.explainer ?? createExplainerFromConfig(config),
+              explainer:
+                options.explainer ??
+                createExplainerFromConfig(config, (usage) =>
+                  repository.recordAiUsage({ ...usage, scope: "monitoring" }),
+                ),
             });
             change.summaries = await store.saveSummary(
               id,

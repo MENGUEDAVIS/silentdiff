@@ -57,6 +57,12 @@ const RawEnvSchema = z.object({
   AI_PROVIDER: z
     .enum(["disabled", "anthropic", "openai", "gemini", "grok", "bedrock"])
     .default("disabled"),
+  BYA_BEDROCK_DAILY_CAP: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .safe()
+    .default(0),
   AI_MODEL: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
@@ -97,6 +103,7 @@ export interface AppConfig {
   };
   readonly aiProvider:
     "disabled" | "anthropic" | "openai" | "gemini" | "grok" | "bedrock";
+  readonly readingModelDailyCap: number;
   readonly aiModel: string | undefined;
   readonly anthropicApiKey: string | undefined;
   readonly openaiApiKey: string | undefined;
@@ -109,10 +116,12 @@ export interface AppConfig {
   readonly emailFrom: string;
   readonly flags: {
     readonly importPopularSources: boolean;
+    readonly enableReadingAi: boolean;
     readonly enableAiExplainer: boolean;
     readonly enableGoogleOAuth: boolean;
     readonly enableContextChanges: boolean;
     readonly enableGlobalKillSwitch: boolean;
+    readonly enableBeforeYouAgree: boolean;
   };
 }
 
@@ -137,6 +146,18 @@ export function loadPublicConfig(
   ) {
     throw new ConfigError("APP_BASE_URL must be an HTTP or HTTPS origin.");
   }
+  // Next may move the demo to a free port when 3000 is taken. Use only
+  // the server's own port, never Host or forwarded headers, for that case.
+  if (
+    env.NODE_ENV === "development" &&
+    url.origin === "http://localhost:3000" &&
+    literalFlag("SILENTDIFF_DEMO_MODE", env.SILENTDIFF_DEMO_MODE, true) &&
+    !literalFlag("ENABLE_GOOGLE_OAUTH", env.ENABLE_GOOGLE_OAUTH, false) &&
+    env.PORT &&
+    /^[1-9]\d{0,4}$/.test(env.PORT) &&
+    Number(env.PORT) <= 65535
+  )
+    url.port = env.PORT;
   return Object.freeze({ appBaseUrl: url.origin });
 }
 
@@ -146,6 +167,22 @@ export function releaseRevision(
 ) {
   const revision = env.SILENTDIFF_RELEASE;
   return revision && /^[0-9a-f]{40}$/.test(revision) ? revision : undefined;
+}
+
+/** Public navigation and sitemap only. Does not validate secrets or database URLs. */
+export function beforeYouAgreeEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const demoMode = literalFlag(
+    "SILENTDIFF_DEMO_MODE",
+    env.SILENTDIFF_DEMO_MODE,
+    true,
+  );
+  return literalFlag(
+    "ENABLE_BEFORE_YOU_AGREE",
+    env.ENABLE_BEFORE_YOU_AGREE,
+    demoMode,
+  );
 }
 
 export function loadConfig(
@@ -164,6 +201,13 @@ export function loadConfig(
     env.SILENTDIFF_DEMO_MODE,
     true,
   );
+  const enableBeforeYouAgree = beforeYouAgreeEnabled(env);
+  const readingProviderReady =
+    enableBeforeYouAgree &&
+    !demoMode &&
+    parsed.data.AI_PROVIDER === "bedrock" &&
+    Boolean(parsed.data.AWS_BEARER_TOKEN_BEDROCK?.trim()) &&
+    parsed.data.BYA_BEDROCK_DAILY_CAP > 0;
   const enableAiExplainer = literalFlag(
     "ENABLE_AI_EXPLAINER",
     env.ENABLE_AI_EXPLAINER,
@@ -248,6 +292,7 @@ export function loadConfig(
       killSwitchActive: enableGlobalKillSwitch,
     }),
     aiProvider: parsed.data.AI_PROVIDER,
+    readingModelDailyCap: parsed.data.BYA_BEDROCK_DAILY_CAP,
     aiModel: parsed.data.AI_MODEL || undefined,
     anthropicApiKey: parsed.data.ANTHROPIC_API_KEY || undefined,
     openaiApiKey: parsed.data.OPENAI_API_KEY || undefined,
@@ -270,6 +315,10 @@ export function loadConfig(
         env.ENABLE_CONTEXT_CHANGES,
       ),
       enableGlobalKillSwitch,
+      enableBeforeYouAgree,
+      enableReadingAi:
+        readingProviderReady &&
+        (env.ENABLE_AI_EXPLAINER === undefined || enableAiExplainer),
     }),
   });
 }

@@ -1,10 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
-  // Keep single-use links and OAuth callbacks out of Next's development logs.
+  // Keep sign-in links, reading receipts and submitted URLs out of development logs.
   logging: {
     incomingRequests: {
       ignore: [
+        /^\/(?:en|fr)\/(?:app\/)?before-you-agree(?:\/lecture)?\?/,
         /^\/api\/auth\/(?:google|context)\/callback(?:\?|$)/,
         /^\/api\/(?:auth\/(?:verify-email|reset-password)|unsubscribe)(?:\?|$)/,
         /^\/(?:en|fr)\/(?:reset-password|login)(?:\?|$)/,
@@ -16,6 +17,10 @@ const nextConfig = {
   },
   async headers() {
     return [
+      {
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, must-revalidate" }],
+      },
       {
         source: "/(.*)",
         headers: [
@@ -37,6 +42,23 @@ const nextConfig = {
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
           { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
+      {
+        source: "/:locale(en|fr)/before-you-agree/lecture",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Referrer-Policy", value: "strict-origin" },
+        ],
+      },
+      {
+        source: "/:locale(en|fr)/before-you-agree",
+        has: [{ type: "query", key: "q" }],
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Referrer-Policy", value: "strict-origin" },
         ],
       },
       {

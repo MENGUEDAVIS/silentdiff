@@ -1,0 +1,433 @@
+import {
+  OFFSET_UNIT,
+  evidenceMatches,
+  type AnswerState,
+  type Evidence,
+} from "@/domain/before-you-agree";
+
+import {
+  CHAT_TOPIC,
+  MODEL_TRAINING,
+  LIVE_QUESTIONS,
+  type LiveQuestion as QuestionId,
+} from "./reading-questions";
+export const READING_LIMIT = 4;
+
+/**
+ * Reads a page the visitor supplied. A conclusion exists only when one
+ * sentence states the fact without a second, incompatible sentence.
+ * A bare topic word selects nothing.
+ */
+export interface SuppliedPage {
+  readonly versionId: string;
+  readonly canonicalUrl: string;
+  readonly title: string;
+  readonly normalizedText: string;
+  readonly language?: string;
+  readonly sha256: string;
+  readonly observedAt: string;
+}
+
+export type SuppliedSummary =
+  | {
+      readonly kind: "price";
+      readonly amount: string;
+      readonly currency: "EUR" | "USD" | "GBP";
+      readonly period: "month" | "year";
+    }
+  | { readonly kind: "processor_exclusion" }
+  | { readonly kind: "renews" }
+  | {
+      readonly kind: "refund_window";
+      readonly days: number;
+      readonly onlyIfUnused: boolean;
+    }
+  | { readonly kind: "no_refund" };
+
+export interface SuppliedFinding {
+  readonly questionId: QuestionId;
+  readonly state: AnswerState;
+  readonly presentation: "conclusion" | "passages_only";
+  readonly summary: SuppliedSummary | null;
+  readonly evidence: readonly Evidence[];
+}
+
+const STRONG: Record<Exclude<QuestionId, "custom">, RegExp> = {
+  price:
+    /(?<!\d)\d{1,12}(?:[.,]\d{1,2})?\s*(?:€|eur\b|usd\b|gbp\b|\$|£)|(?:€|\$|£|usd\b|eur\b|gbp\b)\s*\d/i,
+  renewal:
+    /automatically renew|renews? (?:not )?automatically|auto(?:matic)?[ -]renew|se renouvelle (?:pas |jamais )?automatiquement|renouvellement automatique|reconduction tacite/i,
+  refund:
+    /no refunds?|non-refundable|aucun remboursement|pas remboursables?|non remboursable|(?:refund|rembours|money back).{0,100}\d{1,3}\s*(?:days?|jours?)|\d{1,3}\s*(?:days?|jours?).{0,80}(?:refund|rembours)/i,
+  "data-collected":
+    /we (?:(?:may|never|do not|don['’]t) )?(?:use|process|collect|sell|share|retain|store|keep) (?:your |the |this |personal )?(?:data|information)|how we use|we collect|nous (?:ne )?(?:utilisons|traitons|collect|partageons|vendons|conservons|stockons)|nous n[’']utilisons|collect(?:e|ed|ons).{0,50}(?:data|donn[eé]e|email|information)|personal data|donn[eé]es (?:personnelles|à caractère personnel)|pour le compte de nos clients|on behalf of our customers/i,
+  recipients:
+    /third part|sous-traitant|(?:share|sell|disclose) (?:your |personal )?(?:data|information)|(?:partage|vend|transmet)\w{0,8} (?:(?:pas|jamais) )?vos (?:donn|informations)/i,
+  "ai-training": MODEL_TRAINING,
+  messages: CHAT_TOPIC,
+  "message-training": MODEL_TRAINING,
+
+  "sensitive-data":
+    /precise location|localisation pr[eé]cise|biometric|biom[eé]tr|passport|pi[eè]ce d.identit/i,
+  "content-rights":
+    /you retain|vous conservez|intellectual property|licence to use your content|licence sur vos/i,
+  "close-account":
+    /delete your account|suppression du compte|close your account|fermer votre compte|cancel your subscription|r[eé]silier/i,
+  contact:
+    /support@|contact@|help cent(?:er|re)|centre d.aide|customer support/i,
+};
+
+// Statement patterns are intentionally narrower than the passage search.
+// A question, an exception or a processing time cannot establish entitlement.
+const RENEWS =
+  /^(?:(?:(?:your|the|our|this) (?:subscription|plan)|subscriptions?) (?:will )?(?:renew[s]? automatically|automatically renew[s]?)(?: (?:each (?:month|year)|monthly|annually|at the end of (?:each|the) (?:billing )?(?:cycle|period)))?|(?:votre |cet |l['’])abonnement se renouvelle automatiquement(?: (?:chaque (?:mois|année)|tous les (?:ans|mois)|à la fin de chaque période annuelle))?)[.!]?$/iu;
+const NO_REFUND =
+  /^(?:all sales are non-refundable|no refunds?(?: (?:are|will be) (?:issued|given|provided))?|aucun remboursement(?: n['’]est (?:possible|accordé))?|les achats ne sont pas remboursables)[.!]?$/iu;
+const REFUND_EN =
+  /^(?:you (?:may|can) request a refund|(?:a refund is|refunds are) available) within (\d{1,3}) days? of (?:payment|purchase)(?: (only if (?:the )?service has not been used|if unused))?[.!]?$/iu;
+const REFUND_FR =
+  /^(?:vous pouvez demander un remboursement|un remboursement est possible) dans les (\d{1,3}) jours? (?:suivant|après) (?:le paiement|l['’]achat)(?: ((?:seulement|uniquement) si le service n['’]a pas été utilisé))?[.!]?$/iu;
+
+function refundStatement(text: string): SuppliedSummary | null {
+  if (NO_REFUND.test(text)) return { kind: "no_refund" };
+  const match = REFUND_EN.exec(text) ?? REFUND_FR.exec(text);
+  if (!match) return null;
+  const days = Number(match[1]);
+  return days >= 1 && days <= 365
+    ? { kind: "refund_window", days, onlyIfUnused: !!match[2] }
+    : null;
+}
+
+const PERIOD =
+  /\b(?:monthly|annually|yearly|months?|years?|mois|ans?|années?|mensuel(?:le)?|annuel(?:le)?|mo|yr)\b/iu;
+const PRICE_INTRO =
+  /^(?:(?:the|our|this|your) (?:(?:[\p{L}-]+ ){0,3}(?:plan|subscription|price|fee)) (?:costs|is)|(?:le |notre |votre |l['’])(?:forfait|tarif|prix|abonnement)(?: [\p{L}-]+){0,2} (?:coûte|est de|est à)) /iu;
+const PRICE =
+  /^(?:(€|£|USD|US\$|EUR|GBP) )?((?:\d{1,3}(?: \d{3}){1,3}|\d{1,10})(?:[.,]\d{1,2})?)(?: ?(€|£|USD|US\$|EUR|GBP))? ?(per month|a month|each month|monthly|\/mo|\/month|par mois|chaque mois|per year|a year|each year|annually|yearly|\/yr|\/year|par an|chaque année)[.!]?$/iu;
+
+function priceStatement(sentence: string): SuppliedSummary | null {
+  const text = sentence
+    .replace(PRICE_INTRO, "")
+    .replace(/^(€|£|US\$)(?=\d)/u, "$1 ");
+  const match = PRICE.exec(text);
+  if (!match || !!match[1] === !!match[3] || !match[2] || !match[4])
+    return null;
+  const currency = (match[1] ?? match[3])?.toUpperCase();
+  return {
+    kind: "price",
+    amount: match[2].replaceAll(" ", "").replace(",", "."),
+    currency:
+      currency === "€" || currency === "EUR"
+        ? "EUR"
+        : currency === "£" || currency === "GBP"
+          ? "GBP"
+          : "USD",
+    period: /month|mois|\/mo$/iu.test(match[4]) ? "month" : "year",
+  };
+}
+
+function* splitSentences(text: string) {
+  let cursor = 0;
+  for (const boundary of text.matchAll(/(?<=[.!?])\s+|\n+|$/gu)) {
+    const raw = text.slice(cursor, boundary.index);
+    const sentence = raw.trim();
+    if (sentence)
+      yield { text: sentence, start: cursor + raw.indexOf(sentence) };
+    cursor = boundary.index + boundary[0].length;
+  }
+}
+
+const limitation =
+  /^(?:except|unless|only (?:if|for)|this (?:does not|only) appl|billed|subject to|sauf|uniquement|facturation|sous réserve|cette (?:offre|règle) ne)/iu;
+
+function* sentences(text: string) {
+  let pending: { text: string; start: number } | undefined;
+  for (const current of splitSentences(text)) {
+    if (
+      pending &&
+      (limitation.test(current.text) || limitation.test(pending.text)) &&
+      current.start - pending.start - pending.text.length <= 3
+    ) {
+      yield {
+        start: pending.start,
+        text: text.slice(pending.start, current.start + current.text.length),
+      };
+      pending = undefined;
+    } else {
+      if (pending) yield pending;
+      pending = current;
+    }
+  }
+  if (pending) yield pending;
+}
+
+function topicMatcher(question: QuestionId, prompt?: string) {
+  const terms =
+    question === "custom"
+      ? (prompt?.toLowerCase().match(/\p{L}{4,}/gu) ?? [])
+          .filter(
+            (term) =>
+              ![
+                "what",
+                "when",
+                "where",
+                "does",
+                "with",
+                "your",
+                "pour",
+                "comment",
+                "quand",
+                "quel",
+                "quelle",
+                "sont",
+                "mes",
+                "dans",
+                "vous",
+                "whatsapp",
+              ].includes(term),
+          )
+          .slice(0, 10)
+      : [];
+  return (text: string) => {
+    if (question === "message-training" && !CHAT_TOPIC.test(text)) return null;
+    const lower = question === "custom" ? text.toLowerCase() : "";
+    return question === "custom"
+      ? terms
+          .map((term) => ({ index: lower.indexOf(term) }))
+          .find((m) => m.index >= 0)
+      : STRONG[question].exec(text);
+  };
+}
+
+// Prefer a complete answer to the selected question over a longer page with
+// more navigation text. Never stitch two versions together into one quote.
+export function preferRenderedText(
+  direct: string,
+  rendered: string,
+  question: QuestionId | "overview",
+  prompt?: string,
+) {
+  if (question !== "overview") {
+    const matches = topicMatcher(question, prompt);
+    const contains = (text: string) => {
+      for (const sentence of sentences(text))
+        if (matches(sentence.text)) return true;
+      return false;
+    };
+    const local = contains(direct);
+    if (local !== contains(rendered)) return !local;
+  }
+  return rendered.length > direct.replace(/\s+/gu, " ").length;
+}
+export function readingExcerpts(
+  pages: readonly SuppliedPage[],
+  question: QuestionId,
+  prompt?: string,
+) {
+  const matchText = topicMatcher(question, prompt);
+  const merchant =
+    question === "data-collected" &&
+    /(?:clients?|customers?|contacts?|coordonnées)/iu.test(prompt ?? "");
+  const preferred: Evidence[] = [];
+  const other: Evidence[] = [];
+  for (const page of pages) {
+    const primary: Evidence[] = [];
+    const secondary: Evidence[] = [];
+    for (const sentence of sentences(page.normalizedText)) {
+      const match = matchText(sentence.text);
+      if (!match || sentence.text.length < 24 || sentence.text.length > 700)
+        continue;
+      // Long policies often introduce the topic well before describing the uses.
+      const direct = merchant
+        ? /(?:pour le compte de nos clients|données (?:de nos |des )?clients|on behalf of our customers|customer data)/iu.test(
+            sentence.text,
+          )
+        : question === "messages"
+          ? /(?:encrypt|chiffr|stor(?:e|age)|retain|conserv|deliver|undelivered|read your|access|stock|livr|supprim|delet)/iu.test(
+              sentence.text,
+            ) && /[.!?]$/u.test(sentence.text)
+          : question !== "data-collected" ||
+            /^(?:we (?:may |do not |never )?(?:use|process|share|sell)|nous (?:ne |n['’])?(?:utilisons|traitons|partageons|vendons))/iu.test(
+              sentence.text,
+            );
+      const group = direct ? primary : secondary;
+      if (group.length < 12)
+        group.push(cite(page, question, sentence, match.index));
+      if (primary.length === 12) break;
+    }
+    preferred.push(...primary);
+    other.push(...secondary.slice(0, 12 - primary.length));
+  }
+  return [...preferred, ...other];
+}
+
+function cite(
+  page: SuppliedPage,
+  questionId: QuestionId,
+  sentence: { text: string; start: number },
+  focus: number,
+): Evidence {
+  const width = 700;
+  const offset = Math.max(
+    0,
+    Math.min(sentence.text.length - width, focus - 180),
+  );
+  let start = sentence.start + offset;
+  let end = Math.min(start + width, sentence.start + sentence.text.length);
+  if (/[\uDC00-\uDFFF]/.test(page.normalizedText.charAt(start))) start++;
+  if (/[\uD800-\uDBFF]/.test(page.normalizedText.charAt(end - 1))) end--;
+  const excerpt = page.normalizedText.slice(start, end);
+  const evidence: Evidence = {
+    clauseId: questionId,
+    versionId: page.versionId,
+    sha256: page.sha256,
+    canonicalUrl: page.canonicalUrl,
+    section: "",
+    language: page.language ?? "und",
+    observedAt: page.observedAt,
+    excerpt,
+    start,
+    end,
+    offsetUnit: OFFSET_UNIT,
+    contextBefore: "",
+    contextAfter: "",
+    documentTitle: page.title,
+  };
+  if (!evidenceMatches(page, evidence)) throw new Error("Unverified excerpt");
+  return evidence;
+}
+
+interface Candidates {
+  readonly excerpts: Evidence[];
+  readonly claims: Map<
+    string,
+    { summary: SuppliedSummary; evidence: Evidence }
+  >;
+  unclear: boolean;
+}
+
+function result(
+  questionId: QuestionId,
+  candidates: Candidates,
+): SuppliedFinding {
+  const first = candidates.excerpts[0];
+  if (
+    questionId === "data-collected" &&
+    first &&
+    /^(?:(?:Pour éviter toute ambiguïté, )?notre Politique de Protection ne s['’]applique pas dans la mesure où nous traitons des Données à Caractère Personnel en tant que sous-traitant pour le compte de nos clients|(?:For the avoidance of doubt, )?our Privacy Statement does not apply to the extent we process Personal Data in the role of a processor on behalf of our customers)\.$/iu.test(
+      first.excerpt,
+    )
+  ) {
+    return {
+      questionId,
+      state: "conditional",
+      presentation: "conclusion",
+      summary: { kind: "processor_exclusion" },
+      evidence: [first],
+    };
+  }
+  const claims = [...candidates.claims.values()];
+  const conflict =
+    questionId === "refund" &&
+    new Set(
+      claims.map(({ summary }) =>
+        summary.kind === "refund_window" ? summary.days : summary.kind,
+      ),
+    ).size > 1;
+  const proved = claims.length === 1 && !candidates.unclear;
+  const summary = proved ? (claims[0]?.summary ?? null) : null;
+  // The excerpt cap applies after, never before, finding the supporting text.
+  const evidence = [
+    ...new Set([...claims.map((c) => c.evidence), ...candidates.excerpts]),
+  ].slice(0, 3);
+  const state: AnswerState = conflict
+    ? "conflicting"
+    : summary?.kind === "refund_window" && summary.onlyIfUnused
+      ? "conditional"
+      : summary
+        ? "documented"
+        : evidence.length
+          ? "insufficient_evidence"
+          : "not_found_in_reviewed_documents";
+  return {
+    questionId,
+    state,
+    presentation:
+      state === "insufficient_evidence" ? "passages_only" : "conclusion",
+    summary,
+    evidence,
+  };
+}
+
+export function analyzeSuppliedPages(
+  pages: readonly SuppliedPage[],
+  prompt?: string,
+): SuppliedFinding[] {
+  const ids: readonly QuestionId[] = prompt
+    ? [...LIVE_QUESTIONS, "custom"]
+    : LIVE_QUESTIONS;
+  const topics = ids.map<{
+    questionId: QuestionId;
+    candidates: Candidates;
+  }>((questionId) => ({
+    questionId,
+    candidates: { excerpts: [], claims: new Map(), unclear: false },
+  }));
+  const ranked = new Set<QuestionId>([
+    "messages",
+    "message-training",
+    "custom",
+    "data-collected",
+  ]);
+  for (const topic of topics) {
+    if (ranked.has(topic.questionId))
+      topic.candidates.excerpts.push(
+        ...readingExcerpts(pages, topic.questionId, prompt).slice(0, 3),
+      );
+  }
+  for (const page of pages) {
+    for (const sentence of sentences(page.normalizedText)) {
+      for (const { questionId, candidates } of topics) {
+        if (questionId === "custom" || ranked.has(questionId)) continue;
+        const match = STRONG[questionId].exec(sentence.text);
+        if (!match) continue;
+        const interpreted =
+          questionId === "price" ||
+          questionId === "renewal" ||
+          questionId === "refund";
+        if (
+          candidates.excerpts.length === 3 &&
+          (!interpreted || candidates.claims.size >= 2)
+        )
+          continue;
+        const evidence = cite(page, questionId, sentence, match.index);
+        if (candidates.excerpts.length < 3) candidates.excerpts.push(evidence);
+        if (!interpreted) continue;
+        const text = sentence.text.replace(/\s+/gu, " ");
+        if (questionId === "price" && !PERIOD.test(text)) continue;
+        let summary: SuppliedSummary | null = null;
+        if (evidence.excerpt === sentence.text) {
+          if (questionId === "price") summary = priceStatement(text);
+          if (questionId === "renewal" && RENEWS.test(text))
+            summary = { kind: "renews" };
+          if (questionId === "refund") summary = refundStatement(text);
+        }
+        if (!summary) {
+          candidates.unclear = true;
+          if (
+            candidates.excerpts.length === 3 &&
+            !candidates.excerpts.includes(evidence)
+          )
+            candidates.excerpts[2] = evidence;
+          continue;
+        }
+        const key = JSON.stringify(summary);
+        if (!candidates.claims.has(key))
+          candidates.claims.set(key, { summary, evidence });
+      }
+    }
+  }
+  return topics.map(({ questionId, candidates }) =>
+    result(questionId, candidates),
+  );
+}

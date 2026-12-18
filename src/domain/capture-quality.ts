@@ -4,14 +4,16 @@ import {
   type DeterministicDiffResult,
 } from "@/domain/diff";
 
-export type CaptureQuality =
-  | "complete_capture"
-  | "partial_capture"
-  | "dynamic_content_unavailable"
-  | "source_unavailable"
-  | "access_restricted"
-  | "content_extraction_failed"
-  | "historical_evidence_insufficient";
+export const CAPTURE_QUALITIES = [
+  "complete_capture",
+  "partial_capture",
+  "dynamic_content_unavailable",
+  "source_unavailable",
+  "access_restricted",
+  "content_extraction_failed",
+  "historical_evidence_insufficient",
+] as const;
+export type CaptureQuality = (typeof CAPTURE_QUALITIES)[number];
 
 export type CaptureProvenance =
   | "wayback_raw_html"
@@ -169,7 +171,7 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
   if (
     /captcha/i.test(text) ||
     (/captcha/i.test(html) &&
-      (text.length < 2_000 ||
+      (text.replace(/\s+/gu, " ").length < 1_000 ||
         /security check|security verification|confirm your identity/i.test(
           text,
         ) ||

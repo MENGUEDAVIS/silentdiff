@@ -8,6 +8,12 @@ import {
   directPath,
 } from "@/domain/discovery";
 import { validateAndNormalizePublicUrl } from "@/domain/url";
+import {
+  parseWatchSelection,
+  isOfferId,
+  isQuestionId,
+  isReadingIntent,
+} from "@/domain/before-you-agree";
 
 // Rebuild the handful of supported in-app paths. Never forward a supplied URL verbatim.
 export function authDestination(raw: unknown, locale: Locale): string | null {
@@ -23,7 +29,7 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
   const url = new URL(raw, "https://silentdiff.example");
   if (url.pathname === `/${locale}/app`) {
     const tab = url.searchParams.get("tab");
-    return tab === "changes" || tab === "profile"
+    return tab === "changes" || tab === "profile" || tab === "before-you-agree"
       ? `/${locale}/app?tab=${tab}`
       : `/${locale}/app`;
   }
@@ -37,6 +43,38 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
   if (url.pathname.startsWith(prefix)) {
     const id = url.pathname.slice(prefix.length);
     return z.string().uuid().safeParse(id).success ? prefix + id : null;
+  }
+  if (
+    url.pathname === `/${locale}/before-you-agree` ||
+    url.pathname === `/${locale}/app/before-you-agree`
+  ) {
+    return url.pathname;
+  }
+  if (url.pathname === `/${locale}/before-you-agree/atelier-lumen`) {
+    const query = new URLSearchParams();
+    const offer = url.searchParams.get("offer");
+    const intent = url.searchParams.get("intent");
+    const question = url.searchParams.get("question");
+    const watch = url.searchParams.get("watch");
+    if (offer) {
+      if (!isOfferId(offer)) return null;
+      query.set("offer", offer);
+    }
+    if (intent) {
+      if (!isReadingIntent(intent)) return null;
+      query.set("intent", intent);
+    }
+    if (question) {
+      if (!isQuestionId(question)) return null;
+      query.set("question", question);
+    }
+    if (watch) {
+      const ids = parseWatchSelection(watch);
+      if (!ids.length) return null;
+      query.set("watch", ids.join(","));
+    }
+    const suffix = query.size ? `?${query}` : "";
+    return `${url.pathname}${suffix}`;
   }
   if (url.pathname === `/${locale}`) {
     if (url.searchParams.get("direct") === "1") return directPath(locale);

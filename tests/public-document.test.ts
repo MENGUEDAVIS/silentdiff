@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { resolvePublicDocument } from "@/adapters/public-document";
+import { readPublicHtml } from "@/adapters/public-html";
 import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
 
 const network = vi.hoisted(() => ({ lookup: vi.fn(), request: vi.fn() }));
@@ -9,6 +10,43 @@ vi.mock("node:dns/promises", () => ({ lookup: network.lookup }));
 vi.mock("node:https", () => ({ request: network.request }));
 
 describe("Public document captures", () => {
+  it("reads WhatsApp's pre-rendered wrapper but excludes hidden clauses", () => {
+    const html =
+      '<body><div style="visibility: hidden"><div id="content-wrapper"><h1>Privacy Policy</h1><p>We collect your number.</p><div style="visibility: hidden">Other policy.</div></div></div></body>';
+    const { body } = readPublicHtml(
+      html,
+      "https://www.whatsapp.com/legal/privacy-policy",
+    );
+    expect(body).toContain("We collect your number.");
+    expect(body).not.toContain("Other policy.");
+    expect(
+      readPublicHtml(
+        html,
+        "https://www.whatsapp.com.example.org/legal/privacy-policy",
+      ).body,
+    ).toBe("");
+  });
+  it("prefers the current terms and policy over archives and regional alternatives", () => {
+    const { links } = readPublicHtml(
+      [
+        "/privacy",
+        "/legal/privacy-policy/revisions",
+        "/legal/terms-of-service-eea",
+        "/legal/terms-of-service-uk",
+        "/legal/privacy-policy?lang=id",
+        "/legal/",
+        "/legal/terms-of-service",
+        "/legal/privacy-policy",
+      ]
+        .map((path) => `<a href="${path}">Link</a>`)
+        .join(""),
+      "https://example.org/",
+    );
+    expect(links).toEqual([
+      "https://example.org/legal/terms-of-service",
+      "https://example.org/legal/privacy-policy",
+    ]);
+  });
   beforeEach(() => {
     vi.resetAllMocks();
   });
@@ -85,6 +123,20 @@ describe("Public document captures", () => {
     const large = gzipSync(Buffer.alloc(4 * 1024 * 1024 + 1));
     expect((await capture(large)).httpStatus).toBeNull();
   });
+  it("checks an administrative pause at each redirect before contacting that page", async () => {
+    const first = "https://company.example/pricing";
+    const paused = "https://company.example/v2/pricing";
+    const allowUrl = vi.fn(async (url: string) => url !== paused);
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.redirect(paused, 302));
+    await expect(
+      fetchPublicDocumentSafely(first, { allowUrl, fetchImpl }),
+    ).rejects.toMatchObject({ code: "URL_UNAVAILABLE" });
+    expect(allowUrl.mock.calls).toEqual([[first], [paused]]);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
   it("checks redirect targets before the next request", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()

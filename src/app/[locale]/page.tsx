@@ -3,6 +3,7 @@ import { requestSession } from "@/application/request-session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorialShowcase } from "@/components/EditorialShowcase";
+import { PrimaryNav } from "@/components/PrimaryNav";
 import { HeroTicker } from "@/components/HeroTicker";
 import { PublicFooter } from "@/components/LegalLinks";
 import { RadarDiscovery } from "@/components/RadarDiscovery";
@@ -23,6 +24,9 @@ import {
 } from "@/domain/discovery";
 import { authDestination } from "@/application/auth-destination";
 import { isLocale, MESSAGES } from "@/i18n/messages";
+import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
+import { readingEntry } from "@/i18n/before-you-agree-entry";
+import reading from "./before-you-agree/entry.module.css";
 
 interface PageProps {
   searchParams: Promise<{
@@ -127,18 +131,10 @@ export default async function LocalizedHomePage({
 
           {/* Public navigation: strictly NO Dashboard link for unauthenticated visitors */}
           <ResponsiveNavigation locale={locale}>
-            <nav className="nav-links" aria-label="Primary">
-              <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
-              <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
-              <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
-              <a
-                href="https://github.com/MENGUEDAVIS/silentdiff"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {msg.nav.github}
-              </a>
-            </nav>
+            <PrimaryNav
+              locale={locale}
+              beforeYouAgree={config.flags.enableBeforeYouAgree}
+            />
 
             <div className="header-actions">
               <a
@@ -230,6 +226,39 @@ export default async function LocalizedHomePage({
             />
           </div>
         </section>
+
+        {config.flags.enableBeforeYouAgree ? (
+          <section className={reading.home}>
+            <div className="container">
+              <div>
+                <strong>{msg.nav.beforeYouAgree}</strong>
+                <h2>{readingEntry[locale].home}</h2>
+                <p>{beforeYouAgreeCopy(locale).metaDescription}</p>
+              </div>
+              <Link
+                href={`/${locale}/before-you-agree`}
+                className="btn-pill btn-accent"
+              >
+                {beforeYouAgreeCopy(locale).searchSubmit}
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4 12h16m-7-7 7 7-7 7"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </Link>
+            </div>
+          </section>
+        ) : null}
 
         <section className="section">
           <div className="container">

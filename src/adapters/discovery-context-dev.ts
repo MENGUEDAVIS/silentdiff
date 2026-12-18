@@ -37,11 +37,15 @@ const MapResponseSchema = z.object({
 });
 
 const ScrapeResponseSchema = z.object({
+  url: z.string().optional(),
+  finalUrl: z.string().optional(),
   metadata: z
     .object({
       title: z.string().optional(),
       description: z.string().optional(),
       language: z.string().optional(),
+      url: z.string().optional(),
+      finalUrl: z.string().optional(),
     })
     .optional(),
   markdown: z
@@ -146,6 +150,35 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
       creditsUsed,
       partial,
     };
+  }
+
+  public async readMarkdown(rawUrl: string): Promise<string | null> {
+    const { canonicalUrl } = validateAndNormalizePublicUrl(rawUrl);
+    const response = await this.request("/web/scrape", {
+      method: "POST",
+      body: JSON.stringify({
+        url: canonicalUrl,
+        formats: { markdown: true },
+        sharedParams: { mainContentOnly: true },
+      }),
+    });
+    const parsed = ScrapeResponseSchema.safeParse(response.body);
+    if (!parsed.success || !parsed.data.markdown?.success) return null;
+    const { markdown, metadata, url, finalUrl } = parsed.data;
+    for (const target of [url, finalUrl, metadata?.url, metadata?.finalUrl]) {
+      if (
+        target &&
+        validateAndNormalizePublicUrl(target).canonicalUrl !== canonicalUrl
+      )
+        return null;
+    }
+    if (!markdown.data || markdown.data.length > 1500000) return null;
+    // Keep the label, not links or embedded assets in the text sent for analysis.
+    return markdown.data
+      .replace(/!?\[([^\]\n]{0,512})\]\([^\n)]{0,2048}\)/gu, "$1")
+      .replace(/^#{1,6} +/gmu, "")
+      .replaceAll("**", "")
+      .trim();
   }
 
   public async discoverDirect(rawUrl: string): Promise<{
