@@ -297,3 +297,95 @@ it.each([
     ).toBeGreaterThan(0);
   },
 );
+
+it("reads the WhatsApp AI guide only when consent covers related pages", async () => {
+  const request = vi.mocked(fetchPublicDocumentSafely);
+  const generic =
+    "We use information we have to operate, provide, improve, understand, customize, support, and market our Services.";
+  const shared =
+    "Meta AI peut lire ce qui lui est partagé, mais vos messages personnels restent chiffrés de bout en bout.";
+  const use =
+    "Ce que vous envoyez à Meta peut être utilisé pour vous fournir des réponses exactes ou pour améliorer ses modèles d’IA.";
+  const policy = "https://www.whatsapp.com/legal/privacy-policy";
+  const faq = "https://faq.whatsapp.com/1002544104126998";
+  for (const catalogue of [true, false]) {
+    const fetched: string[] = [];
+    for (let i = 0; i < (catalogue ? 1 : 2); i++)
+      request.mockImplementationOnce(async (url) => {
+        fetched.push(url);
+        const guide = url === faq;
+        return {
+          httpStatus: 200,
+          rawHtml: guide
+            ? `<body><div hidden id="S:0"><div id="help-center-faq-page-container"><p>${shared}</p><div hidden>Meta AI peut lire vos messages secrets.</div><p>${use}</p></div></div></body>`
+            : `<main>${generic}</main>`,
+          extractedText: guide ? shared + use : generic,
+          provenance: "live_raw_html",
+        };
+      });
+    const response = await inspect(
+      submit({
+        locale: "fr",
+        link: policy,
+        consent: "yes",
+        question: "custom",
+        prompt: "que font ils avec mes données si j'active meta ai?",
+        ...(catalogue ? { publisher: "whatsapp.com" } : {}),
+      }),
+    );
+    expect(fetched).toEqual(catalogue ? [policy] : [policy, faq]);
+    const id = destination(response).searchParams.get("reading");
+    const browser = response.cookies.get("sd_bya");
+    if (!id || !browser) throw new Error("Expected a reading");
+    const reading = await visibleReading(loadConfig(), browser.value, id);
+    const answer = reading?.findings.find(
+      (f) => f.questionId === reading.question,
+    );
+    expect(answer?.evidence.map((e) => e.excerpt)).toEqual(
+      catalogue ? [] : [shared, use],
+    );
+    expect(answer?.summary).toEqual(
+      catalogue ? null : { kind: "data_uses", uses: ["shared", "replies"] },
+    );
+    expect(reading?.pages.at(-1)?.normalizedText).not.toContain("secrets");
+  }
+});
+
+it("lets only the same browser ask a follow-up without collecting another page", async () => {
+  const read = vi.mocked(fetchPublicDocumentSafely);
+  const text =
+    "We use your information to manage your account and deliver our products. French customers can find more details here.\nFrance\nNo refunds.";
+  read.mockResolvedValueOnce({
+    httpStatus: 200,
+    rawHtml: "<main>" + text + "</main>",
+    extractedText: text,
+    provenance: "live_raw_html",
+  });
+  const res = await inspect(
+    submit({
+      link: "https://example.org/terms",
+      locale: "fr",
+      question: "refund",
+      consent: "yes",
+    }),
+  );
+  const reading = destination(res).searchParams.get("reading");
+  const browser = res.cookies.get("sd_bya");
+  if (!browser || !reading) throw new Error("Reading required");
+  const body = {
+    reading,
+    locale: "fr",
+    question: "custom",
+    prompt: "Et au Cameroun ?",
+    consent: "yes",
+  };
+  const other = await inspect(submit(body));
+  expect(destination(other).searchParams.has("reading")).toBe(false);
+  const second = await inspect(submit(body, "sd_bya=" + browser.value));
+  const next = destination(second).searchParams.get("reading");
+  if (!next) throw new Error("Missing follow-up");
+  expect(await visibleReading(loadConfig(), browser.value, next)).toMatchObject(
+    { question: "refund", pages: [{ reused: true }] },
+  );
+  expect(read).toHaveBeenCalledTimes(1);
+});

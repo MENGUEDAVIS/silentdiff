@@ -100,9 +100,10 @@ export async function loadAdminPanel(config: AppConfig) {
     };
   }
   const repository = getRuntimePostgresRepository();
-  const [settings, overview] = await Promise.all([
+  const [settings, overview, library] = await Promise.all([
     repository.getInstanceSettings(),
     repository.getAdminOverview(),
+    repository.library.list(),
   ]);
-  return { settings, ...overview };
+  return { settings, ...overview, library };
 }

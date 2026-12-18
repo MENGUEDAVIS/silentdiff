@@ -36,6 +36,8 @@ export function inspectPage(
   let skipped = 0;
   let bodyDepth = 0;
   const whatsApp = readBody && new URL(pageUrl).hostname === "www.whatsapp.com";
+  const faq = readBody && new URL(pageUrl).hostname === "faq.whatsapp.com";
+  let articleDepth = 0;
   const body: string[] = [];
   const chrome = new Set([
     "head",
@@ -80,11 +82,15 @@ export function inspectPage(
           bodyDepth === 2 &&
           name === "div" &&
           attributes.style === "visibility: hidden";
+        // React streams the FAQ article in a hidden outer segment. Only
+        // read the article itself, never hidden descendants or other segments.
+        const faqSegment =
+          faq && bodyDepth === 2 && name === "div" && attributes.id === "S:0";
         // Exclude page chrome from the text but retain legal links in the footer.
         if (
           skipped ||
           chrome.has(name) ||
-          attributes.hidden !== undefined ||
+          (attributes.hidden !== undefined && !faqSegment) ||
           attributes["aria-hidden"] === "true" ||
           (!loadingWrapper &&
             /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\s*(?:!\s*important\s*)?(?:;|$)/i.test(
@@ -100,6 +106,8 @@ export function inspectPage(
         )
           skipped++;
         else {
+          if (faq && attributes.id === "help-center-faq-page-container")
+            articleDepth = bodyDepth;
           if (name === "main") {
             if (!hasMain) body.length = 0;
             hasMain = true;
@@ -140,7 +148,8 @@ export function inspectPage(
     },
     ontext(text) {
       if (hidden) return;
-      if (readBody && !skipped && (!hasMain || mainDepth)) body.push(text);
+      if (readBody && !skipped && (faq ? articleDepth : !hasMain || mainDepth))
+        body.push(text);
       if (headingTag && heading.length < 512) heading += text.slice(0, 512);
       if (anchor && anchor.text.length < 256) anchor.text += text.slice(0, 256);
     },
@@ -151,6 +160,7 @@ export function inspectPage(
       }
       if (hidden) return;
       if (readBody) {
+        if (articleDepth === bodyDepth) articleDepth = 0;
         if (bodyDepth) bodyDepth--;
         if (skipped) skipped--;
         else {

@@ -35,7 +35,10 @@ export async function reconcileMonitor(
     if (!binding.monitorId) return;
     const settings = await locked.getInstanceSettings();
     const now = options.now ?? new Date();
-    const demand = await locked.monitoringDemand(sourceId);
+    const demand = await locked.monitoringDemand(
+      sourceId,
+      config.flags.enableBeforeYouAgree,
+    );
     const noDemand = shouldStopUpstreamMonitor({
       activeSubscriptionCount: demand.active,
       isPublicCataloguePinned: demand.pinned,

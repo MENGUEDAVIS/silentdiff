@@ -1,6 +1,8 @@
 "use client";
 
 import { type ReactNode, useEffect, useState, useTransition } from "react";
+import { LibraryPanel } from "./LibraryPanel";
+import type { LibraryDocument } from "@/db/library";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { requestApi, problemMessage } from "@/components/api";
@@ -19,7 +21,8 @@ import { PopularSourcePicker } from "@/components/PopularSourcePicker";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Locale } from "@/i18n/messages";
 
-type AdminTab = "overview" | "sources" | "providers" | "settings" | "profile";
+type AdminTab =
+  "library" | "overview" | "sources" | "providers" | "settings" | "profile";
 
 function formatNumber(value: number, locale: Locale): string {
   return new Intl.NumberFormat(locale === "fr" ? "fr-FR" : "en-US").format(
@@ -162,6 +165,7 @@ export function AdminConsoleClient(props: {
   initialSettings: RuntimeAdminSettings;
   initialSharedSources: readonly SharedMonitoredSource[];
   initialAnalytics: AdminAnalyticsSnapshot;
+  library?: readonly LibraryDocument[];
   readingOverview?: ReactNode;
   aiProvider: string;
   aiModel: string;
@@ -412,6 +416,7 @@ export function AdminConsoleClient(props: {
       label: isFr ? "Vue d'ensemble & Courbes" : "Overview & Trends",
     },
     { key: "sources", label: isFr ? "Sources mutualisées" : "Shared Sources" },
+    { key: "library", label: isFr ? "Bibliothèque" : "Library" },
     { key: "providers", label: isFr ? "Fournisseurs & IA" : "Providers & AI" },
     {
       key: "settings",
@@ -762,6 +767,33 @@ export function AdminConsoleClient(props: {
             </div>
           )}
 
+          {tab === "library" && (
+            <LibraryPanel
+              items={props.library ?? []}
+              locale={props.locale}
+              busy={busy}
+              stopped={settings.killSwitchActive || props.forcedStop}
+              change={(id, operation) =>
+                perform(async () => {
+                  await requestApi(
+                    url,
+                    z.object({ ok: z.literal(true) }),
+                    "POST",
+                    { action: "library", id, operation },
+                  );
+                  setStatusMsg(
+                    operation === "refresh"
+                      ? isFr
+                        ? "Vérification prévue au prochain cycle."
+                        : "Check queued for the next cycle."
+                      : isFr
+                        ? "Surveillance interne mise à jour."
+                        : "Library monitoring updated.",
+                  );
+                })
+              }
+            />
+          )}
           {tab === "sources" && (
             <div className="step-anim">
               <h2 style={{ margin: "0 0 6px", fontSize: "1.125rem" }}>

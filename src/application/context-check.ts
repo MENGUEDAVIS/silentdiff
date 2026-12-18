@@ -9,7 +9,7 @@ import {
 export async function readContextSignal(
   repository: PostgresRepository,
   config: AppConfig,
-  source: SharedSourceRecord,
+  source: Pick<SharedSourceRecord, "id" | "canonicalUrl">,
   now: Date,
 ) {
   if (!config.flags.enableContextChanges || !config.contextDevApiKey)

@@ -1,3 +1,9 @@
+import { ReadingScope } from "./ReadingScope";
+import { scopeCopy } from "@/i18n/reading-scope";
+import { countries, requestedScope } from "@/domain/reading-scope";
+import { particularClauses } from "@/domain/supplied-reading";
+import { QUESTION_LENGTH } from "@/domain/reading-questions";
+import { asksAboutMetaAI, WHATSAPP_AI_HELP } from "@/domain/reading-privacy";
 import Link from "next/link";
 import { ClauseEvidence } from "@/components/ClauseEvidence";
 import {
@@ -16,6 +22,33 @@ export function SuppliedReading({
   locale: Locale;
   reading: StoredReading;
 }) {
+  const scope = scopeCopy[locale];
+  // Server and browser ICU versions can differ in spelling and sort order.
+  const labelsByCountry = new Intl.DisplayNames([locale], { type: "region" });
+  const sorted = countries
+    .map((code) => ({ code, label: labelsByCountry.of(code) ?? code }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
+  const special = particularClauses(
+    reading.pages.filter((page) => page.quality === "complete_capture"),
+    reading.question,
+    reading.prompt,
+  );
+  const requested = requestedScope(reading.prompt ?? "");
+  const initialAreas = requested.areas
+    .filter((c) => countries.includes(c))
+    .slice(0, 2);
+  const showSpecificFirst = !!(
+    requested.areas.length || requested.profiles.length
+  );
+  const panel = (
+    <ReadingScope
+      locale={locale}
+      items={special}
+      sorted={sorted}
+      initialAreas={initialAreas}
+      initialProfile={requested.profiles[0] ?? ""}
+    />
+  );
   const copy = beforeYouAgreeCopy(locale);
   const labels = sheetCopy(locale);
   const answer =
@@ -23,6 +56,17 @@ export function SuppliedReading({
   const readable = reading.pages.find(
     (page) => page.quality === "complete_capture",
   );
+  const firstSource =
+    answer?.evidence[0] ??
+    reading.findings.find((item) => item.questionId === reading.question)
+      ?.evidence[0];
+  const meta =
+    asksAboutMetaAI(reading.prompt) &&
+    reading.pages.some((page) =>
+      /^(?:www\.|faq\.)?whatsapp\.com$/u.test(
+        new URL(page.canonicalUrl).hostname,
+      ),
+    );
   return (
     <article>
       <header className="bya-masthead">
@@ -30,7 +74,9 @@ export function SuppliedReading({
           {copy.back}
         </Link>
         <div className="bya-title-row">
-          <h1 dir="auto">{readable?.title ?? copy.privateTitle}</h1>
+          <h1 dir="auto">
+            {firstSource?.documentTitle ?? readable?.title ?? copy.privateTitle}
+          </h1>
           <Link
             className="btn-pill btn-accent"
             href={`/${locale}/before-you-agree/lecture`}
@@ -62,12 +108,43 @@ export function SuppliedReading({
                       : "source_unavailable"
                   ]
                 }
+                {page.reused ? " · " + scope.archive : ""}
                 {page.region ? ` · ${regionLabel(locale, page.region)}` : ""}
                 <br />
                 <time dateTime={page.observedAt}>
                   {displayDate(page.observedAt, locale)}
                 </time>
               </p>
+              {page.comparison && (
+                <details className="bya-comparison">
+                  <summary>
+                    {locale === "fr"
+                      ? "Changement observé le "
+                      : "Change observed on "}
+                    {displayDate(page.comparison.observedAt, locale)}
+                  </summary>
+                  {(["removed", "added"] as const).map((kind) =>
+                    page.comparison?.[kind].length ? (
+                      <div key={kind}>
+                        <strong>
+                          {kind === "removed"
+                            ? locale === "fr"
+                              ? "Extraits retirés"
+                              : "Removed excerpts"
+                            : locale === "fr"
+                              ? "Extraits ajoutés"
+                              : "Added excerpts"}
+                        </strong>
+                        {page.comparison[kind].map((line, i) => (
+                          <p key={i} dir="auto">
+                            {line}
+                          </p>
+                        ))}
+                      </div>
+                    ) : null,
+                  )}
+                </details>
+              )}
               <a href={page.canonicalUrl} rel="noopener noreferrer">
                 {copy.openOriginal} ↗
               </a>
@@ -76,6 +153,12 @@ export function SuppliedReading({
         </aside>
         {readable ? (
           <div className="bya-reading">
+            {showSpecificFirst && (
+              <>
+                <h2>{reading.prompt}</h2>
+                {panel}
+              </>
+            )}
             {groupedFindings(reading).map(({ region, findings }, i) => (
               <section key={region}>
                 {region ? (
@@ -89,10 +172,14 @@ export function SuppliedReading({
                   )
                   .map((item) => {
                     const title =
-                      reading.prompt ??
+                      (showSpecificFirst ? scope.other : reading.prompt) ??
                       copy.questions[item.questionId] ??
                       item.questionId;
-                    const citation = (answer?.evidence ?? item.evidence)[0];
+                    const citations = answer?.evidence ?? item.evidence;
+                    const missingMeta =
+                      meta &&
+                      !citations.length &&
+                      item.questionId === "data-collected";
                     const Heading = region ? "h3" : "h2";
                     return (
                       <section
@@ -106,28 +193,48 @@ export function SuppliedReading({
                         <Heading>{title}</Heading>
                         <p className="bya-lead">
                           {answer?.text ??
-                            (item.questionId === "message-training" &&
-                            !item.evidence.length
-                              ? labels.noTraining
-                              : suppliedLead(item, locale))}
+                            (!citations.length &&
+                            special.length &&
+                            !showSpecificFirst &&
+                            reading.question
+                              ? scope.specific
+                              : missingMeta
+                                ? labels.noMeta
+                                : item.questionId === "message-training" &&
+                                    !item.evidence.length
+                                  ? labels.noTraining
+                                  : suppliedLead(item, locale))}
                         </p>
-                        {reading.question && citation && (
-                          <>
-                            <blockquote
-                              className="bya-passage"
-                              dir="auto"
-                              lang={citation.language}
+                        {missingMeta && (
+                          <p>
+                            <a
+                              href={WHATSAPP_AI_HELP}
+                              rel="noopener noreferrer"
                             >
-                              {citation.excerpt}
-                              <footer>
-                                <a
-                                  href={citation.canonicalUrl}
-                                  rel="noopener noreferrer"
-                                >
-                                  {citation.documentTitle} ↗
-                                </a>
-                              </footer>
-                            </blockquote>
+                              {labels.metaHelp} ↗
+                            </a>
+                          </p>
+                        )}
+                        {reading.question && citations.length > 0 && (
+                          <>
+                            {citations.map((citation) => (
+                              <blockquote
+                                key={citation.versionId + "-" + citation.start}
+                                className="bya-passage"
+                                dir="auto"
+                                lang={citation.language}
+                              >
+                                {citation.excerpt}
+                                <footer>
+                                  <a
+                                    href={citation.canonicalUrl}
+                                    rel="noopener noreferrer"
+                                  >
+                                    {citation.documentTitle} ↗
+                                  </a>
+                                </footer>
+                              </blockquote>
+                            ))}
                             <p className="bya-disclaimer">{labels.caveat}</p>
                           </>
                         )}
@@ -143,6 +250,36 @@ export function SuppliedReading({
                   })}
               </section>
             ))}
+            {!showSpecificFirst && panel}
+            <form
+              className="bya-form bya-followup"
+              method="post"
+              action="/api/app/before-you-agree/inspect"
+            >
+              <input type="hidden" name="reading" value={reading.id} />
+              <input type="hidden" name="locale" value={locale} />
+              <input type="hidden" name="question" value="custom" />
+              <h2>
+                <label htmlFor="bya-next">{scope.next}</label>
+              </h2>
+              <textarea
+                id="bya-next"
+                name="prompt"
+                rows={3}
+                required
+                minLength={5}
+                maxLength={QUESTION_LENGTH}
+                placeholder={scope.hint}
+              />
+              <small>{labels.questionPrivacy}</small>
+              <label className="bya-check">
+                <input type="checkbox" name="consent" value="yes" required />
+                <span>{scope.agree}</span>
+              </label>
+              <button className="btn-pill btn-accent bya-submit" type="submit">
+                {scope.ask}
+              </button>
+            </form>
           </div>
         ) : null}
       </div>

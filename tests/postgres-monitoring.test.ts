@@ -1,3 +1,8 @@
+import {
+  verifiedPolicy,
+  collectSuppliedReading,
+  type StoredReading,
+} from "@/application/supplied-reading";
 import { unavailableReadingUrls } from "@/application/reading-access";
 import { normalizeDocumentText } from "@/domain/diff";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
@@ -155,6 +160,156 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
         )
       ).rows,
     ).toEqual([{ display_url: url, normalized_text: page.normalizedText }]);
+  });
+
+  it("versions public policies without refreshing the capture time on reuse", async () => {
+    const url = "https://example.org/privacy";
+    const record = (content: string, at: string, reused = false) =>
+      repo.recordReadingUsage({
+        readerHash: "c".repeat(64),
+        question: "overview",
+        bedrockAttempts: 0,
+        bedrockSuccesses: 0,
+        fetches: reused ? 0 : 1,
+        createdAt: at,
+        pages: [
+          {
+            canonicalUrl: url,
+            versionId: "c".repeat(32),
+            title: "Privacy",
+            observedAt: at,
+            quality: "complete_capture",
+            ...normalizeDocumentText(content),
+            reused,
+          },
+        ],
+      });
+    await Promise.all([
+      record(v2.content, "2026-12-18T09:00:00Z"),
+      record(v1.content, "2026-12-18T08:00:00Z"),
+    ]);
+    await record(v2.content, "2026-12-18T22:00:00Z", true);
+    const now = new Date("2026-12-18T23:00:00Z");
+    const word = normalizeDocumentText(v2.content).normalizedText.match(
+      /[a-z]{4,}/i,
+    )?.[0];
+    if (!word) throw new Error("missing term");
+    expect(
+      await repo.searchPublicPolicies("https://example.org/", word, now),
+    ).toEqual([url]);
+    expect(
+      await repo.searchPublicPolicies(
+        "https://example.org.invalid/",
+        word,
+        now,
+      ),
+    ).toEqual([]);
+    const row = await repo.latestPublicPolicy(url, now);
+    expect(verifiedPolicy(url, row)).toMatchObject({
+      observedAt: "2026-12-18T09:00:00.000Z",
+      normalizedText: normalizeDocumentText(v2.content).normalizedText,
+      reused: true,
+    });
+    expect(
+      verifiedPolicy(url, { ...Object(row), normalizedText: "tampered" }),
+    ).toBeNull();
+    expect(await repo.latestPublicPolicy(url + "?private=1", now)).toBeNull();
+    expect(
+      await repo.latestPublicPolicy(url, new Date("2026-12-19T09:00:01Z")),
+    ).toBeNull();
+    expect(
+      (await pool.query("SELECT sha256 FROM reading_versions")).rows,
+    ).toHaveLength(2);
+  });
+
+  it("refreshes a changed price after expiry while preserving dated answers and watch consent", async () => {
+    const rawUrl = "https://northstar.example.org/pricing";
+    const before = await repo.getAdminOverview();
+    const start = Date.parse("2026-12-01T00:00:00Z");
+    const hour = 3600000;
+    const read = vi.fn(async (content: string) => ({
+      httpStatus: content ? 200 : 503,
+      rawHtml: "",
+      extractedText: content,
+      provenance: "live_raw_html" as const,
+    }));
+    async function inspect(
+      offset: number,
+      content: string,
+      previous?: StoredReading,
+    ) {
+      const result = await collectSuppliedReading({
+        rawUrl,
+        question: "price",
+        holderId: "test",
+        ownerKey: "owner",
+        ipHash: "test",
+        now: new Date(start + offset * hour),
+        previous,
+        lookup: (url, now) => repo.latestPublicPolicy(url, now),
+        reserve: () => true,
+        read: () => read(content),
+        store: {
+          load: async () => null,
+          save: async (reading) =>
+            repo.recordReadingUsage({
+              readerHash: "d".repeat(64),
+              question: "price",
+              pages: reading.pages,
+              createdAt: reading.createdAt,
+              bedrockAttempts: 0,
+              bedrockSuccesses: 0,
+              fetches: reading.pages[0]?.reused ? 0 : 1,
+            }),
+        },
+      });
+      if (!result.ok) throw new Error("Expected a price reading");
+      return result.reading;
+    }
+    const quote = (r: StoredReading) =>
+      r.findings.find((f) => f.questionId === "price")?.evidence[0];
+    const first = await inspect(0, v1.content);
+    expect(quote(first)?.excerpt).toContain("$9 per seat");
+    const cached = await inspect(1, v2.content);
+    expect(quote(cached)).toEqual(quote(first));
+    expect(read).toHaveBeenCalledTimes(1);
+    const updated = await inspect(25, v2.content);
+    expect(quote(updated)?.excerpt).toContain("$19 per seat");
+    expect(quote(updated)?.versionId).not.toBe(quote(first)?.versionId);
+    expect(
+      await repo.searchPublicPolicies(
+        "https://northstar.example.org/",
+        "roll",
+        new Date(start + 25 * hour),
+      ),
+    ).toEqual([]);
+    expect(
+      await repo.searchPublicPolicies(
+        "https://northstar.example.org/",
+        "expire",
+        new Date(start + 25 * hour),
+      ),
+    ).toEqual([rawUrl]);
+    expect(quote(await inspect(26, v2.content, first))).toEqual(quote(first));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(quote(await inspect(50, ""))).toBeUndefined();
+    expect(quote(await inspect(51, v2.content))?.versionId).toBe(
+      quote(updated)?.versionId,
+    );
+    expect(quote(await inspect(76, v1.content))?.excerpt).toContain(
+      "$9 per seat",
+    );
+    expect(read).toHaveBeenCalledTimes(5);
+    const versions = await pool.query(
+      "SELECT v.sha256 FROM reading_versions v JOIN reading_pages p USING(url_hash) WHERE p.display_url=$1",
+      [rawUrl],
+    );
+    expect(versions.rows).toHaveLength(2);
+    const after = await repo.getAdminOverview();
+    expect(after.sharedSources).toEqual(before.sharedSources);
+    expect(after.analytics.totalActiveSubscriptions).toBe(
+      before.analytics.totalActiveSubscriptions,
+    );
   });
 
   it("aggregates visits and provider counts independently, including partial usage", async () => {

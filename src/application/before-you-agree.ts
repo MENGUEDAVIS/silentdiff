@@ -1,3 +1,4 @@
+import { WHATSAPP_AI_HELP } from "@/domain/reading-privacy";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import {
   cataloguePublisher,
@@ -124,10 +125,26 @@ function readingCatalogue() {
       locale,
     });
   }
+  const whatsapp = publishers.get("whatsapp.com");
+  if (whatsapp)
+    add(whatsapp, {
+      title: "Meta AI · WhatsApp",
+      url: WHATSAPP_AI_HELP,
+      category: "privacy",
+      region: "Global",
+      locale: "",
+    });
   return { publishers, byUrl };
 }
 
 const { publishers, byUrl } = readingCatalogue();
+
+export function catalogueRegion(url: string) {
+  const choice = byUrl.get(url)?.[0];
+  if (!choice) return undefined;
+  return publishers.get(choice.domain)?.documents.find((doc) => doc.url === url)
+    ?.region;
+}
 
 export function knownPublisher(slug: string): Publisher | null {
   if (!/^[a-z0-9.-]{1,80}$/.test(slug)) return null;

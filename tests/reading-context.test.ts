@@ -1,3 +1,4 @@
+import { normalizeDocumentText } from "@/domain/diff";
 import { it, expect, vi } from "vitest";
 import { readingContext } from "@/application/reading-context";
 import {
@@ -245,3 +246,61 @@ it.each([
 ])("routes %s to the right category", (text, expected) =>
   expect(questionTopic(text)).toBe(expected),
 );
+
+it("keeps a same-site supplemental notice with the main privacy policy", async () => {
+  const { context } = setup(async () =>
+    json({
+      results: [
+        { url: url + "privacy", title: "Privacy Policy" },
+        {
+          url: url + "supplemental-privacy-notice",
+          title: "Supplemental Privacy Notice",
+        },
+        {
+          url: "https://example.net/privacy",
+          title: "Supplemental Privacy Notice",
+        },
+      ],
+    }),
+  );
+  expect(await context.discover(url)).toEqual([
+    url + "privacy",
+    url + "supplemental-privacy-notice",
+  ]);
+});
+
+it("searches eligible saved pages by topic without sending a question or opening unchecked links", async () => {
+  const search = vi.fn(async () => [
+    url + "privacy",
+    url + "legal/customer-alice/terms",
+    "https://elsewhere.org/terms",
+  ]);
+  const lookup = vi.fn(async () => ({
+    observedAt: now,
+    title: "Privacy",
+    language: "en",
+    ...normalizeDocumentText(clause),
+  }));
+  const read = vi.fn(async (target: string) => ({
+    ...(await base.read(target)),
+    rawHtml: "<main>" + clause + "</main>",
+    extractedText: clause,
+  }));
+  const input = {
+    ...base,
+    search,
+    lookup,
+    read,
+    question: "data-collected" as const,
+    prompt: "My private question about customer data",
+  };
+  const result = await collectSuppliedReading(input);
+  expect(search).toHaveBeenCalledOnce();
+  expect(JSON.stringify(search.mock.calls)).not.toContain("private question");
+  expect(lookup).toHaveBeenCalledWith(url + "privacy", now);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(result.ok && result.reading.pages[1]?.reused).toBe(true);
+  await collectSuppliedReading({ ...input, extraUrls: [] });
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(2);
+});

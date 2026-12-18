@@ -87,6 +87,7 @@ export interface ScheduledMonitorCycleSummary {
   readonly delivery?: { readonly sent: number; readonly failed: number };
   readonly ranAtIso: string;
   readonly checked: number;
+  readonly library?: { readonly failed: number };
   readonly changesDetected: number;
   readonly preservedBaselines: number;
   readonly initializedBaselines: number;
@@ -102,6 +103,7 @@ export interface ScheduledMonitorCycleSummary {
 export function cycleIncomplete(summary: ScheduledMonitorCycleSummary) {
   return Boolean(
     summary.errors.length ||
+    summary.library?.failed ||
     summary.delivery?.failed ||
     summary.preservedBaselines,
   );
