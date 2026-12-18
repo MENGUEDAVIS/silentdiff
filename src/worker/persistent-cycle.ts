@@ -17,6 +17,7 @@ export async function runPersistentMonitorCycle(
   config: AppConfig,
   options: {
     now?: Date;
+    refreshActive?: boolean;
     provider?: LifecycleProvider;
     read?: (url: string) => Promise<FetchedDocumentSnapshot>;
   } = {},
@@ -27,6 +28,10 @@ export async function runPersistentMonitorCycle(
   );
   const pending = await reconcileMonitors(repository, config, options);
   const { killSwitchActive } = await repository.getInstanceSettings();
+  const requested =
+    options.refreshActive && !killSwitchActive
+      ? await repository.requestActiveRechecks(now)
+      : 0;
   const errors = pending.map((sourceId) => ({
     sourceId,
     message: "Monitor status could not be confirmed.",
@@ -80,6 +85,7 @@ export async function runPersistentMonitorCycle(
     });
   return {
     ...report,
+    requested,
     webhookRetries,
     notices,
     expiredSubscriptions: expired.length,

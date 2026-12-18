@@ -613,6 +613,23 @@ describe("Scheduled monitor worker & cron endpoint", () => {
     );
     expect(validAuth.status).toBe(200);
     expect(runCycleSpy).toHaveBeenCalledTimes(1);
+    expect(runCycleSpy).toHaveBeenLastCalledWith(false);
+
+    const refresh = (method: string, value: string) =>
+      handler(
+        new Request("https://silentdiff.example/api/cron/run-monitors", {
+          method,
+          headers: {
+            Authorization: "Bearer cron_super_secret_token_999",
+            "x-silentdiff-refresh": value,
+          },
+        }),
+      );
+    expect((await refresh("GET", "active")).status).toBe(400);
+    expect((await refresh("POST", "all")).status).toBe(400);
+    expect(runCycleSpy).toHaveBeenCalledTimes(1);
+    expect((await refresh("POST", "active")).status).toBe(200);
+    expect(runCycleSpy).toHaveBeenLastCalledWith(true);
 
     // Also verify the Next.js route fails closed (401) when unauthenticated
     const routeRes = await cronPost(

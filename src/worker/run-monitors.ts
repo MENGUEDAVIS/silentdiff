@@ -428,7 +428,9 @@ export function verifyConstantTimeBearerSecret(
 
 export interface CronRunMonitorsHandlerDeps {
   readonly cronSecret: string;
-  readonly runCycle?: () => Promise<ScheduledMonitorCycleSummary>;
+  readonly runCycle?: (
+    refreshActive: boolean,
+  ) => Promise<ScheduledMonitorCycleSummary>;
 }
 
 export interface CronRunMonitorsResponse {
@@ -453,8 +455,15 @@ export function createCronRunMonitorsHandler(
       };
     }
 
+    const refresh = request.headers.get("x-silentdiff-refresh");
+    if (
+      refresh !== null &&
+      (refresh !== "active" || request.method !== "POST")
+    ) {
+      return { status: 400, body: { ok: false, error: "INVALID_REFRESH" } };
+    }
     const summary = deps.runCycle
-      ? await deps.runCycle()
+      ? await deps.runCycle(refresh === "active")
       : await runScheduledMonitorCycle();
 
     const incomplete = cycleIncomplete(summary);
