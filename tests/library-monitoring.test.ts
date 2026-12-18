@@ -1,0 +1,293 @@
+import { checkLibrary } from "@/application/library-monitoring";
+import { verifiedPolicy } from "@/application/supplied-reading";
+import { normalizeDocumentText } from "@/domain/diff";
+import { reconcileMonitor } from "@/application/reconcile-monitors";
+import { updateSubscription } from "@/application/monitor-lifecycle";
+import { runPersistentMonitorCycle } from "@/worker/persistent-cycle";
+import { cycleIncomplete } from "@/worker/run-monitors";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "@/config";
+import { testDatabaseUrl } from "@/config/test-database";
+import { runMigrations } from "@/db/migrate";
+import { createDbPool, type DbPool } from "@/db/pool";
+import { PostgresRepository } from "@/db/repository";
+import { loadVerifiedFixture } from "@/fixtures/registry";
+
+const database = testDatabaseUrl();
+vi.mock("node:dns/promises", () => ({
+  lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+}));
+const defaults = loadConfig({
+  NODE_ENV: "test",
+  APP_BASE_URL: "https://silentdiff.example",
+});
+const v1 = loadVerifiedFixture("northstar-pricing-v1"),
+  v2 = loadVerifiedFixture("northstar-pricing-v2");
+
+describe.skipIf(!database)("Shared library", () => {
+  let pool: DbPool, repo: PostgresRepository;
+
+  beforeAll(async () => {
+    if (!database) throw new Error("Missing test database.");
+    const schema = `sd_${randomUUID().replaceAll("-", "")}`;
+    const admin = createDbPool(database);
+    try {
+      await admin.query(`CREATE SCHEMA ${schema}`);
+    } finally {
+      await admin.end();
+    }
+    const url = new URL(database);
+    url.searchParams.set("options", `-csearch_path=${schema}`);
+    expect((await runMigrations(url.href)).length).toBeGreaterThan(0);
+    expect(await runMigrations(url.href)).toEqual([]);
+    pool = createDbPool(url.href);
+    repo = new PostgresRepository(pool);
+  });
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  const config = {
+    ...defaults,
+    demoMode: false,
+    flags: {
+      ...defaults.flags,
+      enableBeforeYouAgree: true,
+      enableContextChanges: false,
+    },
+  };
+  const start = new Date("2026-12-01T00:00:00Z"),
+    now = new Date("2026-12-02T00:00:00Z");
+  const snapshot = (content: string) => ({
+    httpStatus: content ? 200 : 503,
+    rawHtml: "",
+    extractedText: content,
+    provenance: "live_raw_html" as const,
+  });
+  const seed = (url: string, reused = false, rendered = false) =>
+    repo.recordReadingUsage({
+      readerHash: "a".repeat(64),
+      question: "overview",
+      pages: [
+        {
+          canonicalUrl: url,
+          extraction: rendered ? "context_dev_scrape" : "direct",
+          versionId: "a".repeat(32),
+          title: "Pricing",
+          observedAt: start.toISOString(),
+          quality: "complete_capture",
+          ...normalizeDocumentText(v1.content),
+          reused,
+        },
+      ],
+      createdAt: start.toISOString(),
+      bedrockAttempts: 0,
+      bedrockSuccesses: 0,
+      fetches: reused ? 0 : 1,
+    });
+  it("refreshes once under contention, compares copies, backs off and keeps the last good copy", async () => {
+    const url = "https://example.org/pricing";
+    await seed(url);
+    await seed(url + "?private=1");
+    const read = vi.fn(async () => snapshot(v2.content));
+    await checkLibrary(repo, config, { now: start, read });
+    expect(read).not.toHaveBeenCalled();
+    await Promise.all(
+      [1, 2].map(() => checkLibrary(repo, config, { now, read })),
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(await repo.library.list()).toMatchObject([
+      { versions: 2, consultations: 1, subscribers: 0, failures: 0 },
+    ]);
+    const page = verifiedPolicy(url, await repo.latestPublicPolicy(url, now));
+    if (!page) throw new Error("missing verified page");
+    expect(page.sha256).toEqual(normalizeDocumentText(v2.content).sha256);
+    expect(await repo.library.comparison(page)).toMatchObject({
+      observedAt: now.toISOString(),
+      added: expect.any(Array),
+      removed: expect.any(Array),
+    });
+    expect(
+      await repo.library.comparison({
+        ...page,
+        requestedUrl: url + "?private=1",
+      }),
+    ).toBeUndefined();
+    await repo.library.set(url, "refresh", now);
+    const report = await runPersistentMonitorCycle(repo, config, {
+      now,
+      read: async () => snapshot(""),
+    });
+    expect(report.library.failed).toBe(1);
+    expect(cycleIncomplete(report)).toBe(true);
+    expect(await repo.library.list()).toMatchObject([
+      { versions: 2, failures: 1, requested: false },
+    ]);
+    expect(await repo.library.targets(now, false)).toHaveLength(0);
+    expect(
+      await repo.library.targets(new Date(+now + 900000), false),
+    ).toHaveLength(1);
+    await repo.library.set(url, "paused", now);
+    expect(await repo.library.set(url, "refresh", now)).toBe(false);
+    expect(
+      await repo.library.targets(new Date(+now + 864000000), true),
+    ).toHaveLength(0);
+  });
+  it("does not report removed clauses when a rendered page falls back to HTML", async () => {
+    const url = "https://dynamic.example.org/terms";
+    await seed(url, false, true);
+    const read = async () => snapshot(v2.content);
+    expect((await checkLibrary(repo, config, { now, read })).failed).toBe(1);
+    expect(await repo.library.list()).toContainEqual(
+      expect.objectContaining({ url, versions: 1, failures: 1 }),
+    );
+    await repo.library.set(url, "refresh", now);
+    const request = vi.fn(async () =>
+      Response.json(
+        { markdown: { success: true, data: v2.content } },
+        { headers: { "x-credits-used": "1" } },
+      ),
+    );
+    vi.stubGlobal("fetch", request);
+    try {
+      expect(
+        (
+          await checkLibrary(
+            repo,
+            { ...config, contextDevApiKey: "mock" },
+            { now, read },
+          )
+        ).checked,
+      ).toBe(1);
+      expect(request).toHaveBeenCalledOnce();
+      expect(await repo.library.list()).toContainEqual(
+        expect.objectContaining({ url, versions: 2, failures: 0 }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      await repo.library.set(url, "paused", now);
+    }
+  });
+  it("confirms a Context change with the publisher before replacing a policy", async () => {
+    const url = "https://signal.example.org/terms";
+    await seed(url);
+    const request = vi.fn(async () =>
+      Response.json(
+        {
+          changes: {
+            requested: true,
+            success: true,
+            data: {
+              status: "changed",
+              previousScrapeAt: start.toISOString(),
+              contentHash: "b".repeat(64),
+            },
+          },
+        },
+        { headers: { "x-credits-used": "1" } },
+      ),
+    );
+    vi.stubGlobal("fetch", request);
+    try {
+      const settings = {
+        ...config,
+        contextDevApiKey: "mock",
+        flags: { ...config.flags, enableContextChanges: true },
+      };
+      await checkLibrary(repo, settings, {
+        now,
+        read: async () => snapshot(v1.content),
+      });
+      expect(request).toHaveBeenCalledOnce();
+      expect(await repo.library.list()).toContainEqual(
+        expect.objectContaining({ url, versions: 1, changed: null }),
+      );
+      const retry = new Date(+now + 300000);
+      expect(await repo.library.targets(retry, false)).toContainEqual(
+        expect.objectContaining({ url }),
+      );
+      await checkLibrary(repo, settings, {
+        now: retry,
+        read: async () => snapshot(v2.content),
+      });
+      expect(request).toHaveBeenCalledOnce();
+      expect(await repo.library.list()).toContainEqual(
+        expect.objectContaining({ url, versions: 2 }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      await repo.library.set(url, "paused", now);
+    }
+  });
+  it("shares a popular monitor without subscribing a visitor and separates both pause controls", async () => {
+    const url = "https://public.example.org/pricing";
+    await seed(url);
+    for (let i = 0; i < 4; i++) await seed(url, true);
+    const provider = {
+      getActiveMonitorCount: async () => ({ used: 0, limit: 10 }),
+      createMonitor: vi.fn(async () => ({
+        provider: "context_dev" as const,
+        providerMonitorId: "library_one",
+        webhookSecret: "whsec_example",
+        status: "active" as const,
+      })),
+      pauseMonitor: vi.fn(async () => {}),
+      resumeMonitor: vi.fn(async () => {}),
+      deleteMonitor: vi.fn(async () => {}),
+    };
+    const read = vi.fn(async () => snapshot(v2.content));
+    const opts = { now, read, provider, libraryProvider: provider };
+    await repo.updateInstanceSettings({ killSwitchActive: true });
+    await checkLibrary(repo, config, opts);
+    expect(provider.createMonitor).not.toHaveBeenCalled();
+    await repo.updateInstanceSettings({ killSwitchActive: false });
+    const report = await runPersistentMonitorCycle(repo, config, opts);
+    expect(report.library.created).toBe(1);
+    expect(provider.createMonitor).toHaveBeenCalledOnce();
+    const source = (await repo.getContextMonitorBinding(url)).sourceId;
+    if (!source) throw new Error("missing binding");
+    expect(await repo.monitoringDemand(source)).toMatchObject({
+      active: 0,
+      pinned: true,
+    });
+    expect(await repo.library.list()).toContainEqual(
+      expect.objectContaining({
+        url,
+        consultations: 5,
+        versions: 2,
+        remote: true,
+        subscribers: 0,
+      }),
+    );
+    const userId = randomUUID();
+    await pool.query(
+      "INSERT INTO users(id,email_normalized,email_verified,email_verified_at) VALUES ($1,$2,true,NOW())",
+      [userId, userId + "@example.com"],
+    );
+    const { rows } = await pool.query<{ id: string }>(
+      "INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at) VALUES ($1,$2,NOW()+INTERVAL '7 days') RETURNING id",
+      [userId, source],
+    );
+    await repo.library.set(url, "paused", now);
+    await reconcileMonitor(repo, config, url, opts);
+    expect(provider.pauseMonitor).not.toHaveBeenCalled();
+    await repo.library.set(url, "daily", now);
+    await updateSubscription({
+      repository: repo,
+      config,
+      provider,
+      userId,
+      id: rows[0]?.id ?? "",
+      action: "pause",
+    });
+    expect(provider.pauseMonitor).not.toHaveBeenCalled();
+    await reconcileMonitor(
+      repo,
+      { ...config, flags: { ...config.flags, enableBeforeYouAgree: false } },
+      url,
+      opts,
+    );
+    expect(provider.pauseMonitor).toHaveBeenCalledOnce();
+  });
+});

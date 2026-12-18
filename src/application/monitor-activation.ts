@@ -16,6 +16,8 @@ import {
   RepositoryError,
   type PostgresRepository,
   type UserSubscriptionRecord,
+  type SubscribeUserToSourceInput,
+  type SharedSourceRecord,
 } from "@/db/repository";
 import { UnsafeUrlError, validateAndNormalizePublicUrl } from "@/domain/url";
 
@@ -31,9 +33,9 @@ export interface MonitorActivationDocument {
   readonly verifyPolicy?: boolean;
 }
 
-export interface MonitorActivationSuccess {
+export interface MonitorActivationSuccess<T = UserSubscriptionRecord> {
   readonly sourceUrl: string;
-  readonly subscription: UserSubscriptionRecord;
+  readonly subscription: T;
   readonly sourceId: string;
   readonly monitorId: string | null;
   readonly monitorCreated: boolean;
@@ -64,18 +66,43 @@ export type MonitorActivationProvider = Pick<
   | "deleteMonitor"
 >;
 
-export async function activateMonitorsForUser(params: {
+interface ActivationOptions {
   readonly repository: MonitorActivationRepository;
   readonly provider: MonitorActivationProvider;
-  readonly userId: string;
   readonly appBaseUrl: string;
   readonly applicationSecret: string;
   readonly useContextChanges?: boolean;
   readonly documents: readonly MonitorActivationDocument[];
-}): Promise<{
-  readonly activated: readonly MonitorActivationSuccess[];
-  readonly failed: readonly MonitorActivationFailure[];
-}> {
+  readonly now?: Date;
+}
+
+export function activateMonitorsForUser(
+  params: ActivationOptions & { readonly userId: string },
+) {
+  return activate(params, (input) =>
+    params.repository.subscribeUserToSource({
+      ...input,
+      userId: params.userId,
+    }),
+  );
+}
+
+// The caller already holds the URL and capacity locks. Creation, reservations
+// and compensation are identical for both owners. Only the final write differs.
+export function activateLibraryMonitor(
+  params: ActivationOptions & { repository: PostgresRepository },
+) {
+  return activate(params, (input) =>
+    params.repository.bindLibraryMonitor(input),
+  );
+}
+
+async function activate<T>(
+  params: ActivationOptions,
+  save: (
+    input: Omit<SubscribeUserToSourceInput, "userId">,
+  ) => Promise<{ sharedSource: SharedSourceRecord; subscription: T }>,
+) {
   const documents = params.documents.map((document) => ({
     ...document,
     sourceUrl: validateAndNormalizePublicUrl(document.sourceUrl).canonicalUrl,
@@ -129,7 +156,7 @@ export async function activateMonitorsForUser(params: {
     }
   }
 
-  const activated: MonitorActivationSuccess[] = [];
+  const activated: MonitorActivationSuccess<T>[] = [];
   for (const { document, binding, useContextChanges } of bindings) {
     let creation: { watchToken: string; newlyReserved: boolean } | undefined;
     let providerMonitorId: string | undefined;
@@ -138,7 +165,7 @@ export async function activateMonitorsForUser(params: {
       if (binding.monitorId && binding.state === "paused") {
         await params.repository.reserveMonitorCredits(
           document.sourceUrl,
-          new Date(),
+          params.now ?? new Date(),
         );
       }
       let contextMonitorId = binding.monitorId;
@@ -175,7 +202,7 @@ export async function activateMonitorsForUser(params: {
         watchToken = `watch_${randomBytes(24).toString("hex")}`;
         const reservation = await params.repository.reserveMonitorCredits(
           document.sourceUrl,
-          new Date(),
+          params.now ?? new Date(),
           watchToken,
         );
         creation = {
@@ -209,8 +236,7 @@ export async function activateMonitorsForUser(params: {
         monitorCreated = true;
       }
 
-      const result = await params.repository.subscribeUserToSource({
-        userId: params.userId,
+      const result = await save({
         companyName: document.companyName,
         domain: document.domain,
         documentTitle: document.documentTitle,

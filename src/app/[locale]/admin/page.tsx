@@ -37,6 +37,7 @@ export default async function InstanceAdminPage({ params }: AdminPageProps) {
       initialProfile={profile}
       initialSettings={settings}
       initialSharedSources={sharedSources}
+      library={"library" in panel ? panel.library : []}
       initialAnalytics={analytics}
       readingOverview={
         <ReadingOverview

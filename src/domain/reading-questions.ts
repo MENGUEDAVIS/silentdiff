@@ -1,3 +1,4 @@
+import { asksAboutMetaAI } from "./reading-privacy";
 export const QUESTION_IDS = [
   "price",
   "renewal",
@@ -31,6 +32,10 @@ export function questionTopic(text: string): LiveQuestion {
     /\b(?:entra[iî]nement|training)\b/iu.test(text)
   )
     return chat ? "message-training" : "ai-training";
+  if (asksAboutMetaAI(text))
+    return /partag|share|vend|sell|tiers/iu.test(text)
+      ? "recipients"
+      : "data-collected";
   if (chat) return "messages";
   if (/rembours|refund/iu.test(text)) return "refund";
   if (/renouvel|reconduction|renew/iu.test(text)) return "renewal";

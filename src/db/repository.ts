@@ -1,5 +1,8 @@
+import { LibraryStore } from "./library";
 import {
   writeReadingUsage,
+  searchPublicPolicies,
+  latestPublicPolicy,
   type ReadingUsage,
   type AiUsage,
   writeAiUsage,
@@ -898,6 +901,7 @@ export class PostgresRepository {
     private readonly limits?: AppConfig["enforcedLimits"],
     private readonly db: Pick<DbPool, "query" | "withTransaction"> = pool,
   ) {
+    this.library = new LibraryStore(db);
     this.changes = new ChangeStore(db);
     this.contextChecks = new ContextCheckStore(db);
     this.monitorNotices = new MonitorNoticeStore(db);
@@ -907,6 +911,7 @@ export class PostgresRepository {
     this.sessions = new UserSessionStore(db);
   }
 
+  public readonly library: LibraryStore;
   public readonly changes: ChangeStore;
   public readonly contextChecks: ContextCheckStore;
   public readonly monitorNotices: MonitorNoticeStore;
@@ -1376,7 +1381,7 @@ export class PostgresRepository {
       throw new RepositoryError("NOT_FOUND", "Unknown source.");
   }
 
-  public async monitoringDemand(sourceId: string) {
+  public async monitoringDemand(sourceId: string, includeLibrary = true) {
     const { rows } = await this.db.query<{
       active: number;
       ended_at: Date | null;
@@ -1385,9 +1390,9 @@ export class PostgresRepository {
       `SELECT (SELECT COUNT(*)::int FROM eligible_monitor_subscriptions WHERE shared_source_id=s.id) AS active,
          (SELECT MAX(expires_at) FROM user_subscriptions
           WHERE shared_source_id=s.id AND status IN ('expired','active','expiring') AND expires_at<=NOW()) AS ended_at,
-         EXISTS (SELECT 1 FROM sources WHERE canonical_url=s.canonical_url AND visibility='public_catalogue') AS pinned
+         (EXISTS (SELECT 1 FROM sources WHERE canonical_url=s.canonical_url AND visibility='public_catalogue') OR ($2 AND EXISTS(SELECT 1 FROM library_demand WHERE url=s.canonical_url AND permanent))) AS pinned
        FROM shared_sources s WHERE s.id=$1`,
-      [sourceId],
+      [sourceId, includeLibrary],
     );
     const demand = rows[0];
     if (!demand)
@@ -2181,12 +2186,16 @@ export class PostgresRepository {
     });
   }
 
-  public reserveReadingCredits(domain: string, now: Date) {
-    // Validate the destination, but leave reference_id empty. Concurrent calls
-    // to the same publisher each need their own reservation.
+  public reserveReadingCredits(domain: string, now: Date, libraryUrl?: string) {
+    // Keep each rendering reservation independent, even for the same URL.
     publicDomain(domain);
     return this.reserveCredits({
       operation: "reading",
+      referenceId: libraryUrl
+        ? validateAndNormalizePublicUrl(libraryUrl).configFingerprint +
+          ":" +
+          randomUUID()
+        : undefined,
       credits: 1,
       periodMonth: now.toISOString().slice(0, 7),
     });
@@ -2333,6 +2342,51 @@ export class PostgresRepository {
   // User Subscriptions (transactional shared-source deduplication)
   // -------------------------------------------------------------------------
 
+  private async finishBinding(tx: DbQueryClient, token?: string) {
+    if (token) {
+      await tx.query(
+        "DELETE FROM pending_monitor_creations WHERE watch_token=$1",
+        [token],
+      );
+    }
+  }
+  async bindLibraryMonitor(input: Omit<SubscribeUserToSourceInput, "userId">) {
+    const data = parseOrThrow(
+      SubscribeUserToSourceSchema.omit({ userId: true }),
+      input,
+    );
+    const { canonicalUrl } = validateAndNormalizePublicUrl(data.sourceUrl);
+    if (
+      !data.contextMonitorId ||
+      !data.contextWatchToken ||
+      !data.contextWebhookSecretEncrypted
+    )
+      throw new RepositoryError("INVALID_INPUT", "Incomplete library binding.");
+    return this.db.withTransaction(async (tx) => {
+      const allowed = await tx.query(
+        "SELECT 1 FROM library_demand WHERE url=$1 AND permanent AND EXISTS(SELECT 1 FROM instance_settings WHERE id=1 AND NOT kill_switch_active)",
+        [canonicalUrl],
+      );
+      if (!allowed.rowCount || this.limits?.killSwitchActive)
+        throw new RepositoryError(
+          "KILL_SWITCH_ACTIVE",
+          "Library activation stopped.",
+        );
+      const result = await this.upsertSharedSourceWithClient(tx, {
+        ...data,
+        canonicalUrl,
+        contextMonitorId: data.contextMonitorId ?? null,
+        contextWatchToken: data.contextWatchToken ?? null,
+        contextWebhookSecretEncrypted:
+          data.contextWebhookSecretEncrypted ?? null,
+        status: "active",
+        checkFrequency: "daily",
+      });
+      await this.finishBinding(tx, data.contextWatchToken);
+      return { sharedSource: result.source, subscription: null };
+    });
+  }
+
   public async subscribeUserToSource(
     input: SubscribeUserToSourceInput,
   ): Promise<{
@@ -2415,12 +2469,7 @@ export class PostgresRepository {
         );
       }
 
-      if (validated.contextWatchToken) {
-        await tx.query(
-          "DELETE FROM pending_monitor_creations WHERE watch_token=$1",
-          [validated.contextWatchToken],
-        );
-      }
+      await this.finishBinding(tx, validated.contextWatchToken);
       return {
         sharedSource: upsertedSource.source,
         subscription: mapUserSubscription(subRow),
@@ -3066,6 +3115,14 @@ export class PostgresRepository {
 
   recordAiUsage(input: AiUsage): Promise<void> {
     return writeAiUsage(this.db, input);
+  }
+
+  searchPublicPolicies(url: string, terms: string, now: Date) {
+    return searchPublicPolicies(this.db, url, terms, now);
+  }
+
+  latestPublicPolicy(url: string, now: Date) {
+    return latestPublicPolicy(this.db, url, now);
   }
 
   async recordReadingUsage(input: ReadingUsage): Promise<void> {

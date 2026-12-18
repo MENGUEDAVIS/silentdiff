@@ -1,3 +1,4 @@
+import { syncLibraryPage } from "./library-monitoring";
 import {
   recordObservedDocument,
   type BaselineStore,
@@ -112,10 +113,23 @@ export async function checkSource(
 
       // Context compares Markdown. Even "unchanged" must not hide an update
       // visible in our publisher's HTML or after an interrupted earlier run.
+      const read = options.read ?? fetchPublicDocumentSafely;
       const result = await captureSource(
         source,
         state,
-        options.read,
+        async (url) => {
+          const snapshot = await read(url);
+          if (config.flags.enableBeforeYouAgree) {
+            try {
+              await syncLibraryPage(locked, url, snapshot, now, config, signal);
+            } catch {
+              console.error(
+                "Library update failed during a shared source check.",
+              );
+            }
+          }
+          return snapshot;
+        },
         options.now,
       ).catch(async (error: unknown) => {
         if (countFailure)

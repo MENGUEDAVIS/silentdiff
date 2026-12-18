@@ -1,3 +1,4 @@
+import { asksAboutMetaAI, WHATSAPP_AI_HELP } from "@/domain/reading-privacy";
 import { createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { NextResponse } from "next/server";
@@ -15,6 +16,7 @@ import {
   browserReadingOwner,
   collectSuppliedReading,
   memoryReadingStore,
+  visibleReading,
 } from "@/application/supplied-reading";
 import { readingContext } from "@/application/reading-context";
 import { answerReading } from "@/application/reading-answer";
@@ -80,9 +82,30 @@ export async function POST(request: Request) {
   if (free && (!free.success || form.getAll("prompt").length !== 1))
     return back("?status=invalid_question");
   const prompt = free?.data;
-  const question = prompt ? questionTopic(prompt) : selected.data;
-  const raw = form.getAll("link");
+
   const invalid = () => back("?status=invalid_url");
+  const stored = z
+    .uuid()
+    .safeParse(readCookieFromRequest(request, BROWSER_COOKIE));
+  const browserId = stored.success ? stored.data : randomUUID();
+  const session = await requestSession(config, { request });
+  const ref = form.get("reading");
+  const previous =
+    typeof ref === "string" && z.uuid().safeParse(ref).success && stored.success
+      ? await visibleReading(config, browserId, ref, session?.userId)
+      : undefined;
+  if (ref !== null && (!previous || form.has("link") || form.has("publisher")))
+    return invalid();
+  const topic = prompt ? questionTopic(prompt) : selected.data;
+  const question =
+    topic === "custom" &&
+    previous?.question &&
+    /^(?:et |and |what about |qu.en est.il )/iu.test(prompt ?? "")
+      ? previous.question
+      : topic;
+  const raw = previous
+    ? [previous.pages[0]?.canonicalUrl]
+    : form.getAll("link");
   if (!raw.length || raw.length > 3) return invalid();
   const slug = form.get("publisher");
   const publisher = typeof slug === "string" ? knownPublisher(slug) : null;
@@ -118,12 +141,21 @@ export async function POST(request: Request) {
     resolved.kind === "choices" && resolved.choices.length === 1
       ? resolved.choices[0]
       : undefined;
+  const metaHelp =
+    !publisher &&
+    !homeUrl.search &&
+    ["whatsapp.com", "www.whatsapp.com"].includes(homeUrl.hostname) &&
+    ["/", "/legal/privacy-policy", "/legal/privacy-policy/"].includes(
+      homeUrl.pathname,
+    ) &&
+    asksAboutMetaAI(prompt);
   const official =
     !publisher && choice && homeUrl.pathname === "/" && !homeUrl.search
       ? knownPublisher(choice.slug)
           ?.documents.filter(
             (doc) =>
               doc.region === "Global" &&
+              (!metaHelp || doc.category === "privacy") &&
               new URL(doc.url).hostname.replace(/^www\./u, "") ===
                 homeUrl.hostname.replace(/^www\./u, "") &&
               (question === "price"
@@ -140,18 +172,21 @@ export async function POST(request: Request) {
           .slice(0, 2)
           .map((doc) => doc.url)
       : undefined;
-  const stored = z
-    .uuid()
-    .safeParse(readCookieFromRequest(request, BROWSER_COOKIE));
-  const browserId = stored.success ? stored.data : randomUUID();
+  const related = metaHelp ? [WHATSAPP_AI_HELP, ...(official ?? [])] : official;
   const repository = config.demoMode ? null : getRuntimePostgresRepository();
   try {
     if ((await unavailableReadingUrls(repository, links)).size)
       return back("?status=unavailable");
-    const session = await requestSession(config, { request });
     let fetches = 0;
     const store = memoryReadingStore();
     const collected = await collectSuppliedReading({
+      previous: previous ?? undefined,
+      search: repository
+        ? (url, terms, now) => repository.searchPublicPolicies(url, terms, now)
+        : undefined,
+      lookup: repository
+        ? (url, now) => repository.latestPublicPolicy(url, now)
+        : undefined,
       context:
         repository && config.contextDevApiKey
           ? readingContext({
@@ -162,11 +197,12 @@ export async function POST(request: Request) {
             })
           : undefined,
       prompt,
+      question,
       holderId: browserId,
       ownerKey: browserReadingOwner(config, browserId, session?.userId),
       ipHash: networkHash(request, config.sessionSecret),
       rawUrl: link,
-      extraUrls: publisher ? extra : official?.length ? official : undefined,
+      extraUrls: publisher ? extra : related?.length ? related : undefined,
       regions,
       now: new Date(),
       read: (url) =>
@@ -209,6 +245,14 @@ export async function POST(request: Request) {
             });
           await store.save({
             ...reading,
+            pages: repository
+              ? await Promise.all(
+                  reading.pages.map(async (page) => ({
+                    ...page,
+                    comparison: await repository.library.comparison(page),
+                  })),
+                )
+              : reading.pages,
             question: question === "overview" ? undefined : question,
             explanation: result.explanation,
           });

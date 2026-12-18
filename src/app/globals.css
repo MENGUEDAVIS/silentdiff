@@ -2809,3 +2809,125 @@ body:has(.bya-evidence[open]) {
   color: var(--text-secondary);
   line-height: 1.55;
 }
+
+.bya-scope,
+.bya-followup {
+  min-width: 0;
+  margin-block: 1.5rem;
+  padding: clamp(14px, 3vw, 26px);
+  border: 1px solid var(--border-default);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+.bya-scope h2,
+.bya-followup h2 {
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+.bya-scope p,
+.bya-followup small {
+  margin-block: 10px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.bya-scope-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 12px;
+  margin-block: 18px;
+}
+.bya-scope label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+.bya-scope select,
+.bya-followup textarea {
+  min-width: 0;
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  padding: 10px;
+  font: inherit;
+  font-size: 1rem;
+}
+.bya-scope select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.bya-scope strong {
+  display: block;
+  color: var(--accent-text);
+  margin-bottom: 0.45rem;
+}
+
+.bya-scope strong:empty {
+  display: none;
+}
+
+.library-panel {
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.library-panel p,
+.library-panel small {
+  color: var(--text-secondary);
+  line-height: 1.55;
+  font-size: 0.92rem;
+}
+.library-panel .kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+.library-panel strong {
+  display: block;
+  font-size: 1.4rem;
+}
+.library-panel article {
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.library-actions {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+.library-panel label {
+  font-size: 0.9rem;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.library-panel input,
+.library-panel select {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px;
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  font-size: 1rem;
+}
+.bya-comparison {
+  overflow-wrap: anywhere;
+  margin-block: 0.75rem;
+}
+.bya-comparison summary {
+  cursor: pointer;
+}

@@ -160,6 +160,54 @@ export async function POST(request: Request) {
   }
   const body: unknown = await request.json().catch(() => null);
 
+  const library = z
+    .object({
+      action: z.literal("library"),
+      id: z.string().regex(/^[a-f0-9]{64}$/u),
+      operation: z.enum(["auto", "daily", "weekly", "paused", "refresh"]),
+    })
+    .strict()
+    .safeParse(body);
+  if (library.success) {
+    if (
+      auth.config.demoMode ||
+      request.headers.get("origin") !== auth.config.appBaseUrl
+    )
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+    const repo = getRuntimePostgresRepository();
+    const { id, operation } = library.data;
+    const url = await repo.library.url(id);
+    if (!url) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    try {
+      const changed = await repo.withContextMonitorLocks(
+        [url],
+        async (locked) => {
+          if (
+            operation === "refresh" &&
+            (await locked.getInstanceSettings()).killSwitchActive
+          )
+            return false;
+          return locked.library.set(url, operation, new Date());
+        },
+      );
+      if (!changed)
+        return NextResponse.json(
+          { error: "KILL_SWITCH_ACTIVE" },
+          { status: 409 },
+        );
+      if (
+        operation !== "refresh" &&
+        (await repo.getContextMonitorBinding(url)).monitorId
+      )
+        await reconcileMonitor(repo, auth.config, url);
+      return NextResponse.json({ ok: true });
+    } catch {
+      return NextResponse.json(
+        { error: "MONITOR_SYNC_PENDING" },
+        { status: 503 },
+      );
+    }
+  }
   const toggleParsed = ToggleSourceSchema.safeParse(body);
   if (toggleParsed.success) {
     const { sourceId, paused } = toggleParsed.data;

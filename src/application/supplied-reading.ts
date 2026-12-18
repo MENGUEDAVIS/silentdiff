@@ -1,6 +1,8 @@
+import { catalogueRegion } from "./before-you-agree";
+import { shareablePolicy, searchTerms } from "@/domain/reading-library";
 import type { ReadingContext } from "./reading-context";
 import { z } from "zod";
-import { readPublicHtml } from "@/adapters/public-html";
+import { readPublicHtml, compatibleReadingLink } from "@/adapters/public-html";
 import type { AppConfig } from "@/config";
 import type { LiveQuestion } from "@/domain/reading-questions";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -25,6 +27,12 @@ export { READING_LIMIT };
 const used = new Map<string, number>();
 
 export interface StoredReadingPage {
+  readonly comparison?: {
+    observedAt: string;
+    removed: string[];
+    added: string[];
+  };
+  readonly reused?: boolean;
   readonly extraction?: "direct" | "context_dev_scrape";
   readonly versionId: string;
   readonly requestedUrl?: string;
@@ -99,7 +107,7 @@ function summarizeByRegion(
 ) {
   const groups = new Map<string, SuppliedPage[]>();
   for (const page of pages) {
-    const key = page.region ?? "";
+    const key = page.region ?? "Global";
     const group = groups.get(key) ?? [];
     if (page.quality === "complete_capture" && page.normalizedText)
       group.push(page);
@@ -112,7 +120,7 @@ function summarizeByRegion(
 }
 
 export function groupedFindings(reading: StoredReading) {
-  const regions = new Set(reading.pages.map((page) => page.region ?? ""));
+  const regions = new Set(reading.pages.map((page) => page.region ?? "Global"));
   if (regions.size > 1) return summarizeByRegion(reading.pages, reading.prompt);
   return [
     { region: reading.pages[0]?.region ?? "", findings: reading.findings },
@@ -239,7 +247,7 @@ function singleRegionFindings(
   pages: readonly StoredReadingPage[],
   prompt?: string,
 ) {
-  if (new Set(pages.map((p) => p.region ?? "")).size !== 1) return [];
+  if (new Set(pages.map((p) => p.region ?? "Global")).size !== 1) return [];
   return summarizeByRegion(pages, prompt)[0]?.findings ?? [];
 }
 
@@ -259,7 +267,16 @@ export function reserveAnonymousReading(
   return true;
 }
 
-function titleFrom(text: string, url: string): string {
+function titleFrom(text: string, url: string, heading?: string): string {
+  const { hostname, pathname } = new URL(url);
+  if (hostname === "x.com" || hostname === "www.x.com") {
+    if (pathname === "/") return "X";
+    if (/^\/(?:[a-z]{2}\/)?privacy\/?$/u.test(pathname))
+      return "X · Privacy Policy";
+    if (/^\/(?:[a-z]{2}\/)?tos\/?$/u.test(pathname))
+      return "X · Terms of Service";
+  }
+  if (heading) return heading.slice(0, 512);
   const line = text
     .split("\n")
     .map((item) => item.trim())
@@ -267,8 +284,45 @@ function titleFrom(text: string, url: string): string {
   return line || new URL(url).hostname;
 }
 
+const libraryRow = z.object({
+  sha256: z.string(),
+  normalizedText: z.string(),
+  title: z.string(),
+  language: z.string().nullable(),
+  observedAt: z.date(),
+});
+export function verifiedPolicy(
+  url: string,
+  row: unknown,
+  region?: string,
+): StoredReadingPage | null {
+  const parsed = libraryRow.safeParse(row);
+  if (!parsed.success || !shareablePolicy(url)) return null;
+  const { sha256, observedAt, language, ...fields } = parsed.data;
+  const valid = savedPage.safeParse({
+    ...fields,
+    canonicalUrl: url,
+    requestedUrl: url,
+    region,
+    language: language ?? undefined,
+    sha256,
+    observedAt: observedAt.toISOString(),
+    quality: "complete_capture",
+    versionId: readingVersion(url, sha256),
+  });
+  return valid.success ? { ...valid.data, reused: true } : null;
+}
+
 export async function collectSuppliedReading(input: {
+  readonly previous?: StoredReading;
+  readonly search?: (
+    url: string,
+    terms: string,
+    now: Date,
+  ) => Promise<readonly string[]>;
+  readonly lookup?: (url: string, now: Date) => Promise<unknown>;
   readonly prompt?: string;
+  readonly question?: LiveQuestion | "overview";
   readonly context?: ReadingContext;
   readonly holderId: string;
   readonly ownerKey?: string;
@@ -306,10 +360,37 @@ export async function collectSuppliedReading(input: {
     return { ok: false, error: "limited" };
   const observedAt = input.now.toISOString();
   const stored: StoredReadingPage[] = [];
+  if (input.previous) {
+    if (input.ownerKey !== input.previous.ownerUserId)
+      return { ok: false, error: "invalid_url" };
+    for (const page of input.previous.pages)
+      stored.push({ ...page, reused: true });
+    queue = [];
+  }
   const seen = new Set<string>();
   for (const target of queue) {
     if (seen.has(target)) continue;
     seen.add(target);
+    if (input.lookup && shareablePolicy(target)) {
+      const page = verifiedPolicy(
+        target,
+        await input.lookup(target, input.now),
+        input.regions?.get(target) ?? catalogueRegion(target),
+      );
+      if (
+        page &&
+        (input.extraUrls ||
+          stored.length > 0 ||
+          (input.question &&
+            input.question !== "overview" &&
+            analyzeSuppliedPages([page], input.prompt).some(
+              (f) => f.questionId === input.question && f.evidence.length,
+            )))
+      ) {
+        stored.push(page);
+        continue;
+      }
+    }
     let snapshot: FetchedDocumentSnapshot;
     try {
       snapshot = await input.read(target);
@@ -329,67 +410,39 @@ export async function collectSuppliedReading(input: {
     ).canonicalUrl;
     if (url !== target && seen.has(url)) continue;
     seen.add(url);
-    const html =
-      snapshot.httpStatus === 200 &&
-      /<(?:html|head|body|main|article|p|div|section|h1)\b/i.test(
-        snapshot.rawHtml,
-      )
-        ? readPublicHtml(snapshot.rawHtml, url)
-        : null;
-    const direct = html?.body ?? snapshot.extractedText;
-    // The HTML reader discards forms, including the text of login screens.
-    const blocked =
-      html &&
-      direct.trim().length < 2000 &&
-      assessCaptureQuality(snapshot).quality === "access_restricted";
-    const local = blocked
-      ? { quality: "access_restricted" as const }
-      : assessCaptureQuality({ ...snapshot, extractedText: direct });
-    // Read only the final URL validated by the direct reader. A rejected
-    // redirect, login challenge or rate limit cannot authorize another fetch.
-    const eligible =
-      snapshot.httpStatus === 200 && local.quality !== "access_restricted";
-    const rendered =
-      eligible && !new URL(target).search
-        ? await input.context?.extract(url)
-        : null;
-    const useRendered =
-      !!rendered &&
-      (local.quality !== "complete_capture" ||
-        preferRenderedText(
-          direct,
-          rendered,
-          input.context?.question ?? "overview",
-          input.prompt,
-        ));
-    const extractedText = useRendered ? rendered : direct;
-    const quality = useRendered ? "complete_capture" : local.quality;
-    const normalized = normalizeDocumentText(
-      quality === "complete_capture" ? extractedText : "",
-    );
-    stored.push({
-      extraction: useRendered ? "context_dev_scrape" : "direct",
-      versionId: readingVersion(url, normalized.sha256),
-      requestedUrl: target,
-      canonicalUrl: url,
-      region: input.regions?.get(target),
-      language: html?.language,
-      title:
-        quality === "complete_capture"
-          ? (html?.title?.slice(0, 512) ??
-            titleFrom(normalized.normalizedText, url))
-          : new URL(url).hostname,
+    const { page, html, eligible } = await extractReadingPage(
+      snapshot,
+      target,
+      url,
       observedAt,
-      quality,
-      sha256: normalized.sha256,
-      normalizedText: normalized.normalizedText,
-    });
+      input,
+    );
+    stored.push(page);
     // Checked catalogue pages never authorize adjacent documents.
     if (!input.extraUrls && stored.length === 1 && eligible) {
-      const found = new URL(target).search
-        ? []
-        : ((await input.context?.discover(url)) ?? []);
-      const links = new Set([...found, ...(html?.links ?? [])]);
+      const source = new URL(url);
+      const canSearch = !new URL(target).search && !source.search;
+      const archived = canSearch
+        ? (
+            (await input.search?.(
+              url,
+              searchTerms(input.question ?? "overview"),
+              input.now,
+            )) ?? []
+          ).filter((candidate) => {
+            const page = new URL(candidate);
+            return (
+              page.origin === source.origin &&
+              shareablePolicy(candidate) &&
+              compatibleReadingLink(source, page)
+            );
+          })
+        : [];
+      const found =
+        !canSearch || archived.length >= 2
+          ? []
+          : ((await input.context?.discover(url)) ?? []);
+      const links = new Set([...archived, ...found, ...(html?.links ?? [])]);
       for (const linked of links) {
         if (queue.length === 3) break;
         if (!seen.has(linked)) queue.push(linked);
@@ -406,4 +459,78 @@ export async function collectSuppliedReading(input: {
   };
   await input.store.save(reading);
   return { ok: true, reading };
+}
+
+export async function extractReadingPage(
+  snapshot: FetchedDocumentSnapshot,
+  target: string,
+  url: string,
+  observedAt: string,
+  input: {
+    context?: ReadingContext;
+    question?: LiveQuestion | "overview";
+    prompt?: string;
+    regions?: ReadonlyMap<string, string>;
+    preferRendered?: boolean;
+  } = {},
+) {
+  const html =
+    snapshot.httpStatus === 200 &&
+    /<(?:html|head|body|main|article|p|div|section|h1)\b/i.test(
+      snapshot.rawHtml,
+    )
+      ? readPublicHtml(snapshot.rawHtml, url)
+      : null;
+  const direct = html?.body ?? snapshot.extractedText;
+  // The HTML reader discards forms, including the text of login screens.
+  const blocked =
+    html &&
+    direct.trim().length < 2000 &&
+    assessCaptureQuality(snapshot).quality === "access_restricted";
+  const local = blocked
+    ? { quality: "access_restricted" as const }
+    : assessCaptureQuality({ ...snapshot, extractedText: direct });
+  // Read only the final URL validated by the direct reader. A rejected
+  // redirect, login challenge or rate limit cannot authorize another fetch.
+  const eligible =
+    snapshot.httpStatus === 200 && local.quality !== "access_restricted";
+  const rendered =
+    eligible && !new URL(target).search
+      ? await input.context?.extract(url)
+      : null;
+  const useRendered =
+    !!rendered &&
+    (input.preferRendered ||
+      local.quality !== "complete_capture" ||
+      preferRenderedText(
+        direct,
+        rendered,
+        input.question ?? input.context?.question ?? "overview",
+        input.prompt,
+      ));
+  const extractedText = useRendered ? rendered : direct;
+  const quality = useRendered ? "complete_capture" : local.quality;
+  const normalized = normalizeDocumentText(
+    quality === "complete_capture" ? extractedText : "",
+  );
+  const page: StoredReadingPage = {
+    extraction: useRendered ? "context_dev_scrape" : "direct",
+    versionId: readingVersion(url, normalized.sha256),
+    requestedUrl: target,
+    canonicalUrl: url,
+    region:
+      input.regions?.get(target) ??
+      catalogueRegion(url) ??
+      catalogueRegion(target),
+    language: html?.language,
+    title:
+      quality === "complete_capture"
+        ? titleFrom(normalized.normalizedText, url, html?.title)
+        : new URL(url).hostname,
+    observedAt,
+    quality,
+    sha256: normalized.sha256,
+    normalizedText: normalized.normalizedText,
+  };
+  return { page, html, eligible };
 }

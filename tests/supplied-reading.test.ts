@@ -396,3 +396,64 @@ it("prioritizes concrete uses after a long introduction, including negative stat
     ).toBe(use);
   }
 });
+
+it("ranks concrete purposes above a landing slogan and preserves the exact X wording", async () => {
+  const slogan = "We use your data to make ‎>x<‎ better";
+  const advertising =
+    "We use your information to provide our advertising and sponsored content services subject to your settings, which helps make ads on X more relevant to you.";
+  const training =
+    "We may use the information we collect and publicly available information to help train our machine learning or artificial intelligence models for the purposes outlined in this policy.";
+  const url = "https://x.com/en/privacy";
+  const result = await collectSuppliedReading({
+    holderId: "x",
+    ipHash: "x",
+    now: new Date(),
+    rawUrl: "https://x.com/",
+    extraUrls: [url],
+    store: memoryReadingStore(),
+    reserve: () => true,
+    question: "data-collected",
+    read: async (target) => {
+      const body =
+        target === url
+          ? [slogan, advertising, training].join("\n")
+          : "We use your information to provide our services. ".repeat(5);
+      return {
+        ...snapshot(
+          body,
+          `<main><h1>${target === url ? "‎>x<‎ Privacy Policy" : "Happening now."}</h1><p>${body}</p></main>`,
+        ),
+        finalUrl: target,
+      };
+    },
+  });
+  if (!result.ok) throw new Error("Expected a reading");
+  expect(result.reading.pages.map((p) => p.title)).toEqual([
+    "X",
+    "X · Privacy Policy",
+  ]);
+  const item = result.reading.findings.find(
+    (f) => f.questionId === "data-collected",
+  );
+  expect(item?.summary).toEqual({
+    kind: "data_uses",
+    uses: ["advertising", "training"],
+  });
+  expect(item?.evidence.map((e) => e.excerpt)).toEqual([advertising, training]);
+  for (const text of [
+    slogan,
+    training.replace("may use", "may not use"),
+    training + " Only if you opt in.",
+  ]) {
+    const finding = analyzeSuppliedPages([
+      { ...page(text), canonicalUrl: url },
+    ]).find((f) => f.questionId === "data-collected");
+    expect(finding?.summary).toBeNull();
+    if (text === slogan) expect(finding?.evidence).toEqual([]);
+  }
+  expect(
+    analyzeSuppliedPages([page(training)]).find(
+      (f) => f.questionId === "data-collected",
+    )?.summary,
+  ).toBeNull();
+});

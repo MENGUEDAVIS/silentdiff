@@ -203,3 +203,34 @@ it("meters a rejected Bedrock answer about chats without exposing the prompt in 
   });
   expect(result).toEqual({ attempts: 1 });
 });
+
+it("rejects an old affirmative explanation after a policy switches to a prohibition", async () => {
+  const initial =
+    "We use your information to personalize advertising and promotions across our services.";
+  const changed =
+    "We do not use your information to personalize advertising and promotions across our services.";
+  const original = {
+    language: "fr",
+    text: "Vos informations servent à personnaliser les publicités et les promotions.",
+    citations: [0],
+  };
+  const run = async (text: string, answer = original) =>
+    answerReading(
+      await read(text),
+      "data-collected",
+      "fr",
+      config,
+      async () => true,
+      async () => reply(answer),
+    );
+  expect((await run(initial)).explanation?.evidence[0]?.excerpt).toBe(initial);
+  expect((await run(changed)).explanation).toBeUndefined();
+  expect(
+    (
+      await run(changed, {
+        ...original,
+        text: "Vos informations ne servent pas à personnaliser les publicités et les promotions.",
+      })
+    ).explanation?.evidence[0]?.excerpt,
+  ).toBe(changed);
+});

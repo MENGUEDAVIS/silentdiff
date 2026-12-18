@@ -50,9 +50,17 @@ The form lives at /{locale}/before-you-agree/lecture. Results use an opaque rece
 
 Public stable URLs may be indexed: `/before-you-agree` and `/before-you-agree/atelier-lumen`. Query filters and other company sheets are `noindex`.
 
+## Countries and special cases
+
+A policy can give customers in one country a different refund period, or set rules for business accounts. The reader looks for explicit names and headings in English and French. It shows the original words, including the relevant heading. A mention of a country alone does not establish residence or determine which law applies. Users can compare two countries and filter the passages by situation in their browser. There is no IP-based country lookup.
+
+A follow-up uses the original copies after checking the browser and account that opened the reading. It counts against the same request allowance. The follow-up cannot add pages. Use a fresh reading to check a newer version.
+
 ## Storage and rollback
 
-Run `pnpm db:migrate` before enabling the feature. Migration `0020_reading_usage.sql` stores the latest complete text and checksum per URL, with query strings omitted from the displayed address. A failed read increments the attempt counter without erasing an earlier capture. Browser hashes, question totals and pages are kept separately. There is no account link, subscription or automatic refresh. A watch pause has no effect. The global stop blocks new fetches. The admin panel reports lifetime totals. The dashboard separates confirmed Context.dev credits from pending reservations. PostgreSQL storage is independent of these credits. AWS charges are separate.
+Run `pnpm db:migrate` before enabling the feature. Migration `0020_reading_usage.sql` stores the latest complete text and checksum per URL, with query strings omitted from the displayed address. A failed read increments the attempt counter without erasing an earlier capture. Browser hashes, question totals and pages are kept separately. Personal watches are independent of library checks. The global stop blocks new fetches. The admin panel reports lifetime totals. The dashboard separates confirmed Context.dev credits from pending reservations. PostgreSQL storage is independent of these credits. AWS charges are separate.
+
+Migration `0022_reading_versions.sql` adds versions and a PostgreSQL full-text index for eligible public policy paths. The index uses overlapping sections and bilingual topic terms. A confirmed reading can reuse a verified copy for 24 hours. Reuse does not change its capture date. Only pages read after the migration enter the version index. A URL with a query string or an unrecognized private path is excluded from shared lookup. Selecting documents in the catalogue restricts reading to those documents. A direct URL permits up to two related pages. A comparison never subscribes a reader.
 
 Migration `0017_clause_feedback.sql` stores short error reports outside demo mode. The table has no email and no account id. Demo mode keeps the rate limit in memory and does not write the database.
 
@@ -69,3 +77,9 @@ pnpm dev
 Open `http://localhost:3000/fr/before-you-agree/atelier-lumen?offer=lumen-plus`. Leave the provider keys empty. The sheet must show the annual charge, the automatic renewal, the conflicting refund passages and the earlier 14-day copy.
 
 This summary is not legal advice.
+
+### Shared policy checks
+
+With migration `0023_library_watches.sql`, a confirmed complete reading of an eligible public URL enrolls the document independently of any account. Earlier archives enter on their next eligible capture. The worker considers up to eight library entries per cycle. Automatic checks run daily for the first week and weekly thereafter. Catalogue documents with a known region and documents read at least five times qualify for daily monitoring. Admins can choose a daily or weekly schedule, request a check, or pause library checks. A separate personal watch or catalogue requirement may keep the same monitor active.
+
+Where capacity and credit reservations permit, priority documents share one Context.dev monitor per URL. Periodic checks can use Context Changes. A signal alone cannot replace the archived text. A complete publisher capture updates the search index and the previous version remains available for comparison. The comparison date records when SilentDiff observed a difference. On failure the worker retains the copy and retries after 15 minutes, an hour, then daily. The 24-hour reuse limit still applies. Pausing library checks does not block a new reading.

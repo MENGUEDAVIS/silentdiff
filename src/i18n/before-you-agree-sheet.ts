@@ -35,6 +35,9 @@ const fr = {
   questionPrivacy: "Ne donnez ni noms, ni coordonnées, ni messages privés.",
   invalidQuestion:
     "Posez une question de 5 à 280 caractères, sans lien ni coordonnées.",
+  noMeta:
+    "Les pages lues ne précisent pas ce que Meta AI fait de vos données. Les règles générales de WhatsApp ne permettent pas de le déduire.",
+  metaHelp: "Lire la fiche de WhatsApp sur Meta AI",
   noTraining:
     "Je n’ai trouvé aucun passage qui précise si vos discussions servent à entraîner des modèles d’IA. Le chiffrement des messages ne suffit pas à répondre à cette question.",
   question: "Que voulez-vous savoir ?",
@@ -46,10 +49,10 @@ const fr = {
   archive:
     "Après confirmation, Context.dev peut recevoir le domaine et les liens publics pour trouver et lire les conditions. Votre question reste hors de cette recherche. Amazon Bedrock peut recevoir la question et des extraits. SilentDiff archive les pages sans les relier à votre compte et utilise un code pour compter chaque navigateur une seule fois.",
   catalogueConsent:
-    "J’autorise la lecture des pages sélectionnées, sans activer de suivi.",
+    "J’autorise la lecture des pages sélectionnées, qui pourront être conservées et revérifiées sans m’abonner.",
   required: "(Obligatoire)",
   linkConsent:
-    "J’autorise SilentDiff à lire cette page publique et jusqu’à deux pages juridiques liées du même site. Aucun suivi ne sera créé.",
+    "J’autorise SilentDiff à lire cette page publique et jusqu’à deux pages du même service sur ses conditions, ses tarifs ou la confidentialité. La bibliothèque peut conserver ces pages et les revérifier sans m’abonner.",
   readSelection: "Lire ma sélection",
   readLink: "Lire cette page",
   world: "Monde",
@@ -121,6 +124,9 @@ const en: typeof fr = {
   questionPrivacy: "Leave out names, contact details and private messages.",
   invalidQuestion:
     "Ask a question in 5 to 280 characters, without links or contact details.",
+  noMeta:
+    "The pages reviewed do not say what Meta AI does with your data. WhatsApp’s general rules alone cannot answer this question.",
+  metaHelp: "Read WhatsApp’s guide to Meta AI",
   noTraining:
     "I found no passage stating whether your chats are used to train AI models. Message encryption alone cannot answer that question.",
   question: "What would you like to know?",
@@ -132,10 +138,10 @@ const en: typeof fr = {
   archive:
     "After confirmation, Context.dev may receive the domain and public links to find and read the terms. Your question stays out of that search. Amazon Bedrock may receive your question and excerpts. SilentDiff archives pages without linking them to your account and uses a code to count each browser once.",
   catalogueConsent:
-    "I want to read the selected pages without starting a watch.",
+    "Read the selected pages. The library may store and recheck them without subscribing me.",
   required: "(Required)",
   linkConsent:
-    "I agree to SilentDiff reading this public page and up to two related legal pages on the same website. No watch will start.",
+    "I agree to SilentDiff reading this public page and up to two related terms, pricing or privacy pages from the same service. The library may store and recheck these pages without subscribing me.",
   readSelection: "Read selected pages",
   readLink: "Read this page",
   world: "Worldwide",

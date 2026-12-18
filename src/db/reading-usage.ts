@@ -1,3 +1,6 @@
+import { catalogueRegion } from "@/application/before-you-agree";
+import { validateAndNormalizePublicUrl } from "@/domain/url";
+import { shareablePolicy } from "@/domain/reading-library";
 import { createHash } from "node:crypto";
 import type { StoredReadingPage } from "@/application/supplied-reading";
 import type { DbQueryClient } from "@/db/pool";
@@ -71,10 +74,27 @@ export async function writeReadingUsage(
   for (const canonicalUrl of [...pages.keys()].sort()) {
     const page = pages.get(canonicalUrl);
     if (!page) throw new Error("Missing reading page.");
-    const url = new URL(canonicalUrl);
-    const complete = page.quality === "complete_capture";
-    await tx.query(
-      `INSERT INTO reading_pages AS p
+    if (page.reused) {
+      await tx.query(
+        "UPDATE library_watches SET consultations=consultations+1,last_read=greatest(last_read,$2) WHERE url_hash=$1",
+        [pageKey(canonicalUrl), input.createdAt],
+      );
+      continue;
+    }
+    await writeReadingPage(tx, page, input.createdAt, true);
+  }
+}
+export async function writeReadingPage(
+  tx: DbQueryClient,
+  page: StoredReadingPage,
+  at: string,
+  visitor: boolean,
+) {
+  const { canonicalUrl } = page;
+  const url = new URL(canonicalUrl);
+  const complete = page.quality === "complete_capture";
+  await tx.query(
+    `INSERT INTO reading_pages AS p
         (url_hash, display_url, attempts, captures, captured_at, sha256, normalized_text)
        VALUES ($1, $2, 1, $3, $4, $5, $6)
        ON CONFLICT (url_hash) DO UPDATE SET
@@ -84,16 +104,120 @@ export async function writeReadingUsage(
                        THEN excluded.sha256 ELSE p.sha256 END,
          normalized_text = CASE WHEN p.captured_at IS NULL OR excluded.captured_at > p.captured_at
                                 THEN excluded.normalized_text ELSE p.normalized_text END`,
+    [
+      pageKey(canonicalUrl),
+      url.origin + url.pathname,
+      complete ? 1 : 0,
+      complete ? at : null,
+      complete ? page.sha256 : null,
+      complete ? page.normalizedText : null,
+    ],
+  );
+  if (
+    complete &&
+    shareablePolicy(canonicalUrl) &&
+    (!page.requestedUrl || page.requestedUrl === canonicalUrl)
+  ) {
+    const version = await tx.query(
+      `INSERT INTO reading_versions AS v
+       (url_hash,sha256,normalized_text,title,language,captured_at)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (url_hash,sha256) DO UPDATE SET captured_at=excluded.captured_at,
+       title=excluded.title, language=excluded.language
+       WHERE v.captured_at < excluded.captured_at RETURNING sha256`,
       [
-        createHash("sha256").update(canonicalUrl).digest("hex"),
-        url.origin + url.pathname,
-        complete ? 1 : 0,
-        complete ? input.createdAt : null,
-        complete ? page.sha256 : null,
-        complete ? page.normalizedText : null,
+        pageKey(canonicalUrl),
+        page.sha256,
+        page.normalizedText,
+        page.title,
+        page.language ?? null,
+        page.observedAt,
+      ],
+    );
+    if (version.rowCount)
+      await tx.query(
+        `INSERT INTO reading_sections(url_hash,sha256,position,terms)
+          SELECT url_hash,sha256,n,to_tsvector('simple',substring(normalized_text FROM n FOR 8192))
+          FROM reading_versions CROSS JOIN LATERAL generate_series(1,length(normalized_text),8128) n
+          WHERE url_hash=$1 AND sha256=$2
+          AND NOT EXISTS (SELECT 1 FROM reading_sections WHERE url_hash=$1 AND sha256=$2)
+          ON CONFLICT DO NOTHING`,
+        [pageKey(canonicalUrl), page.sha256],
+      );
+    const region = catalogueRegion(canonicalUrl);
+    const { configFingerprint } = validateAndNormalizePublicUrl(canonicalUrl);
+    await tx.query(
+      `INSERT INTO library_watches AS w
+       (url_hash,url,fingerprint,curated,region,first_seen,last_read,checked_at,content_hash,consultations,rendered)
+       VALUES ($1,$2,$3,$4,$5,$6,$6,$6,$7,$8,$9)
+       ON CONFLICT(url_hash) DO UPDATE SET
+       consultations=w.consultations+excluded.consultations,
+       last_read=CASE WHEN $8>0 THEN greatest(w.last_read,excluded.last_read) ELSE w.last_read END,
+       checked_at=greatest(w.checked_at,excluded.checked_at),
+       failures=CASE WHEN excluded.checked_at>=w.checked_at THEN 0 ELSE w.failures END,
+       retry_at=CASE WHEN excluded.checked_at>=w.checked_at THEN NULL ELSE w.retry_at END,
+       rendered=CASE WHEN excluded.checked_at>w.checked_at THEN excluded.rendered ELSE w.rendered END,
+ previous_hash=CASE WHEN excluded.checked_at>w.checked_at AND w.rendered<>excluded.rendered THEN NULL WHEN excluded.checked_at>w.checked_at AND w.content_hash<>excluded.content_hash THEN w.content_hash ELSE w.previous_hash END,
+       changed_at=CASE WHEN excluded.checked_at>w.checked_at AND w.rendered<>excluded.rendered THEN NULL WHEN excluded.checked_at>w.checked_at AND w.content_hash<>excluded.content_hash THEN excluded.checked_at ELSE w.changed_at END,
+       content_hash=CASE WHEN excluded.checked_at>w.checked_at THEN excluded.content_hash ELSE w.content_hash END`,
+      [
+        pageKey(canonicalUrl),
+        canonicalUrl,
+        configFingerprint,
+        region !== undefined,
+        region ?? null,
+        at,
+        page.sha256,
+        visitor ? 1 : 0,
+        page.extraction === "context_dev_scrape",
       ],
     );
   }
+}
+function pageKey(url: string) {
+  return createHash("sha256").update(url).digest("hex");
+}
+
+export async function searchPublicPolicies(
+  db: DbQueryClient,
+  url: string,
+  terms: string,
+  now: Date,
+) {
+  const origin = new URL(url).origin;
+  const result = await db.query<{ display_url: unknown }>(
+    `SELECT p.display_url
+ FROM reading_sections s JOIN reading_versions v USING(url_hash,sha256)
+ JOIN reading_pages p USING(url_hash,sha256)
+ CROSS JOIN websearch_to_tsquery('simple',$1) q
+ WHERE starts_with(p.display_url,$2) AND p.display_url<>$3 AND s.terms @@ q
+ AND v.captured_at BETWEEN $4::timestamptz - interval '24 hours' AND $4::timestamptz
+ GROUP BY p.display_url ORDER BY max(ts_rank(s.terms,q)) DESC,p.display_url LIMIT 6`,
+    [terms, origin + "/", url, now.toISOString()],
+  );
+  return result.rows.flatMap(({ display_url }) =>
+    typeof display_url === "string" &&
+    URL.canParse(display_url) &&
+    new URL(display_url).origin === origin &&
+    shareablePolicy(display_url)
+      ? [display_url]
+      : [],
+  );
+}
+export async function latestPublicPolicy(
+  db: DbQueryClient,
+  url: string,
+  now: Date,
+): Promise<unknown> {
+  if (!shareablePolicy(url)) return null;
+  const result = await db.query(
+    `SELECT v.sha256, v.normalized_text AS "normalizedText", v.title,
+ v.language, v.captured_at AS "observedAt" FROM reading_versions v
+ JOIN reading_pages p ON p.url_hash=v.url_hash AND p.sha256=v.sha256
+ WHERE v.url_hash=$1 AND p.display_url=$2 AND v.captured_at BETWEEN $3::timestamptz - interval '24 hours' AND $3::timestamptz`,
+    [pageKey(url), url, now.toISOString()],
+  );
+  return result.rows[0] ?? null;
 }
 
 export async function readReadingUsage(db: DbQueryClient) {
@@ -133,7 +257,7 @@ export async function readReadingUsage(db: DbQueryClient) {
     SELECT count(*)::int AS calls,
       coalesce(sum(credits_actual) FILTER (WHERE status='settled'),0)::int AS used,
       coalesce(sum(credits_reserved) FILTER (WHERE status='reserved'),0)::int AS reserved
-    FROM budget_ledger WHERE operation='reading' AND status <> 'refunded'`);
+    FROM budget_ledger WHERE operation='reading' AND reference_id IS NULL AND status <> 'refunded'`);
   const context = credits.rows[0];
   if (!context) throw new Error("Missing reading credit totals.");
   const pages = await db.query<{

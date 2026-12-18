@@ -134,9 +134,9 @@ const fr: BeforeYouAgreeCopy = {
   unknownName: "Ce service ne figure pas dans le catalogue.",
   unknownUrl: "Ce lien n’est pas encore dans les documents lus.",
   readOffer:
-    "Aucun compte n’est demandé. Après confirmation, SilentDiff ouvre cette page publique et vous montre ce que le texte change pour vous : le prix, le renouvellement, le remboursement et les données, avec la phrase d’origine. Quatre lectures sont possibles depuis ce navigateur, et quatre depuis le même réseau. Aucun suivi n’est créé. Si la page ne livre pas de texte, nous le disons.",
+    "Aucun compte n’est demandé. Après confirmation, SilentDiff ouvre cette page publique et vous montre ce que le texte change pour vous : le prix, le renouvellement, le remboursement et les données, avec la phrase d’origine. Quatre lectures sont possibles depuis ce navigateur, et quatre depuis le même réseau. Notre bibliothèque peut revérifier la page sans vous abonner. Si la page ne livre pas de texte, nous le disons.",
   readConsent:
-    "Je demande la lecture de cette page publique. Ne pas créer de suivi.",
+    "Je demande la lecture de cette page publique. La bibliothèque peut la conserver et la revérifier sans m’abonner.",
   readSubmit: "Lire cette page",
   readSignIn:
     "Connectez-vous pour lancer la lecture. Le lien n’est pas ouvert avant votre confirmation.",
@@ -145,9 +145,9 @@ const fr: BeforeYouAgreeCopy = {
   readEmpty:
     "La page n’a pas fourni de texte exploitable. Aucune clause n’a été déduite.",
   passagesLead:
-    "Voici les passages à lire. Le texte ne permet pas une conclusion plus courte.",
+    "Ces passages abordent le sujet, mais ils ne suffisent pas pour répondre avec certitude.",
   suppliedDisclaimer:
-    "Cette lecture reflète les pages récupérées pour vous. Elle ne constitue pas un avis juridique. Le suivi n’a pas été activé.",
+    "Cette lecture reflète les pages récupérées pour vous. Elle ne constitue pas un avis juridique. Cette lecture ne vous abonne à aucune alerte.",
   choosePublisher:
     "Plusieurs éditeurs correspondent. Choisissez le bon avant de continuer.",
   chooseOffer:
@@ -165,7 +165,7 @@ const fr: BeforeYouAgreeCopy = {
   watching: "Déjà suivi",
   confirmWatch: "Confirmer le suivi",
   watchNote:
-    "Ouvrir cette fiche ne crée pas de suivi. Cochez les pages, puis confirmez. Un refus laisse la lecture disponible.",
+    "Ouvrir cette fiche ne vous abonne pas aux alertes. Cochez les pages, puis confirmez. Un refus laisse la lecture disponible.",
   watchDemoLimit:
     "Dans la démo, aucune page n’est relue chez l’éditeur et aucun e-mail n’est envoyé. Le suivi reste dans cet espace jusqu’au redémarrage.",
   watchOutsideDemo:
@@ -191,7 +191,7 @@ const fr: BeforeYouAgreeCopy = {
   privateBody:
     "Collez le lien public d’une page. Rien n’est ouvert tant que vous n’avez pas confirmé, et aucun compte n’est demandé. La lecture montre ce que ces conditions changent pour vous. Quatre demandes depuis ce navigateur, et quatre depuis le même réseau.",
   privateConsent:
-    "Je demande la lecture de cette page publique. Ne pas créer de suivi.",
+    "Je demande la lecture de cette page publique. La bibliothèque peut la conserver et la revérifier sans m’abonner.",
   privateSubmit: "Lire cette page",
   privateNotCollected:
     "Cette adresse n’est pas dans les documents autorisés. Aucune collecte n’a été lancée et l’adresse n’est pas conservée.",
@@ -325,8 +325,9 @@ const en: BeforeYouAgreeCopy = {
   unknownName: "No approved publisher matches this search.",
   unknownUrl: "This link is not in the pages already read.",
   readOffer:
-    "No account is required. After you confirm, SilentDiff opens this public page and shows what the text would change for you: price, renewal, refunds and data, with the original sentence. Four readings are available from this browser, and four from the same network. No watch is created. If the page returns no text, we say so.",
-  readConsent: "Read this public page. Do not create a watch.",
+    "No account is required. After you confirm, SilentDiff opens this public page and shows what the text would change for you: price, renewal, refunds and data, with the original sentence. Four readings are available from this browser, and four from the same network. Our library may recheck the page without subscribing you. If the page returns no text, we say so.",
+  readConsent:
+    "Read this public page. The library may store and recheck it without subscribing me.",
   readSubmit: "Read this page",
   readSignIn:
     "Sign in to start the reading. The link is not opened before you confirm.",
@@ -334,9 +335,9 @@ const en: BeforeYouAgreeCopy = {
     "Four readings are available from this browser or this network. That limit has been reached.",
   readEmpty: "The page did not return usable text. No clause was inferred.",
   passagesLead:
-    "These are the passages to read. The wording does not support a shorter conclusion.",
+    "These passages touch on the topic but don’t fully answer your question.",
   suppliedDisclaimer:
-    "This reading reflects the pages fetched for you. It isn’t legal advice. Watching was not turned on.",
+    "This reading reflects the pages fetched for you. It isn’t legal advice. This reading does not subscribe you to alerts.",
   choosePublisher:
     "Several publishers match. Choose the right one before continuing.",
   chooseOffer:
@@ -354,7 +355,7 @@ const en: BeforeYouAgreeCopy = {
   watching: "Already watching",
   confirmWatch: "Confirm watching",
   watchNote:
-    "Opening this page does not start a watch. Tick the pages, then confirm. Saying no leaves the reading available.",
+    "Opening this page does not start a personal watch. Tick the pages, then confirm. Saying no leaves the reading available.",
   watchDemoLimit:
     "In the demo, no page is fetched from the publisher and no email is sent. The watch stays in this workspace until restart.",
   watchOutsideDemo:
@@ -378,7 +379,8 @@ const en: BeforeYouAgreeCopy = {
   privateTitle: "A personal reading",
   privateBody:
     "Paste a public link. Nothing is opened until you confirm, and no account is required. The reading shows what those terms would change for you. Four requests from this browser, and four from the same network.",
-  privateConsent: "Read this public page. Do not create a watch.",
+  privateConsent:
+    "Read this public page. The library may store and recheck it without subscribing me.",
   privateSubmit: "Read this page",
   privateNotCollected:
     "This address is not in the allowed documents. No collection was started and the address was not stored.",
@@ -519,6 +521,35 @@ export function suppliedLead(item: SuppliedFinding, locale: Locale): string {
   if (!item.summary || item.presentation !== "conclusion")
     return copy.passagesLead;
   const summary = item.summary;
+  if (summary.kind === "data_uses") {
+    const meanings =
+      locale === "fr"
+        ? {
+            personalization:
+              "X utilise les informations recueillies pour personnaliser votre fil, notamment les contenus, les publicités et les comptes suggérés.",
+            advertising:
+              "Selon vos réglages, X utilise vos informations pour adapter les publicités et les contenus sponsorisés.",
+            training:
+              "X indique aussi pouvoir utiliser les informations recueillies et des informations publiques pour entraîner ses modèles d’IA, aux fins prévues dans sa politique.",
+            shared:
+              "Meta AI peut lire ce que vous lui partagez. Vos messages personnels restent chiffrés de bout en bout.",
+            replies:
+              "Meta peut utiliser ce que vous lui envoyez pour vous répondre ou améliorer ses modèles d’IA.",
+          }
+        : {
+            personalization:
+              "X uses the information it collects to personalize the content, ads and account suggestions you see.",
+            advertising:
+              "Depending on your settings, X uses your information to tailor ads and sponsored content.",
+            training:
+              "X says it may use the information it collects and publicly available information to train its AI models for the purposes in its policy.",
+            shared:
+              "Meta AI can read what you share with it. Your personal messages remain end-to-end encrypted.",
+            replies:
+              "Meta may use what you send it to answer you or improve its AI models.",
+          };
+    return summary.uses.map((use) => meanings[use]).join(" ");
+  }
   if (summary.kind === "processor_exclusion")
     return locale === "fr"
       ? "Cette politique ne couvre pas les données que le service traite pour votre compte. Avant d’importer votre fichier clients, vérifiez dans votre contrat à quelles fins le service peut utiliser les coordonnées et combien de temps il les conserve."

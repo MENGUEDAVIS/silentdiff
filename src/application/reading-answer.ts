@@ -1,3 +1,4 @@
+import { requestedScope } from "@/domain/reading-scope";
 import { z } from "zod";
 import { converseBedrock, type AiUsageRecorder } from "@/adapters/ai-explainer";
 import type { AppConfig } from "@/config";
@@ -43,8 +44,11 @@ export async function answerReading(
   const bearer = config.awsBearerTokenBedrock;
   const skipped = { attempts: 0 };
   const finding = reading.findings.find((item) => item.questionId === question);
+  const requested = requestedScope(reading.prompt ?? "");
   // Separate jurisdictions never share a prompt. Preserve explicit conflicts.
   if (
+    requested.areas.length > 0 ||
+    requested.profiles.length > 0 ||
     !finding ||
     finding.state === "conflicting" ||
     finding.summary ||

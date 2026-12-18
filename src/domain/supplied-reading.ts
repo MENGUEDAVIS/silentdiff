@@ -1,3 +1,11 @@
+import { scopeSections, type Particular } from "./reading-scope";
+import {
+  asksAboutMetaAI,
+  privacyScore,
+  dataUse,
+  type DataUse,
+  WHATSAPP_AI_HELP,
+} from "./reading-privacy";
 import {
   OFFSET_UNIT,
   evidenceMatches,
@@ -36,6 +44,7 @@ export type SuppliedSummary =
       readonly period: "month" | "year";
     }
   | { readonly kind: "processor_exclusion" }
+  | { readonly kind: "data_uses"; readonly uses: readonly DataUse[] }
   | { readonly kind: "renews" }
   | {
       readonly kind: "refund_window";
@@ -60,7 +69,7 @@ const STRONG: Record<Exclude<QuestionId, "custom">, RegExp> = {
   refund:
     /no refunds?|non-refundable|aucun remboursement|pas remboursables?|non remboursable|(?:refund|rembours|money back).{0,100}\d{1,3}\s*(?:days?|jours?)|\d{1,3}\s*(?:days?|jours?).{0,80}(?:refund|rembours)/i,
   "data-collected":
-    /we (?:(?:may|never|do not|don['’]t) )?(?:use|process|collect|sell|share|retain|store|keep) (?:your |the |this |personal )?(?:data|information)|how we use|we collect|nous (?:ne )?(?:utilisons|traitons|collect|partageons|vendons|conservons|stockons)|nous n[’']utilisons|collect(?:e|ed|ons).{0,50}(?:data|donn[eé]e|email|information)|personal data|donn[eé]es (?:personnelles|à caractère personnel)|pour le compte de nos clients|on behalf of our customers/i,
+    /we (?:(?:also|may|never|do not|don['’]t) )?(?:use|process|collect|sell|share|retain|store|keep) (?:your |the |this |personal |your contact |that )?(?:data|information)|how we use|we collect|nous (?:ne )?(?:utilisons|traitons|collect|partageons|vendons|conservons|stockons)|nous n[’']utilisons|collect(?:e|ed|ons).{0,50}(?:data|donn[eé]e|email|information)|personal data|donn[eé]es (?:personnelles|à caractère personnel)|pour le compte de nos clients|on behalf of our customers/i,
   recipients:
     /third part|sous-traitant|(?:share|sell|disclose) (?:your |personal )?(?:data|information)|(?:partage|vend|transmet)\w{0,8} (?:(?:pas|jamais) )?vos (?:donn|informations)/i,
   "ai-training": MODEL_TRAINING,
@@ -162,6 +171,12 @@ function* sentences(text: string) {
 }
 
 function topicMatcher(question: QuestionId, prompt?: string) {
+  const meta = asksAboutMetaAI(prompt);
+  const retention =
+    question === "data-collected" &&
+    /how long|retain|keep my|combien de temps|durée|conserv/iu.test(
+      prompt ?? "",
+    );
   const terms =
     question === "custom"
       ? (prompt?.toLowerCase().match(/\p{L}{4,}/gu) ?? [])
@@ -189,7 +204,15 @@ function topicMatcher(question: QuestionId, prompt?: string) {
           .slice(0, 10)
       : [];
   return (text: string) => {
+    if (
+      retention &&
+      !/retain|keep|stor(?:e|age)|conserv|stock|durée/iu.test(text)
+    )
+      return null;
     if (question === "message-training" && !CHAT_TOPIC.test(text)) return null;
+    if (meta && question === "data-collected")
+      return privacyScore(text, true) ? { index: 0 } : null;
+    if (meta && !asksAboutMetaAI(text)) return null;
     const lower = question === "custom" ? text.toLowerCase() : "";
     return question === "custom"
       ? terms
@@ -210,16 +233,116 @@ export function preferRenderedText(
   if (question !== "overview") {
     const matches = topicMatcher(question, prompt);
     const contains = (text: string) => {
+      let best = 0;
       for (const sentence of sentences(text))
-        if (matches(sentence.text)) return true;
-      return false;
+        if (matches(sentence.text)) {
+          if (question !== "data-collected") return 1;
+          best = Math.max(
+            best,
+            privacyScore(sentence.text, asksAboutMetaAI(prompt)),
+          );
+        }
+      return best;
     };
     const local = contains(direct);
-    if (local !== contains(rendered)) return !local;
+    const remote = contains(rendered);
+    if (local !== remote) return remote > local;
   }
   return rendered.length > direct.replace(/\s+/gu, " ").length;
 }
+export function particularClauses(
+  pages: readonly (SuppliedPage & { region?: string })[],
+  question?: QuestionId,
+  prompt?: string,
+) {
+  const found: Particular[] = [];
+  for (const page of pages) {
+    const { sections } = scopeSections(page.normalizedText);
+    const region = page.region;
+    if (region && /^[A-Z]{2,3}$/u.test(region)) {
+      const relevant = analyzeSuppliedPages([page], prompt)
+        .filter((f) => !question || f.questionId === question)
+        .flatMap((f) => f.evidence)
+        .filter(
+          (e) =>
+            !sections.some(
+              (section) =>
+                e.start >= section.start &&
+                e.start < section.start + section.text.length,
+            ),
+        );
+      for (const e of relevant.slice(0, 3))
+        found.push({
+          areas: [region],
+          profiles: [],
+          heading: "",
+          start: e.start,
+          excerpt: e.excerpt,
+          title: page.title,
+          url: page.canonicalUrl,
+          topics: question ? [question] : [],
+        });
+    }
+    for (const section of sections) {
+      const text = section.heading + " " + section.text;
+      const topics = LIVE_QUESTIONS.filter((q) =>
+        topicMatcher(q, prompt)(text),
+      );
+      if (
+        question &&
+        question !== "custom" &&
+        !topics.includes(question) &&
+        !(
+          question === "data-collected" &&
+          /privacy|données|information|data|confidentialité|opt out|object to|opposer|consent/iu.test(
+            text,
+          )
+        ) &&
+        !(question === "refund" && /rembours|refund/iu.test(text))
+      )
+        continue;
+      if (!section.text) continue;
+      const areas =
+        region && /^[A-Z]{2,3}$/u.test(region)
+          ? [...new Set([region, ...section.scope.areas])]
+          : section.scope.areas;
+      const excerpt = section.text.slice(0, 1000);
+      if (
+        page.normalizedText.slice(
+          section.start,
+          section.start + excerpt.length,
+        ) !== excerpt
+      )
+        throw new Error("Unverified scope");
+      found.push({
+        ...section.scope,
+        areas,
+        heading: section.heading,
+        start: section.start,
+        excerpt,
+        title: page.title,
+        url: page.canonicalUrl,
+        topics,
+      });
+      if (found.length >= 120) return found;
+    }
+  }
+  return found;
+}
+function generalPages(pages: readonly SuppliedPage[]) {
+  return pages.map((page) => ({
+    ...page,
+    normalizedText: scopeSections(page.normalizedText).general,
+  }));
+}
 export function readingExcerpts(
+  pages: readonly SuppliedPage[],
+  question: QuestionId,
+  prompt?: string,
+) {
+  return rankExcerpts(generalPages(pages), question, prompt);
+}
+function rankExcerpts(
   pages: readonly SuppliedPage[],
   question: QuestionId,
   prompt?: string,
@@ -228,6 +351,46 @@ export function readingExcerpts(
   const merchant =
     question === "data-collected" &&
     /(?:clients?|customers?|contacts?|coordonnées)/iu.test(prompt ?? "");
+  if (question === "data-collected") {
+    const meta = asksAboutMetaAI(prompt);
+    const ranked: { score: number; evidence: Evidence }[] = [];
+    for (const page of pages) {
+      const best: typeof ranked = [];
+      for (const sentence of sentences(page.normalizedText)) {
+        if (sentence.text.length < 24 || sentence.text.length > 700) continue;
+        const match = matchText(sentence.text);
+        if (!match) continue;
+        const score =
+          merchant &&
+          /(?:pour le compte de nos clients|données (?:de nos |des )?clients|on behalf of our customers|customer data)/iu.test(
+            sentence.text,
+          )
+            ? 7
+            : privacyScore(sentence.text, meta);
+        if (
+          !score ||
+          (best.length === 12 && score <= (best[11]?.score ?? 0)) ||
+          best.some((item) => item.evidence.excerpt === sentence.text)
+        )
+          continue;
+        best.push({
+          score,
+          evidence: cite(page, question, sentence, match.index),
+        });
+        best.sort((a, b) => b.score - a.score);
+        if (best.length > 12) best.pop();
+      }
+      ranked.push(...best);
+    }
+    const seen = new Set<string>();
+    return ranked
+      .sort((a, b) => b.score - a.score)
+      .flatMap(({ evidence }) => {
+        if (seen.has(evidence.excerpt)) return [];
+        seen.add(evidence.excerpt);
+        return [evidence];
+      });
+  }
   const preferred: Evidence[] = [];
   const other: Evidence[] = [];
   for (const page of pages) {
@@ -238,18 +401,12 @@ export function readingExcerpts(
       if (!match || sentence.text.length < 24 || sentence.text.length > 700)
         continue;
       // Long policies often introduce the topic well before describing the uses.
-      const direct = merchant
-        ? /(?:pour le compte de nos clients|données (?:de nos |des )?clients|on behalf of our customers|customer data)/iu.test(
-            sentence.text,
-          )
-        : question === "messages"
-          ? /(?:encrypt|chiffr|stor(?:e|age)|retain|conserv|deliver|undelivered|read your|access|stock|livr|supprim|delet)/iu.test(
-              sentence.text,
-            ) && /[.!?]$/u.test(sentence.text)
-          : question !== "data-collected" ||
-            /^(?:we (?:may |do not |never )?(?:use|process|share|sell)|nous (?:ne |n['’])?(?:utilisons|traitons|partageons|vendons))/iu.test(
-              sentence.text,
-            );
+      const direct =
+        question !== "messages" ||
+        (/(?:encrypt|chiffr|stor(?:e|age)|retain|conserv|deliver|undelivered|read your|access|stock|livr|supprim|delet)/iu.test(
+          sentence.text,
+        ) &&
+          /[.!?]$/u.test(sentence.text));
       const group = direct ? primary : secondary;
       if (group.length < 12)
         group.push(cite(page, question, sentence, match.index));
@@ -309,8 +466,31 @@ interface Candidates {
 function result(
   questionId: QuestionId,
   candidates: Candidates,
+  allowDataSummary: boolean,
 ): SuppliedFinding {
   const first = candidates.excerpts[0];
+  if (allowDataSummary && questionId === "data-collected" && first) {
+    const uses = new Set<DataUse>();
+    const evidence = candidates.excerpts.filter((item) => {
+      if (item.versionId !== first.versionId) return false;
+      const use = dataUse(item.excerpt);
+      if (!use || uses.has(use)) return false;
+      const official =
+        use === "shared" || use === "replies"
+          ? item.canonicalUrl === WHATSAPP_AI_HELP
+          : /^https:\/\/x\.com\/(?:en\/)?privacy\/?$/u.test(item.canonicalUrl);
+      if (official) uses.add(use);
+      return official;
+    });
+    if (uses.size && evidence[0] === first)
+      return {
+        questionId,
+        state: "conditional",
+        presentation: "conclusion",
+        summary: { kind: "data_uses", uses: [...uses] },
+        evidence,
+      };
+  }
   if (
     questionId === "data-collected" &&
     first &&
@@ -363,6 +543,23 @@ export function analyzeSuppliedPages(
   pages: readonly SuppliedPage[],
   prompt?: string,
 ): SuppliedFinding[] {
+  // Only summarize broad data-use questions. A specific request (retention,
+  // resale, location, etc.) needs its own answer, even for familiar sources.
+  const broad =
+    !prompt ||
+    (/(?:comment|que font|qu[e’']est.ce|what|how).{0,60}(?:utilis|font|données|informations|data|information)/iu.test(
+      prompt,
+    ) &&
+      !/(?:durée|conserv|temps|long|retain|keep|stor|sell|vend|partag|share|advert|publicit|effac|supprim|delet|photos?|contacts?|clients?|localisation|location|age|train|entra[iî]n|si je refuse|opt out)/iu.test(
+        prompt,
+      ));
+  const withdrawn = pages.some((page) =>
+    /no longer (?:use|appl)|(?:do not|never|don['’]t) use [^.!?\n]{0,100}(?:train|personali[sz]|advertis)|(?:ne |n['’])[^.!?\n]{0,40}(?:plus|pas|jamais)[^.!?\n]{0,60}(?:entra[iî]n|modèles|personnalis)|(?:clause|section).{0,30}(?:obsolete|withdrawn|superseded)/iu.test(
+      page.normalizedText,
+    ),
+  );
+  const originals = pages;
+  pages = generalPages(pages);
   const ids: readonly QuestionId[] = prompt
     ? [...LIVE_QUESTIONS, "custom"]
     : LIVE_QUESTIONS;
@@ -379,10 +576,14 @@ export function analyzeSuppliedPages(
     "custom",
     "data-collected",
   ]);
+  if (asksAboutMetaAI(prompt)) {
+    ranked.add("ai-training");
+    ranked.add("recipients");
+  }
   for (const topic of topics) {
     if (ranked.has(topic.questionId))
       topic.candidates.excerpts.push(
-        ...readingExcerpts(pages, topic.questionId, prompt).slice(0, 3),
+        ...rankExcerpts(pages, topic.questionId, prompt).slice(0, 3),
       );
   }
   for (const page of pages) {
@@ -427,7 +628,23 @@ export function analyzeSuppliedPages(
       }
     }
   }
+  // Preserve restricted passages as quotes when no general rule was found.
+  // They are never interpreted as an unconditional answer or sent to Bedrock.
+  for (const page of originals) {
+    for (const section of scopeSections(page.normalizedText).sections) {
+      if (section.heading || section.text.length > 700) continue;
+      for (const { questionId, candidates } of topics) {
+        if (candidates.excerpts.length || questionId === "data-collected")
+          continue;
+        const match = topicMatcher(questionId, prompt)(section.text);
+        if (match)
+          candidates.excerpts.push(
+            cite(page, questionId, section, match.index),
+          );
+      }
+    }
+  }
   return topics.map(({ questionId, candidates }) =>
-    result(questionId, candidates),
+    result(questionId, candidates, broad && !withdrawn),
   );
 }

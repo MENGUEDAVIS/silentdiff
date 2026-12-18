@@ -1,3 +1,5 @@
+import { checkLibrary } from "@/application/library-monitoring";
+import type { MonitorActivationProvider } from "@/application/monitor-activation";
 import { deliverAccountMail } from "@/application/account-mail";
 import { deliverMonitorNotices } from "@/application/monitor-notices";
 import { checkSource } from "@/application/check-source";
@@ -19,6 +21,7 @@ export async function runPersistentMonitorCycle(
     now?: Date;
     refreshActive?: boolean;
     provider?: LifecycleProvider;
+    libraryProvider?: MonitorActivationProvider;
     read?: (url: string) => Promise<FetchedDocumentSnapshot>;
   } = {},
 ) {
@@ -26,7 +29,10 @@ export async function runPersistentMonitorCycle(
   const expired = await repository.expirePastDueSubscriptions(
     now.toISOString(),
   );
-  const pending = await reconcileMonitors(repository, config, options);
+  const pending = await reconcileMonitors(repository, config, {
+    ...options,
+    provider: options.provider ?? options.libraryProvider,
+  });
   const { killSwitchActive } = await repository.getInstanceSettings();
   const requested =
     options.refreshActive && !killSwitchActive
@@ -62,6 +68,11 @@ export async function runPersistentMonitorCycle(
       }
     }
   }
+  const library = await checkLibrary(repository, config, {
+    now,
+    read: options.read,
+    provider: options.libraryProvider,
+  });
   const report = await runScheduledMonitorCycle({
     nowUtc: now,
     killSwitchActive,
@@ -85,6 +96,7 @@ export async function runPersistentMonitorCycle(
     });
   return {
     ...report,
+    library,
     requested,
     webhookRetries,
     notices,

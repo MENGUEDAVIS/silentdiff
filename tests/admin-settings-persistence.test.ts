@@ -29,6 +29,7 @@ vi.mock("@/db/runtime", () => ({
     findAdminByEmail: mocks.findAdminByEmail,
     recordAiUsage: mocks.recordAiUsage,
     getAdminOverview: mocks.getAdminOverview,
+    library: { list: async () => [] },
     unconfirmedCreationCount: async () => 0,
     listMonitorTargets: async () => [],
     getInstanceSettings: mocks.getInstanceSettings,
@@ -205,6 +206,20 @@ describe("production operator access and settings", () => {
     });
   });
 
+  it("rejects a cross-origin library refresh even with the admin cookie", async () => {
+    const response = await postAdminSettings(
+      operatorRequest(undefined, {
+        method: "POST",
+        headers: { origin: "https://example.org" },
+        body: JSON.stringify({
+          action: "library",
+          operation: "refresh",
+          id: "a".repeat(64),
+        }),
+      }),
+    );
+    expect(response.status).toBe(403);
+  });
   it("reads the persisted public-signup switch for the admin panel", async () => {
     const response = await getAdminSettings(operatorRequest());
 
@@ -212,6 +227,7 @@ describe("production operator access and settings", () => {
     expect(mocks.getInstanceSettings).toHaveBeenCalledOnce();
     await expect(response.json()).resolves.toMatchObject({
       settings: { allowPublicSignups: false },
+      library: [],
     });
   });
 

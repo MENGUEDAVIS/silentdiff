@@ -22,6 +22,7 @@ export interface ReadingContext {
 // registry, never the visitor's question. Each request owns its reservation.
 export function readingContext(input: {
   apiKey: string;
+  library?: boolean;
   ledger: Ledger;
   question: LiveQuestion | "overview";
   now: () => Date;
@@ -38,6 +39,7 @@ export function readingContext(input: {
         const { reservationId } = await ledger.reserveReadingCredits(
           publicDomain(url),
           input.now(),
+          input.library ? url : undefined,
         );
         return (used) => ledger.settleWebCredits(reservationId, used);
       },
@@ -80,11 +82,24 @@ export function readingContext(input: {
           excluded: new Set([url]),
         });
         const source = new URL(url);
-        const found = candidates.find((candidate) => {
+        const found = candidates.filter((candidate) => {
           const target = new URL(candidate.officialUrl);
           return !target.search && compatibleReadingLink(source, target);
         });
-        return found ? [found.officialUrl] : [];
+        // Keep a supplemental notice alongside the main policy when available.
+        const supplemental = found.find(
+          (c, index) =>
+            index > 0 &&
+            /regional|supplement|country|jurisdiction|addendum|specific/iu.test(
+              c.officialUrl,
+            ),
+        );
+        return found[0]
+          ? [
+              found[0].officialUrl,
+              ...(supplemental ? [supplemental.officialUrl] : []),
+            ]
+          : [];
       } catch (error) {
         failure(error);
         return [];

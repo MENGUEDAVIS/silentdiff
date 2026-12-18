@@ -148,7 +148,12 @@ export async function updateSubscription(params: {
           current.sharedSourceId,
           id,
         )) === 0 &&
-        !(await repository.monitoringDemand(current.sharedSourceId)).pinned;
+        !(
+          await repository.monitoringDemand(
+            current.sharedSourceId,
+            config.flags.enableBeforeYouAgree,
+          )
+        ).pinned;
       if (!needsResume && !needsPause) return save();
       return transitionMonitor({
         repository,
