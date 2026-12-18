@@ -521,6 +521,7 @@
   align-self: center;
 }
 .proof blockquote {
+  text-wrap: pretty;
   margin: 0;
   border-top: 1px dashed #b7c6df;
   padding-top: 16px;

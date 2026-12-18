@@ -22,7 +22,7 @@ export const readingEntry = {
     frequency: "chaque année",
     home: "Que paierez-vous à la fin de l’essai ?",
     homeLead:
-      "Le prix affiché par mois peut être prélevé en une seule fois. Retrouvez le passage qui précise quand et combien vous paierez.",
+      "Le tarif est affiché au mois. Faut-il payer toute l’année d’un coup ? Retrouvez la réponse dans les conditions de l’offre.",
     homeAction: "Vérifier mes conditions",
   },
   en: {
