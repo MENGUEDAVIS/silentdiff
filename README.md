@@ -129,6 +129,12 @@ EMAIL_FROM=alerts@yourdomain.com
 
 ---
 
+## Before You Agree
+
+On [Before You Agree](./docs/before-you-agree.md), paste a public link or choose a company such as WhatsApp. Pick a question, for example “How is my data used?”, and confirm which pages to read. SilentDiff shows the original passages. Outside demo mode it archives the pages separately from accounts and watches. A paused watch does not block a reading. After confirmation, Context.dev can find and read public pages. The admin dashboard shows the credits used. Optional Bedrock explanations have their own daily limit.
+
+Set `ENABLE_BEFORE_YOU_AGREE=false` to hide the pages. Lightsail enables the reader by default. Other deployments must enable it outside demo mode. Details, limits and the five-minute local check are in [docs/before-you-agree.md](./docs/before-you-agree.md).
+
 ## Architecture
 
 ```mermaid

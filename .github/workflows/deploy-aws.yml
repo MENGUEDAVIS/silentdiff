@@ -184,6 +184,8 @@ jobs:
               SILENTDIFF_RUN_WORKER: "true",
               SILENTDIFF_IMPORT_POPULAR_SOURCES: String(secrets.SILENTDIFF_IMPORT_POPULAR_SOURCES ?? "false"),
               SILENTDIFF_RELEASE: process.env.GITHUB_SHA,
+              ENABLE_BEFORE_YOU_AGREE: String(secrets.ENABLE_BEFORE_YOU_AGREE ?? "true"),
+              BYA_BEDROCK_DAILY_CAP: String(secrets.BYA_BEDROCK_DAILY_CAP ?? "0"),
               ENABLE_AI_EXPLAINER: String(secrets.ENABLE_AI_EXPLAINER ?? "false"),
               ENABLE_CONTEXT_CHANGES: process.env.ENABLE_CONTEXT_CHANGES || String(secrets.ENABLE_CONTEXT_CHANGES ?? "false"),
               ENABLE_GLOBAL_KILL_SWITCH: String(secrets.ENABLE_GLOBAL_KILL_SWITCH ?? "false"),
@@ -204,10 +206,12 @@ jobs:
               CRON_SECRET: secrets.CRON_SECRET || "",
               CONTEXT_DEV_WEBHOOK_SECRET: secrets.CONTEXT_DEV_WEBHOOK_SECRET || "",
             };
-            if (!["true", "false"].includes(env.ENABLE_CONTEXT_CHANGES) ||
+            if (!["true", "false"].includes(env.ENABLE_BEFORE_YOU_AGREE) ||
+                !/^[0-9]+$/.test(env.BYA_BEDROCK_DAILY_CAP) ||
+                !["true", "false"].includes(env.ENABLE_CONTEXT_CHANGES) ||
                 !["true", "false"].includes(env.ENABLE_GOOGLE_OAUTH) ||
                 (env.ENABLE_GOOGLE_OAUTH === "true" && (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET))) {
-              throw new Error("Invalid Google or change detection configuration.");
+              throw new Error("Invalid reader, Google or change detection configuration.");
             }
             for (const k of Object.keys(env)) {
               if (!env[k]) delete env[k];
