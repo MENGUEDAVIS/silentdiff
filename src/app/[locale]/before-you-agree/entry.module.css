@@ -403,33 +403,182 @@
   gap: 10px;
   text-underline-offset: 0.25em;
 }
+
 .home {
-  background-color: var(--accent-soft);
-  padding-block: 44px;
+  background: var(--stage-bg);
+  color: #fff;
+  padding-block: clamp(40px, 6vw, 76px);
 }
 .home > div {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  flex-wrap: wrap;
-  gap: 24px;
+  gap: clamp(30px, 7vw, 96px);
 }
 .home h2 {
-  font-size: clamp(1.6rem, 3vw, 2.25rem);
-  letter-spacing: -0.035em;
-  line-height: 1.15;
-  margin: 8px 0;
+  font-size: clamp(2rem, 3.6vw, 3.5rem);
+  letter-spacing: -0.043em;
+  line-height: 1.08;
+  text-wrap: balance;
+  margin: 14px 0;
 }
 .home p {
-  color: var(--text-secondary);
-  margin: 0;
-  max-width: 56ch;
+  color: #f0f5ff;
+  font-size: clamp(1rem, 1.35vw, 1.13rem);
+  line-height: 1.55;
+  max-width: 46ch;
+  margin: 0 0 24px;
 }
 .home strong {
-  color: var(--accent-text);
-  font-size: 0.875rem;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-
+.home strong::before {
+  content: "";
+  width: 30px;
+  height: 2px;
+  background: #ffe783;
+}
+.home a {
+  background: white;
+  color: #143fae;
+  min-height: 48px;
+  height: auto;
+  border-radius: 12px;
+}
+.home a:hover {
+  background: #eef4ff;
+  text-decoration: none;
+}
+.home a:focus-visible {
+  outline-color: white;
+}
+.proof {
+  position: relative;
+  isolation: isolate;
+  margin: 0 10px 0 6px;
+  color: #0b111a;
+  padding: clamp(18px, 2.6vw, 34px);
+  container-type: inline-size;
+}
+.proof::before,
+.proof::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  z-index: -1;
+  background: white;
+  box-shadow: 0 12px 28px #03163430;
+}
+.proof::before {
+  z-index: -2;
+  background: #bcd1ff;
+  transform: rotate(-4deg);
+}
+.proof figcaption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #d9e1ef;
+  font-size: 1.06rem;
+}
+.proof figcaption span {
+  font-size: 0.84rem;
+  color: #475569;
+}
+.receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18% minmax(0, 1fr);
+  align-items: start;
+  padding-block: 24px;
+  text-align: center;
+  color: #475569;
+  font-size: clamp(0.85rem, 4cqi, 1rem);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.receipt b {
+  display: block;
+  margin-bottom: 6px;
+  line-height: 1;
+  font-size: min(13cqi, 3.5rem);
+  color: #0b111a;
+  letter-spacing: -0.04em;
+}
+.receipt div:last-child b,
+.receipt svg {
+  color: #1649d4;
+}
+.receipt svg {
+  width: 100%;
+  height: auto;
+  align-self: center;
+}
+.proof blockquote {
+  margin: 0;
+  border-top: 1px dashed #b7c6df;
+  padding-top: 16px;
+  line-height: 1.5;
+  font-size: clamp(1rem, 4.8cqi, 1.2rem);
+}
+.proof mark {
+  padding: 0.07em 0.08em;
+  background: linear-gradient(#ffed94, #ffed94) left 55%/100% 93% no-repeat;
+  color: inherit;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .proof[data-reveal]::before {
+    animation: unfold 0.6s ease-out;
+  }
+  .proof[data-reveal] .receipt div {
+    animation: lift 0.45s ease-out;
+  }
+  .proof[data-reveal] .receipt path {
+    stroke-dasharray: 1;
+    animation: trace 0.48s 0.3s ease-out backwards;
+  }
+  .proof[data-reveal] .receipt div:last-child {
+    animation-delay: 0.65s;
+    animation-fill-mode: backwards;
+  }
+  .proof[data-reveal] mark {
+    animation: highlight 0.7s 1s ease-out backwards;
+  }
+}
+@keyframes unfold {
+  from {
+    transform: rotate(0);
+  }
+}
+@media (max-width: 780px) {
+  .home > div {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 580px;
+    gap: 34px;
+  }
+  .proof {
+    margin-inline: 6px;
+  }
+}
+@media (max-width: 400px) {
+  .home h2 {
+    font-size: 1.85rem;
+  }
+  .proof {
+    padding: 16px;
+  }
+  .receipt {
+    padding-block: 18px;
+  }
+}
 @keyframes lift {
   from {
     opacity: 0;

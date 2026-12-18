@@ -21,6 +21,9 @@ export const readingEntry = {
     automatic: "Automatique",
     frequency: "chaque année",
     home: "Que paierez-vous à la fin de l’essai ?",
+    homeLead:
+      "Le prix affiché par mois peut être prélevé en une seule fois. Retrouvez le passage qui précise quand et combien vous paierez.",
+    homeAction: "Vérifier mes conditions",
   },
   en: {
     searchPending: "Searching…",
@@ -44,5 +47,8 @@ export const readingEntry = {
     automatic: "Automatic",
     frequency: "every year",
     home: "What will you pay when your trial ends?",
+    homeLead:
+      "A monthly rate can mean one payment for the whole year. Find the clause that tells you how much you’ll pay and when.",
+    homeAction: "Check my terms",
   },
 } as const;

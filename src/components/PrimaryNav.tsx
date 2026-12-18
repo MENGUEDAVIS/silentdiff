@@ -27,8 +27,23 @@ export function PrimaryNav({
         href="https://github.com/MENGUEDAVIS/silentdiff"
         target="_blank"
         rel="noreferrer"
+        aria-label={msg.nav.github}
+        title={msg.nav.github}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 44,
+          minHeight: 44,
+        }}
       >
-        {msg.nav.github}
+        <img
+          src="/logos/github.svg"
+          width={23}
+          height={23}
+          className="logo-invert-dark"
+          alt=""
+        />
       </a>
     </nav>
   );

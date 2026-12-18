@@ -23,8 +23,11 @@ import {
   catalogueSelection,
 } from "@/domain/discovery";
 import { authDestination } from "@/application/auth-destination";
-import { isLocale, MESSAGES } from "@/i18n/messages";
-import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
+import { isLocale, MESSAGES, type Locale } from "@/i18n/messages";
+import { formatMoney } from "@/i18n/before-you-agree";
+import { sheetCopy } from "@/i18n/before-you-agree-sheet";
+import { atelierReport } from "@/application/before-you-agree-corpus";
+import { ReadingProof } from "./before-you-agree/ReadingProof";
 import { readingEntry } from "@/i18n/before-you-agree-entry";
 import reading from "./before-you-agree/entry.module.css";
 
@@ -49,6 +52,69 @@ export async function generateMetadata({
   if (!isLocale(locale)) return {};
   const { title, description } = MESSAGES[locale].seo;
   return publicMetadata({ locale, path: "", title, description });
+}
+
+function ReadingPromo({ locale }: { locale: Locale }) {
+  const report = atelierReport(locale, "lumen-plus");
+  const price = report.answers.find((answer) => answer.questionId === "price");
+  const charge = price?.evidence.find(
+    (item) => item.clauseId === "price.billed",
+  );
+  const entry = readingEntry[locale];
+  const value =
+    price?.presentation === "conclusion" && price.value?.kind === "price"
+      ? price.value
+      : null;
+  const example =
+    charge &&
+    value &&
+    value.displayed.period === "month" &&
+    value.billed.period === "year" &&
+    value.billed.cadence === "once" ? (
+      <ReadingProof
+        name={report.publisherName}
+        label={sheetCopy(locale).example}
+        display={entry.display}
+        charge={entry.charge}
+        monthly={formatMoney(
+          value.displayed.amount,
+          value.displayed.currency,
+          locale,
+        )}
+        yearly={formatMoney(value.billed.amount, value.billed.currency, locale)}
+        excerpt={charge.excerpt}
+      />
+    ) : null;
+  return (
+    <section className={reading.home} aria-labelledby="reading-promo">
+      <div className="container">
+        <div>
+          <strong>{MESSAGES[locale].nav.beforeYouAgree}</strong>
+          <h2 id="reading-promo">{entry.home}</h2>
+          <p>{entry.homeLead}</p>
+          <Link href={`/${locale}/before-you-agree`} className="btn-pill">
+            {entry.homeAction}
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 12h16m-7-7 7 7-7 7"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </Link>
+        </div>
+        {example}
+      </div>
+    </section>
+  );
 }
 
 export default async function LocalizedHomePage({
@@ -228,36 +294,7 @@ export default async function LocalizedHomePage({
         </section>
 
         {config.flags.enableBeforeYouAgree ? (
-          <section className={reading.home}>
-            <div className="container">
-              <div>
-                <strong>{msg.nav.beforeYouAgree}</strong>
-                <h2>{readingEntry[locale].home}</h2>
-                <p>{beforeYouAgreeCopy(locale).metaDescription}</p>
-              </div>
-              <Link
-                href={`/${locale}/before-you-agree`}
-                className="btn-pill btn-accent"
-              >
-                {beforeYouAgreeCopy(locale).searchSubmit}
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M4 12h16m-7-7 7 7-7 7"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </Link>
-            </div>
-          </section>
+          <ReadingPromo locale={locale} />
         ) : null}
 
         <section className="section">
