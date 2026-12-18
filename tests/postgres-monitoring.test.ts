@@ -24,6 +24,7 @@ import { processStoredEvent } from "@/worker/persisted-webhooks";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalEmailProvider, type EmailMessage } from "@/adapters/email";
+import { ByokChangeExplainer } from "@/adapters/ai-explainer";
 import { recordObservedDocument } from "@/application/change-pipeline";
 import {
   deliverMonitorNotices,
@@ -121,6 +122,75 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       sourceUrl: source.sourceUrl,
     };
   }
+
+  it("refreshes each active watch once, preserving pauses, pending retries and recent checks", async () => {
+    const active = await setup(),
+      paused = await setup(),
+      waiting = await setup(),
+      inactive = await setup(),
+      recent = await setup();
+    await pool.query(
+      "UPDATE shared_sources SET last_checked_at=NOW()-interval '1 hour', uses_context_changes=true WHERE id=ANY($1::uuid[])",
+      [[active.sourceId, paused.sourceId, waiting.sourceId, inactive.sourceId]],
+    );
+    await repo.setAdminSourcePause(paused.sourceId, true);
+    await pool.query(
+      "UPDATE user_subscriptions SET status='paused' WHERE shared_source_id=$1",
+      [inactive.sourceId],
+    );
+    const now = new Date();
+    const retry = new Date(now.getTime() + 3600000);
+    await pool.query("UPDATE shared_sources SET recheck_at=$2 WHERE id=$1", [
+      waiting.sourceId,
+      retry,
+    ]);
+    await repo.updateInstanceSettings({ killSwitchActive: true });
+    try {
+      expect(await repo.requestActiveRechecks(now)).toBe(0);
+    } finally {
+      await repo.updateInstanceSettings({ killSwitchActive: false });
+    }
+    const cfg = loadConfig({
+      NODE_ENV: "test",
+      CONTEXT_DEV_API_KEY: "test",
+      ENABLE_CONTEXT_CHANGES: "true",
+    });
+    const read = vi.fn(async () => ({
+      httpStatus: 200,
+      rawHtml: "",
+      extractedText: v1.content,
+      provenance: "live_raw_html" as const,
+    }));
+    const network = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unexpected network request"));
+    try {
+      const run = () =>
+        runPersistentMonitorCycle(repo, cfg, {
+          now,
+          refreshActive: true,
+          read,
+        });
+      const results = await Promise.all([run(), run()]);
+      expect(results.map((r) => r.requested).sort()).toEqual([0, 1]);
+      expect(results.map((r) => r.unchanged).sort()).toEqual([0, 1]);
+      expect(await run()).toMatchObject({
+        requested: 0,
+        checked: 0,
+        errors: [],
+      });
+      expect(read).toHaveBeenCalledExactlyOnceWith(active.sourceUrl);
+      expect(network).not.toHaveBeenCalled();
+      expect((await repo.getSharedSource(waiting.sourceId))?.recheckAt).toBe(
+        retry.toISOString(),
+      );
+      expect(
+        (await repo.getSharedSource(recent.sourceId))?.recheckAt,
+      ).toBeNull();
+    } finally {
+      network.mockRestore();
+    }
+  });
 
   it("lists only curated and domain-discovered pages and accepts a single operator insert", async () => {
     const domain = `${randomUUID()}.example.com`;
@@ -303,7 +373,29 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
         return mail.send(message);
       },
     };
-    const send = () => deliverPendingChanges(repo, config, { sourceId, email });
+    const callModel = vi.fn(async () =>
+      JSON.stringify({
+        language: "fr",
+        summary: "Le tarif passe de $9 à $19.",
+        potentialImpact: "high",
+        recommendedReview: "Vérifiez votre prochaine facture.",
+        claims: [
+          {
+            title: "Tarif",
+            detail: "Nouveau prix.",
+            oldQuote: "$9",
+            newQuote: "$19",
+          },
+        ],
+        uncertainties: [],
+      }),
+    );
+    const explainer = new ByokChangeExplainer({
+      provider: "bedrock",
+      callModel,
+    });
+    const send = () =>
+      deliverPendingChanges(repo, config, { sourceId, email, explainer });
     await Promise.all([send(), send(), send()]);
     expect(attempts).toHaveLength(2);
     const [change] = await repo.changes.listForUser(userId);
@@ -320,6 +412,9 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     );
     expect(await send()).toEqual({ sent: 1, failed: 0 });
     expect(attempts[2]).toEqual(attempts[0]);
+    expect(callModel).toHaveBeenCalledTimes(1);
+    expect(attempts[2]?.html).toContain("Vérifiez votre prochaine facture.");
+    expect(attempts[2]?.text).toContain("Le tarif passe de $9 à $19.");
     const url = new URL(attempts[2]?.unsubscribeUrl ?? "");
     expect(url.pathname).toBe("/api/unsubscribe");
     const hash = hashSingleUseToken(url.searchParams.get("token") ?? "");

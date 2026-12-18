@@ -1311,6 +1311,21 @@ export class PostgresRepository {
     }).then((res) => res.source);
   }
 
+  // Reuse the durable publisher-only retry path. A concurrent scheduler may
+  // consume a request, so never reset the last successful check or its hash.
+  public async requestActiveRechecks(now: Date) {
+    if (this.limits?.killSwitchActive) return 0;
+    const result = await this.db.query(
+      `UPDATE shared_sources SET recheck_at=$1::timestamptz
+       WHERE status='active' AND NOT paused_by_admin AND recheck_at IS NULL
+         AND (last_checked_at IS NULL OR last_checked_at <= $1::timestamptz - interval '5 minutes')
+         AND ${HAS_SUBSCRIBERS}
+         AND EXISTS (SELECT 1 FROM instance_settings WHERE id=1 AND NOT kill_switch_active)`,
+      [now],
+    );
+    return result.rowCount ?? 0;
+  }
+
   public async listMonitorTargets() {
     const { rows } = await this.db.query<{
       sourceId: string;

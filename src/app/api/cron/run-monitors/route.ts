@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   const config = loadConfig();
   const handler = createCronRunMonitorsHandler({
     cronSecret: config.cronSecret ?? "",
-    runCycle: () => runConfiguredCycle(config),
+    runCycle: (refreshActive) => runConfiguredCycle(config, refreshActive),
   });
   try {
     const result = await handler(request);
