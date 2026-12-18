@@ -9,6 +9,7 @@
 !src/**/*.ts
 !src/**/*.tsx
 !src/app/globals.css
+!src/**/*.module.css
 !src/app/icon.svg
 !src/app/apple-icon.png
 !src/db/migrations/*.sql
@@ -16,6 +17,9 @@ src/config/test-database.ts
 src/config/script.ts
 !public/favicon.ico
 !public/logo.png
+!public/silentdiff-192.png
+!public/silentdiff-512.png
+!public/sw.js
 !public/og/silentdiff-en.jpg
 !public/og/silentdiff-fr.jpg
 !public/fonts/google-sans-medium-latin.woff2
