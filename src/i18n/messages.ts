@@ -18,6 +18,7 @@ export interface Messages {
   };
   readonly nav: {
     readonly explore: string;
+    readonly beforeYouAgree: string;
     readonly howItWorks: string;
     readonly docs: string;
     readonly github: string;
@@ -69,6 +70,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     nav: {
       explore: "Explore",
+      beforeYouAgree: "Before You Agree",
       howItWorks: "How it works",
       docs: "Documentation",
       github: "GitHub",
@@ -132,6 +134,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     nav: {
       explore: "Explorer",
+      beforeYouAgree: "Avant de dire oui",
       howItWorks: "Comment ça marche",
       docs: "Documentation",
       github: "GitHub",

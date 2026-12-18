@@ -1,3 +1,10 @@
+import {
+  writeReadingUsage,
+  type ReadingUsage,
+  type AiUsage,
+  writeAiUsage,
+} from "@/db/reading-usage";
+import { READING_LIMIT } from "@/domain/supplied-reading";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { AccountMailStore } from "@/db/account-mail";
 import { AccountDeletionStore } from "@/db/account-deletion";
@@ -18,7 +25,11 @@ import type { AppConfig } from "@/config";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DocumentCategory } from "@/domain/discovery";
-import { belongsToDomain, validateAndNormalizePublicUrl } from "@/domain/url";
+import {
+  belongsToDomain,
+  publicDomain,
+  validateAndNormalizePublicUrl,
+} from "@/domain/url";
 import { runTransaction, type DbPool, type DbQueryClient } from "@/db/pool";
 
 export type RepositoryErrorCode =
@@ -2053,9 +2064,9 @@ export class PostgresRepository {
     );
   }
 
-  // Discovery calls and scheduled checks compete for the same UTC monthly allowance.
+  // Readings, discovery and scheduled checks compete for the same UTC monthly allowance.
   private async reserveCredits(input: {
-    operation: "discovery" | "monitor" | "context_changes";
+    operation: "discovery" | "monitor" | "context_changes" | "reading";
     credits: number;
     periodMonth: string;
     requestUserId?: string;
@@ -2170,6 +2181,17 @@ export class PostgresRepository {
     });
   }
 
+  public reserveReadingCredits(domain: string, now: Date) {
+    // Validate the destination, but leave reference_id empty. Concurrent calls
+    // to the same publisher each need their own reservation.
+    publicDomain(domain);
+    return this.reserveCredits({
+      operation: "reading",
+      credits: 1,
+      periodMonth: now.toISOString().slice(0, 7),
+    });
+  }
+
   public reserveDiscoveryCredits(
     credits: number,
     userId: string,
@@ -2247,7 +2269,7 @@ export class PostgresRepository {
     // and block subsequent reservations instead of silently undercounting.
     const result = await this.db.query<{ credits_reserved: number }>(
       `UPDATE budget_ledger SET credits_actual = $2, status = 'settled'
-       WHERE id = $1 AND operation IN ('discovery','context_changes') AND status = 'reserved'
+       WHERE id = $1 AND operation IN ('discovery','context_changes','reading') AND status = 'reserved'
        RETURNING credits_reserved`,
       [reservationId, amount],
     );
@@ -3022,5 +3044,134 @@ export class PostgresRepository {
       source: mapSharedSource(row),
       isNew: row.is_new ?? false,
     };
+  }
+
+  async reserveReadingModelCall(dailyCap: number): Promise<boolean> {
+    if (!Number.isSafeInteger(dailyCap) || dailyCap <= 0) return false;
+    const result = await this.db.query(
+      `INSERT INTO reading_model_budget (utc_day, reserved)
+       VALUES ((now() AT TIME ZONE 'UTC')::date, 1)
+       ON CONFLICT (utc_day) DO UPDATE SET reserved = reading_model_budget.reserved + 1
+       WHERE reading_model_budget.reserved < $1
+       RETURNING reserved`,
+      [dailyCap],
+    );
+    return result.rowCount === 1;
+  }
+
+  async recordReadingVisit(): Promise<void> {
+    await this.db.query(`INSERT INTO reading_visits (visits) VALUES (1)
+       ON CONFLICT (singleton) DO UPDATE SET visits = reading_visits.visits + 1`);
+  }
+
+  recordAiUsage(input: AiUsage): Promise<void> {
+    return writeAiUsage(this.db, input);
+  }
+
+  async recordReadingUsage(input: ReadingUsage): Promise<void> {
+    await this.db.withTransaction((tx) => writeReadingUsage(tx, input));
+  }
+
+  async reserveReadingSubjects(
+    subjects: readonly [string, string],
+  ): Promise<boolean> {
+    try {
+      return await this.db.withTransaction(async (tx) => {
+        // FOR UPDATE alone cannot lock a first visit, when no counter exists.
+        // Lock both subjects in a consistent order before reading either one.
+        await tx.query(
+          `SELECT pg_advisory_xact_lock(lock_id) FROM (
+            SELECT DISTINCT hashtextextended('reading:' || name, 0) AS lock_id
+            FROM unnest($1::text[]) AS subjects(name) ORDER BY lock_id
+          ) AS locks`,
+          [subjects],
+        );
+        const current = await tx.query<{ used: number }>(
+          "SELECT used FROM reading_allowances WHERE subject_hash = ANY($1::text[])",
+          [subjects],
+        );
+        if (current.rows.some((row) => row.used >= READING_LIMIT)) return false;
+        await tx.query(
+          `INSERT INTO reading_allowances (subject_hash, used)
+           SELECT name, 1 FROM unnest($1::text[]) AS subjects(name)
+           ON CONFLICT (subject_hash) DO UPDATE
+           SET used = reading_allowances.used + 1, updated_at = NOW()`,
+          [subjects],
+        );
+        return true;
+      });
+    } catch {
+      console.error("Reading allowance could not be reserved.");
+      return false;
+    }
+  }
+
+  async savePersonalReading(input: {
+    id: string;
+    ownerUserId: string;
+    createdAt: string;
+    pagesJson: string;
+    findingsJson: string;
+  }): Promise<void> {
+    await this.db.query(
+      `INSERT INTO personal_readings (id, owner_user_id, created_at, pages_json, findings_json)
+       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)`,
+      [
+        input.id,
+        input.ownerUserId,
+        input.createdAt,
+        input.pagesJson,
+        input.findingsJson,
+      ],
+    );
+  }
+
+  async loadPersonalReading(
+    ownerUserId: string,
+    id: string,
+  ): Promise<{
+    id: string;
+    createdAt: string;
+    pagesJson: unknown;
+    findingsJson: unknown;
+  } | null> {
+    const result = await this.db.query<{
+      id: string;
+      created_at: Date;
+      pages_json: unknown;
+      findings_json: unknown;
+    }>(
+      `SELECT id, created_at, pages_json, findings_json
+         FROM personal_readings
+        WHERE owner_user_id = $1 AND id = $2`,
+      [ownerUserId, id],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      createdAt: row.created_at.toISOString(),
+      pagesJson: row.pages_json,
+      findingsJson: row.findings_json,
+    };
+  }
+
+  async insertClauseFeedback(input: {
+    locale: "en" | "fr";
+    companySlug: string;
+    questionId: string | null;
+    message: string;
+  }): Promise<void> {
+    await this.db.query(
+      `INSERT INTO clause_feedback (id, locale, company_slug, question_id, message)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        randomUUID(),
+        input.locale,
+        input.companySlug,
+        input.questionId,
+        input.message,
+      ],
+    );
   }
 }

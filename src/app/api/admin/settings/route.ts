@@ -337,6 +337,11 @@ export async function POST(request: Request) {
         let restricted = false;
         const explainer = new ByokChangeExplainer({
           provider: "bedrock",
+          onUsage: (usage) =>
+            getRuntimePostgresRepository().recordAiUsage({
+              ...usage,
+              scope: "admin",
+            }),
           model: auth.config.aiModel,
           awsRegion: auth.config.awsRegion,
           awsBearerTokenBedrock: auth.config.awsBearerTokenBedrock,

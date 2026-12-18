@@ -1,3 +1,4 @@
+import { readReadingUsage } from "@/db/reading-usage";
 import { resolveCompanyIcon } from "@/adapters/brand-context-dev";
 import type {
   AdminAnalyticsSnapshot,
@@ -68,5 +69,5 @@ export async function readAdminOverview(db: DbQueryClient) {
     ...source,
     ...resolveCompanyIcon(source.sourceUrl, source),
   }));
-  return { sharedSources, analytics };
+  return { sharedSources, analytics, readingUsage: await readReadingUsage(db) };
 }

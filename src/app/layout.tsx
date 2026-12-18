@@ -1,13 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { InstallProvider } from "@/components/InstallApp";
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  appleWebApp: { capable: true, title: "SilentDiff" },
   title: {
     default: "SilentDiff",
     template: "%s | SilentDiff",
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1d5bff",
 };
 
 // Set the theme before the first paint, including pages without a theme button.
@@ -23,9 +29,12 @@ export default async function RootLayout({
   return (
     <html lang={locale} suppressHydrationWarning>
       <head>
+        <link rel="manifest" href={`/${locale}/manifest.webmanifest`} />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <InstallProvider>{children}</InstallProvider>
+      </body>
     </html>
   );
 }

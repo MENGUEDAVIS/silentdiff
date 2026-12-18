@@ -200,7 +200,7 @@ export const legalEN: LegalDocuments = {
           ],
           [
             "Context.dev",
-            "We may send domains, search topics, URLs and watch settings. Change detection requires Context.dev to keep a copy of the page text. Unless different terms apply, Context.dev may reuse requests to improve its services, including training models. Signing in with Context.dev gives us an identifier and a verified email address.",
+            "Once you confirm a reading, Context.dev may receive the service domain, topic and public links to read. We keep the wording of your question out of these requests. For a watch we also send the necessary settings. Change detection requires Context.dev to keep a copy of the page text. Unless different terms apply, Context.dev may reuse requests to improve its services, including training models. Signing in with Context.dev gives us an identifier and a verified email address.",
           ],
           [
             "Monitored websites",
@@ -208,7 +208,7 @@ export const legalEN: LegalDocuments = {
           ],
           [
             "Amazon Bedrock",
-            "When summaries are enabled, the model receives the language, title, URL and selected changed passages. The passages may contain personal information. The model does not decide your rights or your access to the account.",
+            "For one-off Before You Agree readings outside demo mode, we store the latest readable copy of each public page separately from accounts. We count browsers using a pseudonymous identifier and limit readings by browser and hashed network address. To count visits, your browser stores a timestamp in the current tab. After 30 minutes of inactivity, a new visit is counted. Free-form questions are kept temporarily in memory to display your result. Only the topic is counted in analytics. Amazon Bedrock may receive your question, language and excerpts. Monitoring requires a separate request. When summaries are enabled, the model receives the language, title, URL and selected changed passages. The passages may contain personal information. The model does not decide your rights or your access to the account.",
           ],
           [
             "Resend",

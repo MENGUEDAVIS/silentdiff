@@ -3,6 +3,7 @@ import { requestSession } from "@/application/request-session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EditorialShowcase } from "@/components/EditorialShowcase";
+import { PrimaryNav } from "@/components/PrimaryNav";
 import { HeroTicker } from "@/components/HeroTicker";
 import { PublicFooter } from "@/components/LegalLinks";
 import { RadarDiscovery } from "@/components/RadarDiscovery";
@@ -22,7 +23,13 @@ import {
   catalogueSelection,
 } from "@/domain/discovery";
 import { authDestination } from "@/application/auth-destination";
-import { isLocale, MESSAGES } from "@/i18n/messages";
+import { isLocale, MESSAGES, type Locale } from "@/i18n/messages";
+import { formatMoney } from "@/i18n/before-you-agree";
+import { sheetCopy } from "@/i18n/before-you-agree-sheet";
+import { atelierReport } from "@/application/before-you-agree-corpus";
+import { ReadingProof } from "./before-you-agree/ReadingProof";
+import { readingEntry } from "@/i18n/before-you-agree-entry";
+import reading from "./before-you-agree/entry.module.css";
 
 interface PageProps {
   searchParams: Promise<{
@@ -45,6 +52,69 @@ export async function generateMetadata({
   if (!isLocale(locale)) return {};
   const { title, description } = MESSAGES[locale].seo;
   return publicMetadata({ locale, path: "", title, description });
+}
+
+function ReadingPromo({ locale }: { locale: Locale }) {
+  const report = atelierReport(locale, "lumen-plus");
+  const price = report.answers.find((answer) => answer.questionId === "price");
+  const charge = price?.evidence.find(
+    (item) => item.clauseId === "price.billed",
+  );
+  const entry = readingEntry[locale];
+  const value =
+    price?.presentation === "conclusion" && price.value?.kind === "price"
+      ? price.value
+      : null;
+  const example =
+    charge &&
+    value &&
+    value.displayed.period === "month" &&
+    value.billed.period === "year" &&
+    value.billed.cadence === "once" ? (
+      <ReadingProof
+        name={report.publisherName}
+        label={sheetCopy(locale).example}
+        display={entry.display}
+        charge={entry.charge}
+        monthly={formatMoney(
+          value.displayed.amount,
+          value.displayed.currency,
+          locale,
+        )}
+        yearly={formatMoney(value.billed.amount, value.billed.currency, locale)}
+        excerpt={charge.excerpt}
+      />
+    ) : null;
+  return (
+    <section className={reading.home} aria-labelledby="reading-promo">
+      <div className="container">
+        <div>
+          <strong>{MESSAGES[locale].nav.beforeYouAgree}</strong>
+          <h2 id="reading-promo">{entry.home}</h2>
+          <p>{entry.homeLead}</p>
+          <Link href={`/${locale}/before-you-agree`} className="btn-pill">
+            {entry.homeAction}
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M4 12h16m-7-7 7 7-7 7"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </Link>
+        </div>
+        {example}
+      </div>
+    </section>
+  );
 }
 
 export default async function LocalizedHomePage({
@@ -127,18 +197,10 @@ export default async function LocalizedHomePage({
 
           {/* Public navigation: strictly NO Dashboard link for unauthenticated visitors */}
           <ResponsiveNavigation locale={locale}>
-            <nav className="nav-links" aria-label="Primary">
-              <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
-              <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
-              <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
-              <a
-                href="https://github.com/MENGUEDAVIS/silentdiff"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {msg.nav.github}
-              </a>
-            </nav>
+            <PrimaryNav
+              locale={locale}
+              beforeYouAgree={config.flags.enableBeforeYouAgree}
+            />
 
             <div className="header-actions">
               <a
@@ -230,6 +292,10 @@ export default async function LocalizedHomePage({
             />
           </div>
         </section>
+
+        {config.flags.enableBeforeYouAgree ? (
+          <ReadingPromo locale={locale} />
+        ) : null}
 
         <section className="section">
           <div className="container">

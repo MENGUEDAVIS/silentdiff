@@ -106,6 +106,12 @@ Déployez SilentDiff sur votre propre infrastructure à vos frais avec les fourn
 
 ---
 
+## Avant de dire oui
+
+Dans [Avant de dire oui](./docs/before-you-agree.md), collez un lien public ou cherchez WhatsApp. Choisissez la politique de confidentialité, puis « Comment mes données sont-elles utilisées ? ». Après confirmation, SilentDiff affiche les passages concernés. Hors démo, les pages sont conservées sans être rattachées à votre compte. Un suivi en pause ne bloque pas la lecture. Après votre accord, Context.dev peut chercher et lire les documents publics. L’administration indique les crédits utilisés. Les explications facultatives de Bedrock ont leur propre plafond quotidien.
+
+`ENABLE_BEFORE_YOU_AGREE=false` retire les pages. Le lecteur est activé par défaut sur Lightsail et en mode démo. Ailleurs, activez-le dans la configuration. Les limites et la vérification locale sont dans [docs/before-you-agree.md](./docs/before-you-agree.md).
+
 ## Architecture
 
 ```text

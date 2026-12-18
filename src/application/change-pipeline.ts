@@ -6,6 +6,7 @@ import {
   buildDeterministicFallback,
   hasChangeEvidence,
   type ChangeExplainer,
+  type AiUsageRecorder,
   type VerifiedChangeExplanation,
 } from "@/adapters/ai-explainer";
 import {
@@ -223,6 +224,7 @@ export class InMemorySubscriberDirectory implements SubscriberDirectory {
  */
 export function createExplainerFromConfig(
   config: AppConfig,
+  onUsage?: AiUsageRecorder,
 ): ChangeExplainer | null {
   if (!config.flags.enableAiExplainer || config.aiProvider === "disabled") {
     return null;
@@ -235,6 +237,7 @@ export function createExplainerFromConfig(
             provider: "anthropic",
             apiKey: config.anthropicApiKey,
             model: config.aiModel,
+            onUsage,
           })
         : null;
     case "openai":
@@ -243,6 +246,7 @@ export function createExplainerFromConfig(
             provider: "openai",
             apiKey: config.openaiApiKey,
             model: config.aiModel,
+            onUsage,
           })
         : null;
     case "gemini":
@@ -251,6 +255,7 @@ export function createExplainerFromConfig(
             provider: "gemini",
             apiKey: config.geminiApiKey,
             model: config.aiModel,
+            onUsage,
           })
         : null;
     case "grok":
@@ -259,6 +264,7 @@ export function createExplainerFromConfig(
             provider: "grok",
             apiKey: config.xaiApiKey,
             model: config.aiModel,
+            onUsage,
           })
         : null;
     case "bedrock":
@@ -268,6 +274,7 @@ export function createExplainerFromConfig(
             awsBearerTokenBedrock: config.awsBearerTokenBedrock,
             awsRegion: config.awsRegion,
             model: config.aiModel,
+            onUsage,
           })
         : null;
   }

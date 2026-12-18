@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicFooter } from "@/components/LegalLinks";
+import { PrimaryNav } from "@/components/PrimaryNav";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -36,7 +37,8 @@ export default async function DocsPage({ params }: PageProps) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const msg = MESSAGES[locale];
-  const session = await requestSession(loadConfig());
+  const config = loadConfig();
+  const session = await requestSession(config);
   const isFr = locale === "fr";
   const otherLocale = isFr ? "en" : "fr";
 
@@ -49,18 +51,10 @@ export default async function DocsPage({ params }: PageProps) {
             <span>SilentDiff</span>
           </Link>
           <ResponsiveNavigation locale={locale}>
-            <nav className="nav-links" aria-label="Primary">
-              <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
-              <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
-              <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
-              <a
-                href="https://github.com/MENGUEDAVIS/silentdiff"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {msg.nav.github}
-              </a>
-            </nav>
+            <PrimaryNav
+              locale={locale}
+              beforeYouAgree={config.flags.enableBeforeYouAgree}
+            />
             <div className="header-actions">
               <a
                 href={`/${otherLocale}/docs`}

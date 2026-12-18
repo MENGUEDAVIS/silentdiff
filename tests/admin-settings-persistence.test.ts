@@ -7,6 +7,7 @@ import { POPULAR_SOURCES } from "@/data/popular-sources";
 
 const mocks = vi.hoisted(() => ({
   cookieValue: "",
+  recordAiUsage: vi.fn(),
   findAdminByEmail: vi.fn(),
   getAdminOverview: vi.fn(),
   getInstanceSettings: vi.fn(),
@@ -26,6 +27,7 @@ function operatorRequest(
 vi.mock("@/db/runtime", () => ({
   getRuntimePostgresRepository: () => ({
     findAdminByEmail: mocks.findAdminByEmail,
+    recordAiUsage: mocks.recordAiUsage,
     getAdminOverview: mocks.getAdminOverview,
     unconfirmedCreationCount: async () => 0,
     listMonitorTargets: async () => [],
@@ -125,6 +127,13 @@ describe("production operator access and settings", () => {
         .mockResolvedValue(new Response("private AWS response", { status }));
       vi.stubGlobal("fetch", network);
       const response = await probeBedrock();
+      expect(mocks.recordAiUsage).toHaveBeenCalledExactlyOnceWith({
+        scope: "admin",
+        provider: "bedrock",
+        model: expect.any(String),
+        inputTokens: null,
+        outputTokens: null,
+      });
       const result: unknown = await response.json();
       expect(result).toMatchObject({
         ok: false,

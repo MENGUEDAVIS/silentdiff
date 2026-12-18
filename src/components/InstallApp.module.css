@@ -1,0 +1,20 @@
+.install {
+  padding-block: 1rem;
+  border-top: 1px solid var(--border-hairline);
+  overflow-wrap: anywhere;
+}
+.install h3 {
+  font-size: 1rem;
+  margin: 0;
+}
+.install p {
+  font-size: 0.925rem;
+  margin: 0.5rem 0 0;
+  color: var(--text-secondary);
+}
+.install button {
+  white-space: normal;
+  min-height: 44px;
+  max-width: 100%;
+  margin-top: 0.75rem;
+}

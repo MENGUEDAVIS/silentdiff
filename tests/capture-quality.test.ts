@@ -88,6 +88,12 @@ describe("Capture quality model & baseline integrity guard", () => {
       }).quality;
     }
     expect(assess(library, policy)).toBe("complete_capture");
+    const settings =
+      '<script>window.vendors = ["arkose_captcha","google_recaptcha"]</script>';
+    expect(assess(settings, policy.slice(0, 1450))).toBe("complete_capture");
+    expect(
+      assess(settings, "Please wait." + " ".repeat(3000) + "Continue"),
+    ).toBe("access_restricted");
     expect(assess(library, "Continue to view the document. ".repeat(5))).toBe(
       "access_restricted",
     );

@@ -34,6 +34,38 @@ describe("literalFlag & loadConfig", () => {
     }
   });
 
+  it("uses the actual dev port only for the default local demo origin without Google OAuth", () => {
+    const local = {
+      NODE_ENV: "development",
+      SILENTDIFF_DEMO_MODE: "true",
+      APP_BASE_URL: "http://localhost:3000",
+      PORT: "3010",
+    };
+    expect(loadPublicConfig(local).appBaseUrl).toBe("http://localhost:3010");
+    expect(loadConfig(local).appBaseUrl).toBe("http://localhost:3010");
+    for (const override of [
+      { NODE_ENV: "production" },
+      { SILENTDIFF_DEMO_MODE: "false" },
+      { ENABLE_GOOGLE_OAUTH: "true" },
+      { PORT: "0" },
+      { PORT: "65536" },
+      { PORT: "3000@example.org" },
+    ]) {
+      expect(loadPublicConfig({ ...local, ...override }).appBaseUrl).toBe(
+        local.APP_BASE_URL,
+      );
+    }
+    for (const origin of [
+      "https://silentdiff.example",
+      "http://localhost:4567",
+      "http://127.0.0.1:3000",
+    ]) {
+      expect(
+        loadPublicConfig({ ...local, APP_BASE_URL: origin }).appBaseUrl,
+      ).toBe(origin);
+    }
+  });
+
   it("uses the same public origin for generated links and search metadata", () => {
     const env = { APP_BASE_URL: "https://Example.org:443/" };
     expect(loadConfig(env).appBaseUrl).toEqual("https://example.org");
@@ -221,4 +253,31 @@ describe("Lightsail PostgreSQL configuration", () => {
       expect(lightsailDatabaseIssue(input)).toBeUndefined();
     }
   });
+});
+
+it("pairs AI with opted-in, funded Bedrock readings while respecting explicit switches", () => {
+  const env = {
+    SILENTDIFF_DEMO_MODE: "false",
+    DATABASE_URL: "postgres://localhost/test",
+    CONTEXT_DEV_API_KEY: "mock",
+    ENABLE_BEFORE_YOU_AGREE: "true",
+    AI_PROVIDER: "bedrock",
+    AWS_BEARER_TOKEN_BEDROCK: "mock",
+    BYA_BEDROCK_DAILY_CAP: "8",
+  };
+  expect(loadConfig(env).flags).toMatchObject({
+    enableReadingAi: true,
+    enableAiExplainer: false,
+  });
+  for (const override of [
+    { ENABLE_AI_EXPLAINER: "false" },
+    { ENABLE_BEFORE_YOU_AGREE: "false" },
+    { BYA_BEDROCK_DAILY_CAP: "0" },
+    { AWS_BEARER_TOKEN_BEDROCK: "" },
+    { SILENTDIFF_DEMO_MODE: "true" },
+  ]) {
+    expect(loadConfig({ ...env, ...override }).flags.enableReadingAi).toBe(
+      false,
+    );
+  }
 });

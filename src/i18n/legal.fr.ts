@@ -202,7 +202,7 @@ export const legalFR: LegalDocuments = {
           ],
           [
             "Context.dev",
-            "Nous pouvons transmettre le domaine, les thèmes recherchés, les URL et les réglages du suivi. La détection des changements nécessite que Context.dev conserve une copie du texte de la page. Sauf accord contraire, Context.dev peut réutiliser les requêtes pour améliorer ses services, y compris entraîner des modèles. Sa connexion nous fournit un identifiant et une adresse vérifiée.",
+            "Après votre accord pour une lecture, Context.dev peut recevoir le domaine du service, le thème choisi et les liens publics à lire. Nous ne lui envoyons pas le texte de votre question. Pour un suivi, nous lui communiquons aussi les réglages nécessaires. La détection des changements nécessite que Context.dev conserve une copie du texte de la page. Sauf accord contraire, Context.dev peut réutiliser les requêtes pour améliorer ses services, y compris entraîner des modèles. Sa connexion nous fournit un identifiant et une adresse vérifiée.",
           ],
           [
             "Sites surveillés",
@@ -210,7 +210,7 @@ export const legalFR: LegalDocuments = {
           ],
           [
             "Amazon Bedrock",
-            "Si les résumés sont activés, le modèle reçoit la langue, le titre, l’URL et une sélection des passages modifiés. Ceux-ci peuvent eux-mêmes contenir des données personnelles. Le modèle ne décide pas de vos droits ni de votre accès au compte.",
+            "Pour une lecture ponctuelle dans Avant de dire oui, nous conservons hors démo la dernière copie lisible de chaque page publique, sans la rattacher à un compte. Nous comptons les navigateurs à partir d’un identifiant pseudonyme et limitons les lectures par navigateur et par adresse réseau hachée. Pour compter les visites, un horodatage reste dans votre onglet. Une nouvelle visite est comptée après 30 minutes d’inactivité. Si vous posez une question libre, son texte reste temporairement en mémoire pour afficher la réponse. Les statistiques enregistrent uniquement le thème. Si vous posez une question, Amazon Bedrock peut recevoir la question choisie, la langue et des extraits du texte. Le suivi reste désactivé sauf si vous le demandez séparément. Si les résumés sont activés, le modèle reçoit la langue, le titre, l’URL et une sélection des passages modifiés. Ceux-ci peuvent eux-mêmes contenir des données personnelles. Le modèle ne décide pas de vos droits ni de votre accès au compte.",
           ],
           [
             "Resend",

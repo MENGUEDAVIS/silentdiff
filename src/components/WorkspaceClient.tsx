@@ -11,6 +11,8 @@ import { categoryName, statusName, displayDate } from "@/i18n/workspace";
 import type { LiveSubscription } from "@/application/runtime-state";
 import type { UserProfile } from "@/application/user-auth-store";
 import { GoogleButton } from "@/components/GoogleButton";
+import { InstallApp } from "@/components/InstallApp";
+import { readingEntry } from "@/i18n/before-you-agree-entry";
 import { DeleteAccount } from "@/components/DeleteAccount";
 import { LegalLinks } from "@/components/LegalLinks";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
@@ -27,9 +29,12 @@ import {
   discoveryCategories,
   documentLink,
 } from "@/domain/discovery";
-import type { Locale } from "@/i18n/messages";
+import { MESSAGES, type Locale } from "@/i18n/messages";
+import { ReadingVisit } from "@/components/ReadingVisit";
+import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
 
-type TabKey = "watched" | "follow" | "changes" | "guide" | "profile";
+type TabKey =
+  "before-you-agree" | "watched" | "follow" | "changes" | "guide" | "profile";
 
 export function WorkspaceClient(props: {
   locale: Locale;
@@ -39,7 +44,8 @@ export function WorkspaceClient(props: {
   defaultWindowDays: number;
   renderedAt: string;
   initialChanges: readonly ChangeSummary[];
-  initialTab: "watched" | "profile" | "changes";
+  readingEnabled: boolean;
+  initialTab: "before-you-agree" | "watched" | "profile" | "changes";
   googleEnabled: boolean;
   demo: boolean;
   verification?: "queued" | "unavailable";
@@ -291,6 +297,14 @@ export function WorkspaceClient(props: {
       key: "changes",
       label: isFr ? "Changements détectés" : "Detected Changes",
     },
+    ...(props.readingEnabled
+      ? [
+          {
+            key: "before-you-agree" as const,
+            label: MESSAGES[props.locale].nav.beforeYouAgree,
+          },
+        ]
+      : []),
     { key: "guide", label: isFr ? "Guide rapide" : "Quick Guide" },
     {
       key: "profile",
@@ -484,7 +498,8 @@ export function WorkspaceClient(props: {
           {!props.demo &&
             !needsVerification &&
             !profile.emailAlertsEnabled &&
-            tab !== "profile" && (
+            tab !== "profile" &&
+            tab !== "before-you-agree" && (
               <div className="notice-inline email-consent">
                 {isFr
                   ? "Vos alertes par e-mail sont désactivées. Vous verrez les changements dans cet espace. La première lecture sert de référence. Les e-mails signalent les changements et les échecs répétés."
@@ -520,6 +535,50 @@ export function WorkspaceClient(props: {
             </div>
           )}
 
+          {props.readingEnabled && tab === "before-you-agree" && (
+            <section className="workspace-reading">
+              <ReadingVisit />
+              <h1>
+                {isFr
+                  ? "Que voulez-vous savoir avant d’accepter ?"
+                  : "What would you like to know before you agree?"}
+              </h1>
+              <p>
+                {isFr
+                  ? "Cherchez un service ou collez un lien public. Vous pourrez choisir les documents et poser votre question sans activer de suivi."
+                  : "Find a service or paste a public link. Choose the documents and ask your question without starting a watch."}
+              </p>
+              <form
+                role="search"
+                method="get"
+                action={`/${props.locale}/before-you-agree`}
+              >
+                <label htmlFor="workspace-reading">
+                  {beforeYouAgreeCopy(props.locale).searchLabel}
+                </label>
+                <input
+                  className="domain-input"
+                  id="workspace-reading"
+                  required
+                  name="q"
+                  placeholder="Salesforce, WhatsApp, https://…"
+                  autoComplete="off"
+                />
+                <button type="submit" className="btn-pill btn-accent">
+                  {beforeYouAgreeCopy(props.locale).searchSubmit}
+                </button>
+              </form>
+              <Link href={`/${props.locale}/before-you-agree/salesforce`}>
+                {readingEntry[props.locale].merchant} →
+              </Link>
+              <Link href={`/${props.locale}/before-you-agree/whatsapp.com`}>
+                {isFr
+                  ? "Que fait WhatsApp de mes discussions ?"
+                  : "What does WhatsApp do with my chats?"}{" "}
+                →
+              </Link>
+            </section>
+          )}
           {tab === "watched" && (
             <div className="step-anim">
               <div className="kpi-strip">
@@ -1216,11 +1275,9 @@ export function WorkspaceClient(props: {
           )}
 
           {tab === "profile" && (
-            <div className="step-anim" style={{ maxWidth: 480 }}>
+            <div className="step-anim workspace-profile">
               <h2 style={{ margin: "0 0 8px", fontSize: "1.125rem" }}>
-                {isFr
-                  ? "Profil & Préférences d'alerte"
-                  : "Profile & Alert Preferences"}
+                {isFr ? "Profil et alertes" : "Profile and alerts"}
               </h2>
               <p
                 style={{
@@ -1234,7 +1291,7 @@ export function WorkspaceClient(props: {
                   : "Manage your display name, alert language, and password."}
               </p>
 
-              <div style={{ display: "grid", gap: 14 }}>
+              <div className="profile-fields">
                 {props.googleEnabled && (
                   <div style={{ display: "grid", gap: 10 }}>
                     {profile.googleLinked ? (
@@ -1407,7 +1464,12 @@ export function WorkspaceClient(props: {
                     >
                       {isFr ? "Changer mon mot de passe" : "Change password"}
                     </div>
-                    <div style={{ display: "grid", gap: 10 }}>
+                    <small>
+                      {isFr
+                        ? "Le nouveau mot de passe doit comporter au moins 8 caractères."
+                        : "Use at least 8 characters for your new password."}
+                    </small>
+                    <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
                       <input
                         type="password"
                         placeholder={
@@ -1426,7 +1488,7 @@ export function WorkspaceClient(props: {
                         type="password"
                         placeholder={
                           isFr
-                            ? "Nouveau mot de passe (min. 8 caractères)"
+                            ? "Nouveau mot de passe"
                             : "New password (min. 8 chars)"
                         }
                         autoComplete="new-password"
@@ -1452,6 +1514,7 @@ export function WorkspaceClient(props: {
                 >
                   {isFr ? "Enregistrer mon profil" : "Save profile"}
                 </button>
+                <InstallApp locale={props.locale} />
                 {!props.demo && (
                   <DeleteAccount
                     key={profile.id}

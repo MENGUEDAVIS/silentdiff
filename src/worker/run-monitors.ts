@@ -176,6 +176,7 @@ export async function fetchPublicDocumentSafely(
     readonly timeoutMs?: number;
     readonly domain?: string;
     readonly signal?: AbortSignal;
+    readonly allowUrl?: (url: string) => Promise<boolean>;
   } = {},
 ): Promise<FetchedDocumentSnapshot> {
   const fetchFn = options.fetchImpl;
@@ -190,6 +191,12 @@ export async function fetchPublicDocumentSafely(
       throw new UnsafeUrlError(
         "URL_OUTSIDE_DOMAIN",
         "Redirect left the publisher's domain.",
+      );
+    }
+    if (options.allowUrl && !(await options.allowUrl(currentUrl))) {
+      throw new UnsafeUrlError(
+        "URL_UNAVAILABLE",
+        "Document unavailable for this reading.",
       );
     }
     const controller = new AbortController();

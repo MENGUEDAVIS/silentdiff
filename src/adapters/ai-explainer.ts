@@ -181,7 +181,91 @@ export const SYSTEM_EXPLAINER_PROMPT =
 export type ByokProviderKind =
   "anthropic" | "openai" | "gemini" | "grok" | "bedrock";
 
+export type AiUsageRecorder = (usage: {
+  provider: ByokProviderKind;
+  model: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}) => Promise<void>;
+
+const TOKEN_KEYS = {
+  bedrock: ["inputTokens", "outputTokens"],
+  anthropic: ["input_tokens", "output_tokens"],
+  openai: ["prompt_tokens", "completion_tokens"],
+  grok: ["prompt_tokens", "completion_tokens"],
+  gemini: ["promptTokenCount", "candidatesTokenCount"],
+} as const;
+
+function tokenCount(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+function reportedUsage(provider: ByokProviderKind, payload: unknown) {
+  const record = z.record(z.string(), z.unknown());
+  const result = z
+    .object({ usage: record.optional(), usageMetadata: record.optional() })
+    .safeParse(payload);
+  const usage =
+    provider === "gemini" ? result.data?.usageMetadata : result.data?.usage;
+  const [input, output] = TOKEN_KEYS[provider];
+  const inputTokens = tokenCount(usage?.[input]);
+  let outputTokens = tokenCount(usage?.[output]);
+  // Some xAI responses report reasoning outside completion_tokens. Add it
+  // only when the reported total confirms it wasn't already included.
+  if (provider === "grok" && inputTokens !== null && outputTokens !== null) {
+    const details = record.safeParse(usage?.completion_tokens_details);
+    const reasoning = tokenCount(details.data?.reasoning_tokens);
+    const total = tokenCount(usage?.total_tokens);
+    if (reasoning !== null && total === inputTokens + outputTokens + reasoning)
+      outputTokens += reasoning;
+  }
+  if (
+    provider === "gemini" &&
+    outputTokens !== null &&
+    usage?.thoughtsTokenCount !== undefined
+  ) {
+    const thoughts = tokenCount(usage.thoughtsTokenCount);
+    outputTokens =
+      thoughts === null ? null : tokenCount(outputTokens + thoughts);
+  }
+  return { inputTokens, outputTokens };
+}
+
+// Record the HTTP attempt before validating the generated text. Providers
+// can bill for rejected answers. Missing usage is different from zero tokens.
+function modelRequest(
+  fetchFn: typeof fetch,
+  provider: ByokProviderKind,
+  model: string,
+  onUsage?: AiUsageRecorder,
+) {
+  return async (url: string, init: RequestInit): Promise<unknown> => {
+    let payload: unknown;
+    try {
+      const response = await fetchFn(url, init);
+      if (!response.ok) throw new Error(`${provider} HTTP ${response.status}`);
+      payload = await response.json();
+      return payload;
+    } finally {
+      if (onUsage) {
+        try {
+          await onUsage({
+            provider,
+            model,
+            ...reportedUsage(provider, payload),
+          });
+        } catch {
+          console.error("Failed to record AI usage.");
+        }
+      }
+    }
+  };
+}
+
 export interface ByokExplainerOptions {
+  readonly onUsage?: AiUsageRecorder;
   readonly provider: ByokProviderKind;
   readonly apiKey?: string;
   readonly model?: string;
@@ -275,10 +359,16 @@ export class ByokChangeExplainer implements ChangeExplainer {
     );
 
     const fetchFn = this.options.fetchImpl ?? fetch;
+    const request = modelRequest(
+      fetchFn,
+      this.options.provider,
+      this.model,
+      this.options.onUsage,
+    );
     try {
       if (this.options.provider === "anthropic") {
         if (!this.options.apiKey) throw new Error("Missing ANTHROPIC_API_KEY");
-        const res = await fetchFn("https://api.anthropic.com/v1/messages", {
+        const data = await request("https://api.anthropic.com/v1/messages", {
           method: "POST",
           redirect: "error",
           headers: {
@@ -294,11 +384,11 @@ export class ByokChangeExplainer implements ChangeExplainer {
           }),
           signal: controller.signal,
         });
-        if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}`);
-        const data = (await res.json()) as {
-          content?: Array<{ text?: string }>;
-        };
-        return data.content?.[0]?.text ?? "";
+        return (
+          z
+            .object({ content: z.array(z.object({ text: z.string() })) })
+            .parse(data).content[0]?.text ?? ""
+        );
       }
 
       if (
@@ -310,7 +400,7 @@ export class ByokChangeExplainer implements ChangeExplainer {
           this.options.provider === "grok"
             ? "https://api.x.ai/v1/chat/completions"
             : "https://api.openai.com/v1/chat/completions";
-        const res = await fetchFn(endpoint, {
+        const data = await request(endpoint, {
           method: "POST",
           redirect: "error",
           headers: {
@@ -327,18 +417,21 @@ export class ByokChangeExplainer implements ChangeExplainer {
           }),
           signal: controller.signal,
         });
-        if (!res.ok)
-          throw new Error(`${this.options.provider} HTTP ${res.status}`);
-        const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        return data.choices?.[0]?.message?.content ?? "";
+        return (
+          z
+            .object({
+              choices: z.array(
+                z.object({ message: z.object({ content: z.string() }) }),
+              ),
+            })
+            .parse(data).choices[0]?.message.content ?? ""
+        );
       }
 
       if (this.options.provider === "gemini") {
         if (!this.options.apiKey) throw new Error("Missing GEMINI_API_KEY");
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`;
-        const res = await fetchFn(url, {
+        const data = await request(url, {
           method: "POST",
           redirect: "error",
           headers: {
@@ -352,13 +445,19 @@ export class ByokChangeExplainer implements ChangeExplainer {
           }),
           signal: controller.signal,
         });
-        if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-        const data = (await res.json()) as {
-          candidates?: Array<{
-            content?: { parts?: Array<{ text?: string }> };
-          }>;
-        };
-        return data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        return (
+          z
+            .object({
+              candidates: z.array(
+                z.object({
+                  content: z.object({
+                    parts: z.array(z.object({ text: z.string() })),
+                  }),
+                }),
+              ),
+            })
+            .parse(data).candidates[0]?.content.parts[0]?.text ?? ""
+        );
       }
 
       // AWS Bedrock Converse API using Bedrock API Key (AWS_BEARER_TOKEN_BEDROCK)
@@ -368,29 +467,69 @@ export class ByokChangeExplainer implements ChangeExplainer {
           "Missing AWS_BEARER_TOKEN_BEDROCK for AWS Bedrock Converse API.",
         );
       }
-      const region = this.options.awsRegion ?? "us-east-1";
-      const bedrockUrl = `https://bedrock-runtime.${region}.amazonaws.com/model/${encodeURIComponent(this.model)}/converse`;
-      const res = await fetchFn(bedrockUrl, {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          Authorization: `Bearer ${bearer}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          system: [{ text: SYSTEM_EXPLAINER_PROMPT }],
-          messages: [{ role: "user", content: [{ text: userPrompt }] }],
-          inferenceConfig: { maxTokens: 800, temperature: 0 },
-        }),
+      return await converseBedrock({
+        bearer,
+        onUsage: this.options.onUsage,
+        region: this.options.awsRegion,
+        model: this.model,
+        system: SYSTEM_EXPLAINER_PROMPT,
+        userPrompt,
+        fetchFn,
         signal: controller.signal,
       });
-      if (!res.ok) throw new Error(`AWS Bedrock HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        output?: { message?: { content?: Array<{ text?: string }> } };
-      };
-      return data.output?.message?.content?.[0]?.text ?? "";
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+export async function converseBedrock({
+  bearer,
+  region = "us-east-1",
+  model = DEFAULT_MODELS.bedrock,
+  system,
+  userPrompt,
+  fetchFn = fetch,
+  onUsage,
+  signal,
+}: {
+  bearer: string;
+  region?: string;
+  model?: string;
+  system: string;
+  userPrompt: string;
+  fetchFn?: typeof fetch;
+  onUsage?: AiUsageRecorder;
+  signal: AbortSignal;
+}) {
+  if (!/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region))
+    throw new Error("Invalid AWS region");
+  const bedrockUrl = `https://bedrock-runtime.${region}.amazonaws.com/model/${encodeURIComponent(model)}/converse`;
+  const request = modelRequest(fetchFn, "bedrock", model, onUsage);
+  const data = await request(bedrockUrl, {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      Authorization: `Bearer ${bearer}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      system: [{ text: system }],
+      messages: [{ role: "user", content: [{ text: userPrompt }] }],
+      inferenceConfig: { maxTokens: 800, temperature: 0 },
+    }),
+    signal,
+  });
+
+  return (
+    z
+      .object({
+        output: z.object({
+          message: z.object({
+            content: z.array(z.object({ text: z.string() })),
+          }),
+        }),
+      })
+      .parse(data).output.message.content[0]?.text ?? ""
+  );
 }

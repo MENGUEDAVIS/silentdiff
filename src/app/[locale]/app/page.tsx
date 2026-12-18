@@ -50,7 +50,7 @@ export default async function AuthenticatedWorkspacePage({
   const session = await requestSession(config);
   if (!session?.role) {
     const next =
-      tab === "changes" || tab === "profile"
+      tab === "changes" || tab === "profile" || tab === "before-you-agree"
         ? `?next=${encodeURIComponent(`/${safeLocale}/app?tab=${tab}`)}`
         : "";
     redirect(`/${safeLocale}/login${next}`);
@@ -84,7 +84,14 @@ export default async function AuthenticatedWorkspacePage({
       defaultWindowDays={settings.defaultWindowDays}
       renderedAt={new Date().toISOString()}
       initialChanges={changes}
-      initialTab={tab === "profile" || tab === "changes" ? tab : "watched"}
+      readingEnabled={config.flags.enableBeforeYouAgree}
+      initialTab={
+        config.flags.enableBeforeYouAgree && tab === "before-you-agree"
+          ? tab
+          : tab === "profile" || tab === "changes"
+            ? tab
+            : "watched"
+      }
       googleEnabled={Boolean(config.googleOAuth)}
       demo={config.demoMode}
       verification={

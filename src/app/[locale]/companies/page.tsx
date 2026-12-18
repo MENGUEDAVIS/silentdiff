@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { PrimaryNav } from "@/components/PrimaryNav";
 import { PublicFooter } from "@/components/LegalLinks";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
@@ -85,18 +86,10 @@ export default async function CompaniesCataloguePage({
             <span>SilentDiff</span>
           </Link>
           <ResponsiveNavigation locale={locale}>
-            <nav className="nav-links" aria-label="Primary">
-              <Link href={`/${locale}/companies`}>{msg.nav.explore}</Link>
-              <Link href={`/${locale}#how-it-works`}>{msg.nav.howItWorks}</Link>
-              <Link href={`/${locale}/docs`}>{msg.nav.docs}</Link>
-              <a
-                href="https://github.com/MENGUEDAVIS/silentdiff"
-                target="_blank"
-                rel="noreferrer"
-              >
-                {msg.nav.github}
-              </a>
-            </nav>
+            <PrimaryNav
+              locale={locale}
+              beforeYouAgree={config.flags.enableBeforeYouAgree}
+            />
             <div className="header-actions">
               <a
                 href={`/${otherLocale}/companies${selected ? `?region=${encodeURIComponent(selected)}` : ""}`}
@@ -201,6 +194,39 @@ export default async function CompaniesCataloguePage({
           </button>
         </form>
         <div style={{ borderTop: "1px solid var(--border-default)" }}>
+          {config.flags.enableBeforeYouAgree && !selected ? (
+            <div
+              className="catalogue-row"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 20,
+                padding: "20px 0",
+                borderBottom: "1px solid var(--border-hairline)",
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <strong>Atelier Lumen</strong>
+                <div
+                  className="mono"
+                  style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}
+                >
+                  atelier-lumen.example
+                  {" · "}
+                  {isFr ? "Exemple fictif" : "Fictional example"}
+                </div>
+              </div>
+              <Link
+                href={`/${locale}/before-you-agree/atelier-lumen`}
+                className="btn-pill btn-outline"
+                style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
+              >
+                {isFr ? "Voir les conditions" : "Review terms"}
+              </Link>
+            </div>
+          ) : null}
           {shown.map((company) => (
             <div
               key={company.slug}
@@ -255,21 +281,32 @@ export default async function CompaniesCataloguePage({
                 ))}
               </div>
 
-              <Link
-                href={destination(
-                  cataloguePath(
-                    locale,
-                    company.domain,
-                    company.documents.map((document) => document.category),
-                    [],
-                    selected,
-                  ),
-                )}
-                className="btn-pill btn-outline"
-                style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
-              >
-                {isFr ? "Suivre ces sources" : "Follow sources"}
-              </Link>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {config.flags.enableBeforeYouAgree ? (
+                  <Link
+                    href={`/${locale}/before-you-agree/${company.slug}`}
+                    className="btn-pill btn-outline"
+                    style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
+                  >
+                    {isFr ? "Voir les conditions" : "Review terms"}
+                  </Link>
+                ) : null}
+                <Link
+                  href={destination(
+                    cataloguePath(
+                      locale,
+                      company.domain,
+                      company.documents.map((document) => document.category),
+                      [],
+                      selected,
+                    ),
+                  )}
+                  className="btn-pill btn-outline"
+                  style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
+                >
+                  {isFr ? "Suivre ces sources" : "Follow sources"}
+                </Link>
+              </div>
             </div>
           ))}
         </div>

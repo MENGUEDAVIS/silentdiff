@@ -1,0 +1,243 @@
+import { createHmac, randomUUID } from "node:crypto";
+import { isIP } from "node:net";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { readCookieFromRequest } from "@/application/auth";
+import {
+  knownPublisher,
+  readingUrl,
+  resolveReadingQuery,
+} from "@/application/before-you-agree";
+import { buildPublicRedirectUrl } from "@/application/http";
+import { unavailableReadingUrls } from "@/application/reading-access";
+import { requestSession } from "@/application/request-session";
+import {
+  browserReadingOwner,
+  collectSuppliedReading,
+  memoryReadingStore,
+} from "@/application/supplied-reading";
+import { readingContext } from "@/application/reading-context";
+import { answerReading } from "@/application/reading-answer";
+import {
+  LIVE_QUESTIONS,
+  QUESTION_LENGTH,
+  questionTopic,
+} from "@/domain/reading-questions";
+import { loadConfig } from "@/config";
+import { getRuntimePostgresRepository } from "@/db/runtime";
+import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
+
+export const dynamic = "force-dynamic";
+
+const BROWSER_COOKIE = "sd_bya";
+
+function networkHash(request: Request, secret: string): string {
+  const forwarded = request.headers
+    .get("x-forwarded-for")
+    ?.split(",")
+    .at(-1)
+    ?.trim();
+  const address = forwarded || request.headers.get("x-real-ip")?.trim() || "";
+  return createHmac("sha256", secret)
+    .update(isIP(address) ? address : "unknown")
+    .digest("hex");
+}
+
+export async function POST(request: Request) {
+  const config = loadConfig();
+  if (!config.flags.enableBeforeYouAgree) {
+    return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  }
+  if (request.headers.get("origin") !== config.appBaseUrl) {
+    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+  }
+  const form = await request.formData().catch(() => null);
+  const locale = form?.get("locale") === "fr" ? "fr" : "en";
+  const home = "/" + locale + "/before-you-agree/lecture";
+  const back = (suffix = "") =>
+    NextResponse.redirect(buildPublicRedirectUrl(home + suffix), {
+      status: 303,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  if (form?.get("consent") !== "yes") return back();
+
+  const selected = z
+    .enum([...LIVE_QUESTIONS, "overview", "custom"])
+    .safeParse(form.get("question") ?? "overview");
+  if (!selected.success || form.getAll("question").length > 1)
+    return back("?status=invalid_url");
+  const free =
+    selected.data === "custom"
+      ? z
+          .string()
+          .trim()
+          .min(5)
+          .max(QUESTION_LENGTH)
+          .regex(/^[^\p{Cc}\p{Cf}@]+$/u)
+          .refine((value) => !/(?:https?:|www\.|\d{7,})/iu.test(value))
+          .safeParse(form.get("prompt"))
+      : null;
+  if (free && (!free.success || form.getAll("prompt").length !== 1))
+    return back("?status=invalid_question");
+  const prompt = free?.data;
+  const question = prompt ? questionTopic(prompt) : selected.data;
+  const raw = form.getAll("link");
+  const invalid = () => back("?status=invalid_url");
+  if (!raw.length || raw.length > 3) return invalid();
+  const slug = form.get("publisher");
+  const publisher = typeof slug === "string" ? knownPublisher(slug) : null;
+  if (!publisher && (slug !== null || raw.length > 1)) return invalid();
+  const links: string[] = [];
+  const regions = new Map<string, string>();
+  for (const item of raw) {
+    const url = typeof item === "string" ? readingUrl(item) : null;
+    if (!url) return invalid();
+    if (publisher) {
+      const doc = publisher.documents.find((d) => d.url === url);
+      if (!doc) return invalid();
+      regions.set(url, doc.region);
+    }
+    links.push(url);
+  }
+  const [link, ...extra] = links;
+  if (!link) return invalid();
+  const resolved = resolveReadingQuery(link);
+  if (
+    resolved.kind === "choices" &&
+    resolved.choices[0]?.slug === "atelier-lumen"
+  ) {
+    return NextResponse.redirect(
+      buildPublicRedirectUrl("/" + locale + "/before-you-agree/atelier-lumen"),
+      303,
+    );
+  }
+  // A known homepage may link only to the marketing overview. Prefer the
+  // publisher's current, worldwide legal documents within the consent limit.
+  const homeUrl = new URL(link);
+  const choice =
+    resolved.kind === "choices" && resolved.choices.length === 1
+      ? resolved.choices[0]
+      : undefined;
+  const official =
+    !publisher && choice && homeUrl.pathname === "/" && !homeUrl.search
+      ? knownPublisher(choice.slug)
+          ?.documents.filter(
+            (doc) =>
+              doc.region === "Global" &&
+              new URL(doc.url).hostname.replace(/^www\./u, "") ===
+                homeUrl.hostname.replace(/^www\./u, "") &&
+              (question === "price"
+                ? doc.category === "pricing"
+                : doc.category === "privacy" || doc.category === "tos"),
+          )
+          .sort(
+            (a, b) => Number(b.locale === locale) - Number(a.locale === locale),
+          )
+          .filter(
+            (doc, i, docs) =>
+              docs.findIndex((other) => other.category === doc.category) === i,
+          )
+          .slice(0, 2)
+          .map((doc) => doc.url)
+      : undefined;
+  const stored = z
+    .uuid()
+    .safeParse(readCookieFromRequest(request, BROWSER_COOKIE));
+  const browserId = stored.success ? stored.data : randomUUID();
+  const repository = config.demoMode ? null : getRuntimePostgresRepository();
+  try {
+    if ((await unavailableReadingUrls(repository, links)).size)
+      return back("?status=unavailable");
+    const session = await requestSession(config, { request });
+    let fetches = 0;
+    const store = memoryReadingStore();
+    const collected = await collectSuppliedReading({
+      context:
+        repository && config.contextDevApiKey
+          ? readingContext({
+              apiKey: config.contextDevApiKey,
+              ledger: repository,
+              question,
+              now: () => new Date(),
+            })
+          : undefined,
+      prompt,
+      holderId: browserId,
+      ownerKey: browserReadingOwner(config, browserId, session?.userId),
+      ipHash: networkHash(request, config.sessionSecret),
+      rawUrl: link,
+      extraUrls: publisher ? extra : official?.length ? official : undefined,
+      regions,
+      now: new Date(),
+      read: (url) =>
+        fetchPublicDocumentSafely(url, {
+          domain: new URL(url).hostname.replace(/^www\./u, ""),
+          timeoutMs: 8000,
+          signal: AbortSignal.timeout(10000),
+          allowUrl: async (target) => {
+            if ((await unavailableReadingUrls(repository, [target])).size)
+              return false;
+            fetches++;
+            return true;
+          },
+        }),
+      store: {
+        load: store.load,
+        async save(reading) {
+          const result =
+            repository && question !== "overview"
+              ? await answerReading(
+                  reading,
+                  question,
+                  locale,
+                  config,
+                  (limit) => repository.reserveReadingModelCall(limit),
+                  fetch,
+                  (usage) =>
+                    repository.recordAiUsage({ ...usage, scope: "reading" }),
+                )
+              : { attempts: 0, explanation: undefined };
+          if (repository)
+            await repository.recordReadingUsage({
+              readerHash: browserReadingOwner(config, browserId),
+              question,
+              pages: reading.pages,
+              createdAt: reading.createdAt,
+              fetches,
+              bedrockAttempts: result.attempts,
+              bedrockSuccesses: result.explanation ? 1 : 0,
+            });
+          await store.save({
+            ...reading,
+            question: question === "overview" ? undefined : question,
+            explanation: result.explanation,
+          });
+        },
+      },
+      reserve: repository
+        ? (id, ipHash) =>
+            repository.reserveReadingSubjects([
+              "browser:" + browserReadingOwner(config, id),
+              "ip:" + ipHash,
+            ])
+        : undefined,
+    });
+    const response = back(
+      collected.ok
+        ? "?reading=" + collected.reading.id
+        : "?status=" + collected.error,
+    );
+    if (!stored.success && collected.ok)
+      response.cookies.set(BROWSER_COOKIE, browserId, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 400,
+        secure: config.appBaseUrl.startsWith("https:"),
+      });
+    return response;
+  } catch {
+    console.error("Could not complete a personal reading.");
+    return back("?status=unavailable");
+  }
+}

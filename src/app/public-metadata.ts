@@ -7,6 +7,8 @@ export const PUBLIC_PATHS = [
   "",
   "/companies",
   "/docs",
+  "/before-you-agree",
+  "/before-you-agree/atelier-lumen",
   ...LEGAL_PAGES.map((page) => `/${page}` as const),
 ] as const;
 

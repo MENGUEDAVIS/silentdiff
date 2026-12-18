@@ -70,6 +70,9 @@ CONTEXT_DEV_MAX_ACTIVE_MONITORS=85
 # Feature flags (exact "true" or "false" only)
 ENABLE_AI_EXPLAINER=false
 ENABLE_GLOBAL_KILL_SWITCH=false
+# Optional. Defaults to false when SILENTDIFF_DEMO_MODE=false.
+ENABLE_BEFORE_YOU_AGREE=false
+BYA_BEDROCK_DAILY_CAP=0
 
 # Email delivery (use Resend in production)
 EMAIL_PROVIDER=resend
@@ -306,3 +309,7 @@ verification/reset/unsubscribe tokens, the public-signup setting, discovered
 documents, subscriptions, shared sources, monitoring baselines, and webhook
 events. Back up the database before schema upgrades and protect the persistent
 `SESSION_SECRET` used to decrypt monitor webhook credentials.
+
+### Before You Agree and billing
+
+Apply migrations through `0021_reading_metrics.sql`. Set `ENABLE_BEFORE_YOU_AGREE=true` for the workspace and public reader. The Lightsail workflow already sets this flag. Set BYA_BEDROCK_DAILY_CAP in the deployment secret to allow hosted readings to use Bedrock. The workflow defaults to zero. To enable Bedrock explanations outside demo mode, configure the Bedrock provider, region, model and bearer token, then set a positive `BYA_BEDROCK_DAILY_CAP`. An explicit `ENABLE_AI_EXPLAINER=false` blocks calls. With this flag unset, the reading budget only enables reading explanations. Setting it to true also enables monitoring summaries, which are outside the reading cap. Check the separate reading status and remaining daily capacity in the admin dashboard.

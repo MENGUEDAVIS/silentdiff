@@ -9,6 +9,10 @@ import { getRuntimePostgresRepository } from "@/db/runtime";
 import { displayDate } from "@/i18n/workspace";
 import { authDestination } from "@/application/auth-destination";
 import { isLocale } from "@/i18n/messages";
+import {
+  readingChoicePath,
+  resolveReadingQuery,
+} from "@/application/before-you-agree";
 
 export async function generateMetadata({
   params,
@@ -35,6 +39,22 @@ function sampleChange(id: string) {
     diff: computeDeterministicDiff(before.content, after.content),
     summaries: { fr: undefined, en: undefined },
   };
+}
+
+function readingLink(sourceUrl: string, locale: "en" | "fr") {
+  const result = resolveReadingQuery(sourceUrl);
+  if (result.kind !== "choices" || result.choices.length !== 1) return null;
+  const [choice] = result.choices;
+  if (!choice || (!choice.document && choice.slug !== "atelier-lumen"))
+    return null;
+  const href = readingChoicePath(locale, choice);
+  return (
+    <p>
+      <Link href={href}>
+        {locale === "fr" ? "Voir les conditions" : "Review terms"}
+      </Link>
+    </p>
+  );
 }
 
 interface ChangePageProps {
@@ -118,6 +138,9 @@ export default async function ChangeDetailPage({
           </a>
         )}
       </p>
+      {config.flags.enableBeforeYouAgree
+        ? readingLink(change.sourceUrl, safeLocale)
+        : null}
       {summary && <p className="notice-inline">{summary}</p>}
       <p>
         {isFr ? "Version précédente du " : "Previous version from "}

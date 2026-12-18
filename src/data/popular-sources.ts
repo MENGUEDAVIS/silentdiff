@@ -1255,6 +1255,54 @@ const sharedPrivacy = new Map([
   ["messenger", "messenger.com"],
 ]);
 
+export interface PublisherMatch {
+  readonly name: string;
+  readonly domain: string;
+  readonly relatedDomain?: string;
+}
+
+/** Every matching publisher. Callers must not keep only the first homonym. */
+export function matchPublishers(query: string): readonly PublisherMatch[] {
+  const value = query.trim().toLowerCase();
+  if (!value || value.length > 200) return [];
+  if (value === "instagram" || value === "instagram.com") {
+    return [
+      {
+        name: "Instagram",
+        domain: "instagram.com",
+        relatedDomain: "facebook.com",
+      },
+    ];
+  }
+  if (value === "messenger" || value === "messenger.com") {
+    return [
+      {
+        name: "Messenger",
+        domain: "messenger.com",
+        relatedDomain: "facebook.com",
+      },
+    ];
+  }
+  const named = (service: (typeof services)[number]) =>
+    [service.name, service.domain, ...(service.aliases ?? [])].map((item) =>
+      item.toLowerCase(),
+    );
+  const exact = services.filter((service) => named(service).includes(value));
+  const pool = exact.length
+    ? exact
+    : value.length < 3
+      ? []
+      : services.filter((service) =>
+          named(service).some((item) => item.startsWith(value)),
+        );
+  const seen = new Set<string>();
+  return pool.flatMap((service) => {
+    if (seen.has(service.domain)) return [];
+    seen.add(service.domain);
+    return [{ name: service.name, domain: service.domain }];
+  });
+}
+
 export function popularDomain(input: string) {
   const value = input.trim().toLowerCase();
   return (

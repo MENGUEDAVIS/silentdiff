@@ -1,5 +1,7 @@
 import { statSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { generateMetadata as beforeYouAgree } from "@/app/[locale]/before-you-agree/page";
+import { generateMetadata as beforeYouAgreeSheet } from "@/app/[locale]/before-you-agree/[slug]/page";
 import { generateMetadata as home } from "@/app/[locale]/page";
 import { generateMetadata as companies } from "@/app/[locale]/companies/page";
 import { generateMetadata as docs } from "@/app/[locale]/docs/page";
@@ -25,6 +27,11 @@ describe("Public link previews", () => {
           searchParams: Promise.resolve({ region: "GB" }),
         }),
         await docs({ params }),
+        await beforeYouAgree({ params, searchParams: Promise.resolve({}) }),
+        await beforeYouAgreeSheet({
+          params: Promise.resolve({ locale, slug: "atelier-lumen" }),
+          searchParams: Promise.resolve({}),
+        }),
         ...(await Promise.all(
           LEGAL_PAGES.map((name) =>
             policy({ params: Promise.resolve({ locale, policy: name }) }),
