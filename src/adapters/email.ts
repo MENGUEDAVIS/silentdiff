@@ -1,3 +1,8 @@
+import {
+  selectChangeExcerpts,
+  type AlertReview,
+} from "@/domain/change-highlights";
+import { displayDate } from "@/i18n/workspace";
 import { ConfigError, type AppConfig } from "@/config";
 import type { DeterministicDiffResult } from "@/domain/diff";
 import { z } from "zod";
@@ -114,77 +119,116 @@ export function renderChangeAlertEmail(params: {
   readonly documentTitle: string;
   readonly summary: string;
   readonly diff?: DeterministicDiffResult;
+  readonly review?: AlertReview;
+  readonly detectedAt?: string;
   readonly viewUrl: string;
   readonly sourceUrl: string;
   readonly unsubscribeUrl: string;
 }): EmailMessage {
-  const isFr = params.locale === "fr";
-  const subject = isFr
+  const fr = params.locale === "fr";
+  const subject = fr
     ? `[SilentDiff] Changement observé : ${params.companyName} (${params.documentTitle})`
     : `[SilentDiff] Observed change: ${params.companyName} (${params.documentTitle})`;
+  const title = `${params.companyName} · ${params.documentTitle}`;
+  const date = params.detectedAt
+    ? (fr ? "Observé le " : "Observed on ") +
+      displayDate(params.detectedAt, params.locale)
+    : "";
+  const impact = params.review?.potentialImpact;
+  const estimate =
+    impact && impact !== "unknown"
+      ? (fr ? "Impact estimé par l’IA · " : "Estimated impact (AI) · ") +
+        (fr
+          ? { high: "Élevé", medium: "Modéré", low: "Faible" }
+          : { high: "High", medium: "Moderate", low: "Low" })[impact]
+      : "";
+  const analysisLabel = params.review
+    ? fr
+      ? "Résumé par l’IA"
+      : "AI summary"
+    : fr
+      ? "Changement observé"
+      : "Observed change";
+  const reviewLabel = fr ? "Point à vérifier" : "What to check";
+  const review = params.review?.recommendedReview;
+  const evidenceLabel = fr ? "Extraits du document" : "Document excerpts";
+  const sourceLabel = fr ? "Page officielle" : "Official page";
+  const ctaLabel = fr ? "Voir la comparaison complète" : "View full comparison";
+  const disclaimer = fr
+    ? "Suivi automatisé de pages publiques. Ne constitue pas un avis juridique."
+    : "Automated public page monitoring. Not legal advice.";
+  const unsubscribe = fr
+    ? "Se désabonner des alertes"
+    : "Unsubscribe from alerts";
+  const excerpts = params.diff
+    ? selectChangeExcerpts(params.diff, 3, 360).map((row) => {
+        const added = row.kind === "added";
+        const label = fr
+          ? `${added ? "Ajout" : "Retrait"} · ligne ${row.number}`
+          : `${added ? "Added" : "Removed"} · line ${row.number}`;
+        return { label, added, text: row.text };
+      })
+    : [];
+  const counts = params.diff
+    ? `+${params.diff.addedCount} / −${params.diff.removedCount}`
+    : "";
+  const evidenceHeader = [evidenceLabel, counts].filter(Boolean).join("  ·  ");
+  const text = [
+    title,
+    date,
+    estimate,
+    "\n" + analysisLabel,
+    params.summary,
+    ...(review ? ["\n" + reviewLabel, review] : []),
+    ...(excerpts.length
+      ? [
+          "\n" + evidenceHeader,
+          ...excerpts.map((row) => row.label + "\n" + row.text),
+        ]
+      : []),
+    "\n" + ctaLabel,
+    params.viewUrl,
+    "\n" + sourceLabel,
+    params.sourceUrl,
+    "\n" + disclaimer,
+    unsubscribe,
+    params.unsubscribeUrl,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  const excerpts = (["removed", "added"] as const).flatMap((kind) =>
-    (params.diff?.lines ?? [])
-      .filter((line) => line.kind === kind && line.text.trim())
-      .slice(0, 3)
-      .map((line) => {
-        const label =
-          kind === "removed"
-            ? isFr
-              ? "Avant"
-              : "Before"
-            : isFr
-              ? "Après"
-              : "After";
-        return `${label} — ${line.text.slice(0, 400)}${line.text.length > 400 ? "…" : ""}`;
-      }),
-  );
-  const text = isFr
-    ? [
-        `${params.companyName} · ${params.documentTitle}`,
-        "",
-        params.summary,
-        ...excerpts,
-        "",
-        `Ouvrir le comparateur : ${params.viewUrl}`,
-        `Page officielle : ${params.sourceUrl}`,
-        "",
-        "Suivi automatisé de pages publiques (ne constitue pas un avis juridique).",
-        `Se désabonner : ${params.unsubscribeUrl}`,
-      ].join("\n")
-    : [
-        `${params.companyName} · ${params.documentTitle}`,
-        "",
-        params.summary,
-        ...excerpts,
-        "",
-        `Open diff viewer: ${params.viewUrl}`,
-        `Official page: ${params.sourceUrl}`,
-        "",
-        "Automated public page monitoring (not legal advice).",
-        `Unsubscribe: ${params.unsubscribeUrl}`,
-      ].join("\n");
-
+  const headingStyle =
+    "font-size:13px;font-weight:700;line-height:1.45;color:#334155;margin:20px 0 6px;";
   const bodyHtml = `
-    <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#334155;">${escapeHtml(params.summary)}</p>
-    ${excerpts.length ? `<pre style="white-space:pre-wrap;overflow-wrap:anywhere;color:#0f172a;">${escapeHtml(excerpts.join("\n"))}</pre>` : ""}
-    <div style="padding:12px 14px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#475569;">
-      <strong style="color:#0b111a;">${isFr ? "Page officielle" : "Official page"}:</strong><br/>
-      <a href="${escapeHtml(params.sourceUrl)}" style="color:#1d5bff;word-break:break-all;">${escapeHtml(params.sourceUrl)}</a>
-    </div>`;
-
-  const footerHtml = isFr
-    ? `Suivi automatisé de pages publiques. Ne constitue pas un avis juridique. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Se désabonner des alertes</a>`
-    : `Automated public page monitoring. Not legal advice. · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">Unsubscribe from alerts</a>`;
+    ${date ? `<p style="margin:0 0 10px;font-size:13px;color:#475569;">${escapeHtml(date)}</p>` : ""}
+    ${estimate ? `<span style="display:inline-block;padding:5px 10px;border-radius:6px;font-size:13px;font-weight:600;background:${impact === "high" ? "#fff1dc;color:#8a3b0c" : "#eef4ff;color:#194bb7"};">${escapeHtml(estimate)}</span>` : ""}
+    <h2 style="${headingStyle}">${analysisLabel}</h2>
+    <p style="margin:0;font-size:16px;line-height:1.55;color:#172538;overflow-wrap:anywhere;">${escapeHtml(params.summary)}</p>
+    ${review ? `<div style="margin:16px 0 0;padding:13px 16px;background:#f0f5ff;border-left:3px solid #1d5bff;font-size:15px;line-height:1.5;color:#183563;overflow-wrap:anywhere;"><strong>${reviewLabel}</strong><br/>${escapeHtml(review)}</div>` : ""}
+    ${excerpts.length ? `<h2 style="${headingStyle}">${escapeHtml(evidenceHeader)}</h2>` : ""}
+    ${excerpts
+      .map(
+        ({
+          label,
+          added,
+          text,
+        }) => `<div style="padding:12px 14px;margin:8px 0;border-radius:8px;background:${added ? "#eefaf4" : "#fff2f1"};color:${added ? "#105739" : "#892134"};font-size:14px;line-height:1.5;overflow-wrap:anywhere;">
+      <strong style="font-size:12px;">${label}</strong><br/><span dir="auto">${escapeHtml(text)}</span>
+    </div>`,
+      )
+      .join("")}
+    <p style="font-size:13px;line-height:1.5;margin:16px 0 0;color:#475569;">
+      ${sourceLabel} · <a href="${escapeHtml(params.sourceUrl)}" style="color:#1749c2;word-break:break-all;">${escapeHtml(params.sourceUrl)}</a>
+    </p>`;
 
   const html = renderEmailShell({
     locale: params.locale,
     preheader: params.summary.slice(0, 110),
-    title: `${params.companyName}: ${params.documentTitle}`,
+    title,
     bodyHtml,
-    ctaLabel: isFr ? "Voir le diff exact" : "Inspect exact diff",
+    ctaLabel,
     ctaUrl: params.viewUrl,
-    footerHtml,
+    footerHtml: `${disclaimer} · <a href="${escapeHtml(params.unsubscribeUrl)}" style="color:#475569;">${unsubscribe}</a>`,
   });
 
   return {

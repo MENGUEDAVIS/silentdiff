@@ -555,6 +555,11 @@ export async function processObservedDocumentCapture(
       companyName: input.source.companyName,
       documentTitle: input.source.documentTitle,
       summary: localeExplanation.summary,
+      review:
+        localeExplanation.analysisStatus === "completed"
+          ? localeExplanation
+          : undefined,
+      detectedAt: decision.capture.capturedAtIso,
       diff: decision.diff,
       viewUrl,
       sourceUrl: input.source.sourceUrl,

@@ -1,7 +1,23 @@
 import { z } from "zod";
 import type { DbPool, DbQueryClient } from "@/db/pool";
 import { computeDeterministicDiff } from "@/domain/diff";
+import {
+  AlertReviewSchema,
+  type AlertReview,
+} from "@/domain/change-highlights";
 import type { Locale } from "@/i18n/messages";
+
+// Preserve the original locale strings for existing readers and old deliveries.
+const cachedReview = AlertReviewSchema.optional().catch(() => {
+  console.warn("Invalid cached review omitted from the comparison.");
+  return undefined;
+});
+const summariesSchema = z.object({
+  fr: z.string().optional(),
+  en: z.string().optional(),
+  frReview: cachedReview,
+  enReview: cachedReview,
+});
 
 export interface ChangeSummary {
   readonly id: string;
@@ -88,9 +104,7 @@ export class ChangeStore {
         "The recorded documents do not match their fingerprints.",
       );
     }
-    const summaries = z
-      .object({ fr: z.string().optional(), en: z.string().optional() })
-      .parse(row.summaries);
+    const summaries = summariesSchema.parse(row.summaries);
     return {
       ...row,
       diff,
@@ -177,14 +191,20 @@ export class ChangeStore {
     changeId: string,
     language: Locale,
     summary: string,
+    review?: AlertReview,
   ) {
-    const { rows } = await this.db.query<{ summary: string }>(
-      `UPDATE detected_changes SET summaries = jsonb_build_object($2::text,$3::text) || summaries
-       WHERE id = $1 RETURNING summaries ->> $2::text AS summary`,
-      [changeId, language, summary],
+    const payload = summariesSchema.parse({
+      [language]: summary,
+      [language + "Review"]: review,
+    });
+    const { rows } = await this.db.query<{ summaries: unknown }>(
+      `UPDATE detected_changes SET summaries = CASE
+         WHEN summaries ? $2::text THEN summaries ELSE summaries || $3::jsonb END
+       WHERE id = $1 RETURNING summaries`,
+      [changeId, language, JSON.stringify(payload)],
     );
     if (!rows[0]) throw new Error("Missing change.");
-    return rows[0].summary;
+    return summariesSchema.parse(rows[0].summaries);
   }
 
   // Recheck consent and language after analysis. Re-lease a changed language

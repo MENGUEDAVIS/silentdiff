@@ -24,6 +24,7 @@ import { processStoredEvent } from "@/worker/persisted-webhooks";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalEmailProvider, type EmailMessage } from "@/adapters/email";
+import { ByokChangeExplainer } from "@/adapters/ai-explainer";
 import { recordObservedDocument } from "@/application/change-pipeline";
 import {
   deliverMonitorNotices,
@@ -303,7 +304,29 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
         return mail.send(message);
       },
     };
-    const send = () => deliverPendingChanges(repo, config, { sourceId, email });
+    const callModel = vi.fn(async () =>
+      JSON.stringify({
+        language: "fr",
+        summary: "Le tarif passe de $9 à $19.",
+        potentialImpact: "high",
+        recommendedReview: "Vérifiez votre prochaine facture.",
+        claims: [
+          {
+            title: "Tarif",
+            detail: "Nouveau prix.",
+            oldQuote: "$9",
+            newQuote: "$19",
+          },
+        ],
+        uncertainties: [],
+      }),
+    );
+    const explainer = new ByokChangeExplainer({
+      provider: "bedrock",
+      callModel,
+    });
+    const send = () =>
+      deliverPendingChanges(repo, config, { sourceId, email, explainer });
     await Promise.all([send(), send(), send()]);
     expect(attempts).toHaveLength(2);
     const [change] = await repo.changes.listForUser(userId);
@@ -320,6 +343,9 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     );
     expect(await send()).toEqual({ sent: 1, failed: 0 });
     expect(attempts[2]).toEqual(attempts[0]);
+    expect(callModel).toHaveBeenCalledTimes(1);
+    expect(attempts[2]?.html).toContain("Vérifiez votre prochaine facture.");
+    expect(attempts[2]?.text).toContain("Le tarif passe de $9 à $19.");
     const url = new URL(attempts[2]?.unsubscribeUrl ?? "");
     expect(url.pathname).toBe("/api/unsubscribe");
     const hash = hashSingleUseToken(url.searchParams.get("token") ?? "");

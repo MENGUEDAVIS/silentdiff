@@ -39,20 +39,23 @@ export async function deliverPendingChanges(
       }
       for (const { subscriptionId, language, leaseId } of recipients) {
         try {
-          let summary = change.summaries[language];
-          if (!summary) {
+          if (!change.summaries[language]) {
             const explanation = await explainInLocale({
               ...change,
               language,
               explainer: options.explainer ?? createExplainerFromConfig(config),
             });
-            summary = await store.saveSummary(
+            change.summaries = await store.saveSummary(
               id,
               language,
               explanation.summary,
+              explanation.analysisStatus === "completed"
+                ? explanation
+                : undefined,
             );
-            change.summaries[language] = summary;
           }
+          const summary = change.summaries[language];
+          if (!summary) throw new Error("Missing change summary.");
           const notificationKey = `change:${id}:${subscriptionId}`;
           // Replaying an interrupted delivery must generate an identical provider request.
           const token = deliveryToken(
@@ -73,6 +76,7 @@ export async function deliverPendingChanges(
             to,
             locale: language,
             summary,
+            review: change.summaries[`${language}Review`],
             viewUrl: `${config.appBaseUrl}/${language}/app/changes/${id}`,
             unsubscribeUrl: `${config.appBaseUrl}/api/unsubscribe?token=${token}&locale=${language}`,
           });
