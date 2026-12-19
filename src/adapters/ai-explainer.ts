@@ -7,6 +7,14 @@ import {
 import type { DeterministicDiffResult } from "@/domain/diff";
 import type { Locale } from "@/i18n/messages";
 
+// Nova can wrap the JSON object in a Markdown code block. Accept only
+// a complete envelope, then let each caller validate its own schema.
+export function parseModelJson(output: string): unknown {
+  const value = output.trim();
+  const block = /^```(?:json)?([\s\S]*)```$/iu.exec(value);
+  return JSON.parse(block?.[1] ?? value);
+}
+
 export const ANALYSIS_SCHEMA_VERSION = "analysis-v1.0" as const;
 
 export const EvidenceClaimSchema = z.object({
@@ -319,12 +327,7 @@ export class ByokChangeExplainer implements ChangeExplainer {
         ? await this.options.callModel(userPrompt)
         : await this.invokeRemoteProvider(userPrompt);
 
-      const cleanedOutput = rawOutput
-        .trim()
-        .replace(/^```(?:json)?\s*/i, "")
-        .replace(/\s*```$/i, "")
-        .trim();
-      const parsedJson: unknown = JSON.parse(cleanedOutput);
+      const parsedJson = parseModelJson(rawOutput);
       const validated = ChangeExplanationSchema.safeParse(parsedJson);
       if (!validated.success) {
         return buildDeterministicFallback(input, this.providerName, this.model);

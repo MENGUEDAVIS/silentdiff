@@ -238,7 +238,9 @@ it("rejects an old affirmative explanation after a policy switches to a prohibit
 it("reserves against the shared cap for each country and cites only that country's clause", async () => {
   const body =
     "France\nYou can request a refund within 14 days of purchase.\nCanada\nYou can request a refund within 30 days of purchase.";
-  const base = await read(body);
+  const base = await read(
+    "These terms apply to all purchases in the online store.\n" + body,
+  );
   const reserve = vi.fn(async () => true);
   const requests: string[] = [];
   const result = await answerReading(
@@ -355,7 +357,9 @@ it.each([
   "avoids applying an excluded, conditional or conflicting refund to the wrong reader: %s",
   async (body, country) => {
     const reserve = vi.fn(async () => true);
-    const base = await read(body);
+    const base = await read(
+      "These terms apply to all purchases in the online store.\n" + body,
+    );
     const result = await answerReading(
       { ...base, prompt: "Refunds in " + country + "?" },
       "refund",
@@ -368,3 +372,45 @@ it.each([
     expect(reserve).not.toHaveBeenCalled();
   },
 );
+
+it("accepts a complete Nova JSON code block but rejects extra prose and invalid citations", async () => {
+  const reading = {
+    ...(await read(
+      "These terms apply to all purchases in the online store.\nFrance\nYou can request a refund within 14 days of purchase.",
+    )),
+    prompt: "Délai de remboursement en France ?",
+  };
+  const run = async (prefix: string, citation: number) =>
+    answerReading(
+      reading,
+      "refund",
+      "fr",
+      config,
+      async () => true,
+      async () =>
+        Response.json({
+          output: {
+            message: {
+              content: [
+                {
+                  text:
+                    prefix +
+                    "```json\n" +
+                    JSON.stringify({
+                      ...valid,
+                      text: "Le délai de remboursement est de 14 jours.",
+                      citations: [citation],
+                    }) +
+                    "\n```",
+                },
+              ],
+            },
+          },
+        }),
+    );
+  expect(
+    (await run("", 0)).regionalAnswers?.[0]?.answer.evidence[0]?.section,
+  ).toBe("France");
+  expect((await run("Unexpected prose ", 0)).regionalAnswers).toBeUndefined();
+  expect((await run("", 7)).regionalAnswers).toBeUndefined();
+});
