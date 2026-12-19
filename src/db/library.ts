@@ -1,3 +1,5 @@
+import { selectChangeExcerpts } from "@/domain/change-highlights";
+import { changeSummaries } from "@/domain/change-summary";
 import { computeDeterministicDiff } from "@/domain/diff";
 import { shareablePolicy } from "@/domain/reading-library";
 import type { DbPool } from "./pool";
@@ -134,17 +136,28 @@ export class LibraryStore {
       !diff.hasChanges
     )
       return;
+    const excerpts = selectChangeExcerpts(diff, 6, 450);
     const sample = (kind: "removed" | "added") =>
-      diff.lines
-        .filter((line) => line.kind === kind && line.text.trim())
-        .slice(0, 2)
-        .map(({ text }) =>
-          text.length > 450 ? text.slice(0, 450) + "…" : text,
-        );
+      excerpts.filter((row) => row.kind === kind).map((row) => row.text);
+    // Keep the original block boundaries. Omitted lines cannot support a claim.
+    const visible = new Map(excerpts.map((row) => [row.index, row.text]));
+    const preview = {
+      ...diff,
+      lines: diff.lines.map((line, index) => ({
+        ...line,
+        text: visible.get(index) ?? "",
+        kind: visible.has(index) ? line.kind : ("context" as const),
+      })),
+    };
     const removed = sample("removed"),
       added = sample("added");
     if (removed.length || added.length)
-      return { observedAt: old.changed_at.toISOString(), removed, added };
+      return {
+        summary: changeSummaries(preview),
+        observedAt: old.changed_at.toISOString(),
+        removed,
+        added,
+      };
   }
   async list() {
     const { rows } = await this.db.query<LibraryDocument>(`

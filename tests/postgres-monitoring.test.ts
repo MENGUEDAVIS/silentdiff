@@ -647,6 +647,10 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     const [change] = await changes.listForUser(userId);
     if (!change) throw new Error("Expected an archived change");
     expect(await changes.listForUser(other)).toEqual([change]);
+    expect(change.summary).toContain("$19 instead of $9");
+    expect((await changes.listForUser(userId, "fr"))[0]?.summary).toContain(
+      "$19 au lieu de $9",
+    );
     expect(await changes.findForUser(other, change.id)).toMatchObject({
       oldText: v1.content,
       newText: v2.content,

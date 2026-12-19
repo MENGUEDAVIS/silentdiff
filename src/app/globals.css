@@ -2931,3 +2931,21 @@ body:has(.bya-evidence[open]) {
 .bya-comparison summary {
   cursor: pointer;
 }
+.change-brief {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  margin: 8px 0 12px;
+}
+section.change-brief {
+  border-inline-start: 4px solid #1d5bff;
+  padding: 14px 20px;
+  background: var(--bg-surface);
+  border-radius: 8px;
+}
+section.change-brief h2 {
+  font-size: 1.125rem;
+  margin: 0 0 6px;
+}
+section.change-brief p {
+  margin: 0;
+}

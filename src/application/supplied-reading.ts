@@ -28,6 +28,7 @@ const used = new Map<string, number>();
 
 export interface StoredReadingPage {
   readonly comparison?: {
+    summary: { fr: string; en: string };
     observedAt: string;
     removed: string[];
     added: string[];

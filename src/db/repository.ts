@@ -2680,7 +2680,7 @@ export class PostgresRepository {
           },
           tx,
         );
-        await this.changes.enqueue(tx, detected.id, sourceId);
+        await this.changes.enqueue(tx, detected.id, sourceId, change.diff);
       }
       await this.updateSharedSourceBaseline(
         {

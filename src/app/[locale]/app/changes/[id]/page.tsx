@@ -1,3 +1,4 @@
+import { changeSummary } from "@/domain/change-summary";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -37,7 +38,12 @@ function sampleChange(id: string) {
     detectedAt: after.observedAtUtc,
     oldDate: before.observedAtUtc,
     diff: computeDeterministicDiff(before.content, after.content),
-    summaries: { fr: undefined, en: undefined },
+    summaries: {
+      fr: undefined,
+      en: undefined,
+      frReview: undefined,
+      enReview: undefined,
+    },
   };
 }
 
@@ -99,7 +105,10 @@ export default async function ChangeDetailPage({
             diff.lines.findIndex((line) => line.kind !== "context") / pageSize,
           ) + 1,
         );
-  const summary = change.summaries[safeLocale];
+  const aiSummary =
+    change.summaries[safeLocale === "fr" ? "frReview" : "enReview"] &&
+    change.summaries[safeLocale];
+  const summary = aiSummary ?? changeSummary(diff, safeLocale);
   return (
     <main
       className="container change-detail-page"
@@ -141,7 +150,18 @@ export default async function ChangeDetailPage({
       {config.flags.enableBeforeYouAgree
         ? readingLink(change.sourceUrl, safeLocale)
         : null}
-      {summary && <p className="notice-inline">{summary}</p>}
+      <section className="change-brief">
+        <h2>
+          {aiSummary
+            ? isFr
+              ? "Résumé par l’IA"
+              : "AI summary"
+            : isFr
+              ? "En bref"
+              : "At a glance"}
+        </h2>
+        <p>{summary}</p>
+      </section>
       <p>
         {isFr ? "Version précédente du " : "Previous version from "}
         {displayDate(change.oldDate, safeLocale)} ·{" "}
@@ -150,75 +170,83 @@ export default async function ChangeDetailPage({
         </strong>
       </p>
 
-      <h2 style={{ fontSize: "1.125rem", margin: "0 0 12px" }}>
-        {isFr
-          ? "Comparaison exacte ligne par ligne"
-          : "Exact line-by-line comparison"}
-      </h2>
-      <div
-        style={{
-          border: "1px solid var(--border-default)",
-          borderRadius: 10,
-          overflow: "hidden",
-        }}
+      <details
+        open={
+          Number.isSafeInteger(requested) && requested > 0 && requested <= pages
+        }
       >
-        {diff.lines
-          .slice((page - 1) * pageSize, page * pageSize)
-          .map((line, idx) => (
-            <div
-              key={idx}
-              className="diff-line"
-              style={{
-                display: "grid",
-                padding: "8px 10px",
-                borderBottom: "1px solid var(--border-hairline)",
-                fontSize: "0.875rem",
-                background:
-                  line.kind === "added"
-                    ? "var(--hl-add-bg)"
-                    : line.kind === "removed"
-                      ? "var(--hl-del-bg)"
-                      : "transparent",
-                color:
-                  line.kind === "added"
-                    ? "var(--hl-add-text)"
-                    : line.kind === "removed"
-                      ? "var(--hl-del-text)"
-                      : "var(--text-secondary)",
-              }}
-            >
-              <span className="mono">{line.oldLineNumber ?? ""}</span>
-              <span className="mono">{line.newLineNumber ?? ""}</span>
-              <span className="mono" style={{ fontWeight: 700 }}>
-                {line.kind === "added"
-                  ? "+"
-                  : line.kind === "removed"
-                    ? "-"
-                    : " "}
-              </span>
-              <span>{line.text}</span>
-            </div>
-          ))}
-      </div>
-
-      {pages > 1 && (
-        <nav
-          style={{ display: "flex", gap: 12, marginTop: 16 }}
-          aria-label={isFr ? "Pages de la comparaison" : "Comparison pages"}
+        <summary
+          style={{ cursor: "pointer", fontWeight: 700, marginBottom: 12 }}
         >
-          {page > 1 && (
-            <Link href={`${path}?page=${page - 1}`}>
-              {isFr ? "← Précédente" : "← Previous"}
-            </Link>
-          )}
-          {page} / {pages}
-          {page < pages && (
-            <Link href={`${path}?page=${page + 1}`}>
-              {isFr ? "Suivante →" : "Next →"}
-            </Link>
-          )}
-        </nav>
-      )}
+          {isFr
+            ? "Comparaison exacte ligne par ligne"
+            : "Exact line-by-line comparison"}
+        </summary>
+        <div
+          style={{
+            border: "1px solid var(--border-default)",
+            borderRadius: 10,
+            overflow: "hidden",
+          }}
+        >
+          {diff.lines
+            .slice((page - 1) * pageSize, page * pageSize)
+            .map((line, idx) => (
+              <div
+                key={idx}
+                className="diff-line"
+                style={{
+                  display: "grid",
+                  padding: "8px 10px",
+                  borderBottom: "1px solid var(--border-hairline)",
+                  fontSize: "0.875rem",
+                  background:
+                    line.kind === "added"
+                      ? "var(--hl-add-bg)"
+                      : line.kind === "removed"
+                        ? "var(--hl-del-bg)"
+                        : "transparent",
+                  color:
+                    line.kind === "added"
+                      ? "var(--hl-add-text)"
+                      : line.kind === "removed"
+                        ? "var(--hl-del-text)"
+                        : "var(--text-secondary)",
+                }}
+              >
+                <span className="mono">{line.oldLineNumber ?? ""}</span>
+                <span className="mono">{line.newLineNumber ?? ""}</span>
+                <span className="mono" style={{ fontWeight: 700 }}>
+                  {line.kind === "added"
+                    ? "+"
+                    : line.kind === "removed"
+                      ? "-"
+                      : " "}
+                </span>
+                <span>{line.text}</span>
+              </div>
+            ))}
+        </div>
+
+        {pages > 1 && (
+          <nav
+            style={{ display: "flex", gap: 12, marginTop: 16 }}
+            aria-label={isFr ? "Pages de la comparaison" : "Comparison pages"}
+          >
+            {page > 1 && (
+              <Link href={`${path}?page=${page - 1}`}>
+                {isFr ? "← Précédente" : "← Previous"}
+              </Link>
+            )}
+            {page} / {pages}
+            {page < pages && (
+              <Link href={`${path}?page=${page + 1}`}>
+                {isFr ? "Suivante →" : "Next →"}
+              </Link>
+            )}
+          </nav>
+        )}
+      </details>
       <details
         style={{
           marginTop: 24,

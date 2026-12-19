@@ -116,34 +116,40 @@ export function SuppliedReading({
                 </time>
               </p>
               {page.comparison && (
-                <details className="bya-comparison">
-                  <summary>
-                    {locale === "fr"
-                      ? "Changement observé le "
-                      : "Change observed on "}
-                    {displayDate(page.comparison.observedAt, locale)}
-                  </summary>
-                  {(["removed", "added"] as const).map((kind) =>
-                    page.comparison?.[kind].length ? (
-                      <div key={kind}>
-                        <strong>
-                          {kind === "removed"
-                            ? locale === "fr"
-                              ? "Extraits retirés"
-                              : "Removed excerpts"
-                            : locale === "fr"
-                              ? "Extraits ajoutés"
-                              : "Added excerpts"}
-                        </strong>
-                        {page.comparison[kind].map((line, i) => (
-                          <p key={i} dir="auto">
-                            {line}
-                          </p>
-                        ))}
-                      </div>
-                    ) : null,
-                  )}
-                </details>
+                <>
+                  {" "}
+                  <p className="change-brief">
+                    {page.comparison.summary[locale]}
+                  </p>
+                  <details className="bya-comparison">
+                    <summary>
+                      {locale === "fr"
+                        ? "Changement observé le "
+                        : "Change observed on "}
+                      {displayDate(page.comparison.observedAt, locale)}
+                    </summary>
+                    {(["removed", "added"] as const).map((kind) =>
+                      page.comparison?.[kind].length ? (
+                        <div key={kind}>
+                          <strong>
+                            {kind === "removed"
+                              ? locale === "fr"
+                                ? "Extraits retirés"
+                                : "Removed excerpts"
+                              : locale === "fr"
+                                ? "Extraits ajoutés"
+                                : "Added excerpts"}
+                          </strong>
+                          {page.comparison[kind].map((line, i) => (
+                            <p key={i} dir="auto">
+                              {line}
+                            </p>
+                          ))}
+                        </div>
+                      ) : null,
+                    )}
+                  </details>
+                </>
               )}
               <a href={page.canonicalUrl} rel="noopener noreferrer">
                 {copy.openOriginal} ↗

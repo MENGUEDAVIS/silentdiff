@@ -1171,6 +1171,9 @@ export function WorkspaceClient(props: {
                         {change.companyName} · {change.documentTitle} →
                       </Link>
                     </h3>
+                    {change.summary && (
+                      <p className="change-brief">{change.summary}</p>
+                    )}
                     <time dateTime={change.detectedAt}>
                       {date(change.detectedAt)}
                     </time>{" "}

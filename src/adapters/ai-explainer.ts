@@ -1,3 +1,4 @@
+import { changeSummary } from "@/domain/change-summary";
 import { z } from "zod";
 import {
   AlertReviewSchema,
@@ -145,13 +146,7 @@ export function buildDeterministicFallback(
     analysisStatus: "fallback_deterministic",
     language: input.language,
     potentialImpact: "unknown",
-    summary: !input.diff.hasChanges
-      ? isFr
-        ? "Aucun changement de texte observé."
-        : "No text changes observed."
-      : isFr
-        ? "Le texte a changé. Ouvrez la comparaison complète pour vérifier les passages dans leur contexte."
-        : "The text has changed. Open the full comparison to read the passages in context.",
+    summary: changeSummary(input.diff, input.language),
     claims: [
       {
         title: isFr
