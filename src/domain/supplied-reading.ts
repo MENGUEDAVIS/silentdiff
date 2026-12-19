@@ -1,4 +1,9 @@
-import { scopeSections, type Particular } from "./reading-scope";
+import {
+  matchesCountry,
+  requestedScope,
+  scopeSections,
+  type Particular,
+} from "./reading-scope";
 import {
   asksAboutMetaAI,
   privacyScore,
@@ -341,6 +346,90 @@ export function readingExcerpts(
   prompt?: string,
 ) {
   return rankExcerpts(generalPages(pages), question, prompt);
+}
+// Country-specific evidence stays tied to the original UTF-16 offsets.
+// A province's policy cannot stand in for its entire country.
+export function regionalExcerpts(
+  pages: readonly (SuppliedPage & { region?: string })[],
+  question: QuestionId,
+  prompt: string,
+  area: string,
+) {
+  const profiles = requestedScope(prompt).profiles;
+  const applies = (code: string) =>
+    code === area || (!code.includes("-") && matchesCountry([code], area));
+  const eligible = pages.filter(
+    (page) => !page.region || page.region === "Global" || applies(page.region),
+  );
+  const clauses = particularClauses(eligible, question, prompt);
+  const excluded =
+    /(?:\boutside|\bexcept(?: for)?|\bexcluding|\bnot applicable|\bhors (?:de|du)|\bsauf |à l.exception de|ne s.applique pas)/iu;
+  if (
+    clauses.some(
+      (item) =>
+        item.areas.some(applies) &&
+        excluded.test(item.heading + " " + item.excerpt),
+    )
+  )
+    return { passages: [], general: false };
+  const specific = clauses.flatMap((item) => {
+    if (
+      !item.areas.length ||
+      !item.areas.every(applies) ||
+      item.profiles.some((profile) =>
+        profile === "ai"
+          ? !asksAboutMetaAI(prompt)
+          : !profiles.includes(profile),
+      )
+    )
+      return [];
+    const page = eligible.find((p) => p.canonicalUrl === item.url);
+    if (!page || item.excerpt.length >= 1000) return [];
+    const evidence = cite(
+      page,
+      question,
+      { start: item.start, text: item.excerpt },
+      0,
+    );
+    if (evidence.excerpt !== item.excerpt) return [];
+    return [{ ...evidence, section: item.heading }];
+  });
+  const local = readingExcerpts(
+    eligible.filter((p) => p.region && applies(p.region)),
+    question,
+    prompt,
+  );
+  const selected = [...specific, ...local].filter(
+    (row, i, all) =>
+      all.findIndex(
+        (other) =>
+          other.versionId === row.versionId && other.start === row.start,
+      ) === i,
+  );
+  if (selected.length)
+    return { passages: selected.slice(0, 12), general: false };
+  // Do not override a relevant conditional clause with the general rule.
+  if (clauses.some((item) => item.areas.some(applies)))
+    return { passages: [], general: false };
+  return {
+    passages: readingExcerpts(
+      eligible.filter((p) => !p.region || p.region === "Global"),
+      question,
+      prompt,
+    ).slice(0, 12),
+    general: true,
+  };
+}
+export function conflictingRefunds(excerpts: readonly Evidence[]) {
+  const claims = new Set(
+    excerpts.flatMap(({ excerpt }) =>
+      [...sentences(excerpt)].flatMap(({ text }) => {
+        const fact = refundStatement(text);
+        return fact ? [JSON.stringify(fact)] : [];
+      }),
+    ),
+  );
+  return claims.size > 1;
 }
 function rankExcerpts(
   pages: readonly SuppliedPage[],

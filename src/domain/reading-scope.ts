@@ -37,7 +37,7 @@ const cases: Record<Profile, RegExp> = {
     /\b(?:consumers?|personal accounts?|particuliers?|consommateurs?|comptes? personnels?)\b/iu,
   minor:
     /\b(?:minors?|children|under (?:1[0-9]|[0-9])|mineurs?|enfants?|moins de \d+ ans)\b/iu,
-  paid: /\b(?:paid (?:users?|plans?|subscriptions?)|premium (?:accounts?|plans?)|abonnements? payants?|offres? payantes?)\b/iu,
+  paid: /\b(?:paid (?:users?|plans?|subscriptions?|accounts?)|premium (?:accounts?|plans?)|abonnements? payants?|comptes? payants?|offres? payantes?)\b/iu,
   free: /\b(?:free (?:users?|plans?|accounts?)|offres? gratuites?|comptes? gratuits?)\b/iu,
   store: /\b(?:app store|google play)\b/iu,
   admin: /\b(?:administrators?|administrateurs?)\b/iu,
@@ -65,6 +65,25 @@ for (const [name, code] of Object.entries({
   quebec: "CA-QC",
   "ivory coast": "CI",
   usa: "US",
+  canadian: "CA",
+  canadians: "CA",
+  canadien: "CA",
+  canadiens: "CA",
+  canadienne: "CA",
+  canadiennes: "CA",
+  cameroonian: "CM",
+  cameroonians: "CM",
+  camerounais: "CM",
+  camerounaise: "CM",
+  american: "US",
+  americans: "US",
+  americaine: "US",
+  americaines: "US",
+  americains: "US",
+  americain: "US",
+  british: "GB",
+  britannique: "GB",
+  britanniques: "GB",
   "united states of america": "US",
 }))
   names.set(name, code);
@@ -144,6 +163,17 @@ export function scopeSections(text: string) {
     const heading =
       body.length <= 130 &&
       (body.endsWith(":") ||
+        (body.endsWith(".") &&
+          names.has(
+            fold(
+              body
+                .slice(0, -1)
+                .replace(
+                  /^(?:for (?:users|residents|customers) (?:in|of)|pour les (?:utilisateurs|résidents|clients) (?:en|au|aux|du|de)) /iu,
+                  "",
+                ),
+            ),
+          )) ||
         ((!/[.!?]$/u.test(body) || /U\.S\.$/u.test(body)) &&
           !/\d+ (?:days|jours)|\b(?:we |nous |vous |you |must |shall |may |can |doivent |peuvent |refunds?|remboursements?|automatically|automatiquement)\b/iu.test(
             body,
