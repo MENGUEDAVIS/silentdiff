@@ -28,6 +28,7 @@ const used = new Map<string, number>();
 
 export interface StoredReadingPage {
   readonly comparison?: {
+    summary: { fr: string; en: string };
     observedAt: string;
     removed: string[];
     added: string[];
@@ -46,7 +47,13 @@ export interface StoredReadingPage {
   readonly normalizedText: string;
 }
 
+export interface RegionalAnswer {
+  area: string;
+  general: boolean;
+  answer: NonNullable<StoredReading["explanation"]>;
+}
 export interface StoredReading {
+  readonly regionalAnswers?: readonly RegionalAnswer[];
   readonly question?: LiveQuestion;
   readonly prompt?: string;
   readonly explanation?: {

@@ -105,8 +105,12 @@ describe.skipIf(!database)("Shared library", () => {
     expect(page.sha256).toEqual(normalizeDocumentText(v2.content).sha256);
     expect(await repo.library.comparison(page)).toMatchObject({
       observedAt: now.toISOString(),
-      added: expect.any(Array),
-      removed: expect.any(Array),
+      summary: {
+        fr: expect.stringContaining("$19 au lieu de $9"),
+        en: expect.stringContaining("$19 instead of $9"),
+      },
+      added: expect.arrayContaining([expect.stringContaining("$19")]),
+      removed: expect.arrayContaining([expect.stringContaining("$9")]),
     });
     expect(
       await repo.library.comparison({

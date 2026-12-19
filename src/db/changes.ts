@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { DbPool, DbQueryClient } from "@/db/pool";
-import { computeDeterministicDiff } from "@/domain/diff";
+import { changeSummaries } from "@/domain/change-summary";
+import {
+  type DeterministicDiffResult,
+  computeDeterministicDiff,
+} from "@/domain/diff";
 import {
   AlertReviewSchema,
   type AlertReview,
@@ -27,6 +31,7 @@ export interface ChangeSummary {
   readonly detectedAt: string;
   readonly addedCount: number;
   readonly removedCount: number;
+  readonly summary?: string | null;
 }
 
 const fields = `c.id, s.company_name AS "companyName", s.document_title AS "documentTitle",
@@ -48,7 +53,17 @@ interface ChangeRow extends Omit<ChangeSummary, "detectedAt"> {
 export class ChangeStore {
   constructor(private readonly db: Pick<DbPool, "query" | "withTransaction">) {}
 
-  public async enqueue(tx: DbQueryClient, changeId: string, sourceId: string) {
+  public async enqueue(
+    tx: DbQueryClient,
+    changeId: string,
+    sourceId: string,
+    diff: DeterministicDiffResult,
+  ) {
+    // A local preview is separate from the cached alert, which may later be explained by AI.
+    await tx.query(
+      "UPDATE detected_changes SET summaries=summaries || $2::jsonb WHERE id=$1",
+      [changeId, JSON.stringify({ preview: changeSummaries(diff) })],
+    );
     await tx.query(
       `INSERT INTO change_recipients (change_id, subscription_id, state, language)
        SELECT $1, subscription_id, CASE WHEN u.email_alerts_enabled THEN 'pending' ELSE 'skipped' END, u.alert_language
@@ -58,11 +73,15 @@ export class ChangeStore {
     );
   }
 
-  public async listForUser(userId: string): Promise<readonly ChangeSummary[]> {
+  public async listForUser(
+    userId: string,
+    locale: Locale = "en",
+  ): Promise<readonly ChangeSummary[]> {
     const { rows } = await this.db.query<ChangeRow>(
-      `SELECT ${fields} ${sources} ${membership}
+      `SELECT ${fields},coalesce(CASE WHEN c.summaries ? ($2::text || 'Review') THEN c.summaries->>($2::text) END,
+ c.summaries->'preview'->>($2::text),c.summaries->>($2::text)) AS summary ${sources} ${membership}
        WHERE us.user_id = $1 ORDER BY c.detected_at DESC, c.id LIMIT 100`,
-      [userId],
+      [userId, locale],
     );
     return rows.map((row) => ({
       ...row,

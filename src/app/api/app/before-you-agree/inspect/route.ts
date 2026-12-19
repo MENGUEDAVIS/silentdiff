@@ -241,7 +241,8 @@ export async function POST(request: Request) {
               createdAt: reading.createdAt,
               fetches,
               bedrockAttempts: result.attempts,
-              bedrockSuccesses: result.explanation ? 1 : 0,
+              bedrockSuccesses:
+                result.regionalAnswers?.length ?? (result.explanation ? 1 : 0),
             });
           await store.save({
             ...reading,
@@ -255,6 +256,7 @@ export async function POST(request: Request) {
               : reading.pages,
             question: question === "overview" ? undefined : question,
             explanation: result.explanation,
+            regionalAnswers: result.regionalAnswers,
           });
         },
       },

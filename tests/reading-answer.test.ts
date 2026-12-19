@@ -234,3 +234,137 @@ it("rejects an old affirmative explanation after a policy switches to a prohibit
     ).explanation?.evidence[0]?.excerpt,
   ).toBe(changed);
 });
+
+it("reserves against the shared cap for each country and cites only that country's clause", async () => {
+  const body =
+    "France\nYou can request a refund within 14 days of purchase.\nCanada\nYou can request a refund within 30 days of purchase.";
+  const base = await read(body);
+  const reserve = vi.fn(async () => true);
+  const requests: string[] = [];
+  const result = await answerReading(
+    {
+      ...base,
+      findings: [],
+      prompt: "Quel est le délai de remboursement en France et au Canada ?",
+    },
+    "refund",
+    "fr",
+    { ...config, readingModelDailyCap: 500 },
+    reserve,
+    async (_, init) => {
+      const request = String(init?.body);
+      requests.push(request);
+      const days = request.includes("14 days") ? 14 : 30;
+      return reply({
+        ...valid,
+        text: "Le délai de remboursement est de " + days + " jours.",
+      });
+    },
+  );
+  expect(reserve).toHaveBeenCalledTimes(2);
+  expect(reserve).toHaveBeenCalledWith(500);
+  expect(result.attempts).toBe(2);
+  expect(requests[0]).toContain("14 days");
+  expect(requests[0]).not.toContain("30 days");
+  expect(requests[1]).toContain("30 days");
+  expect(requests[1]).not.toContain("14 days");
+  expect(
+    result.regionalAnswers?.map((r) => [r.area, r.answer.evidence[0]?.section]),
+  ).toEqual([
+    ["FR", "France"],
+    ["CA", "Canada"],
+  ]);
+});
+it("marks a general policy as unconfirmed locally and rejects a fabricated local rule", async () => {
+  const base = {
+    ...(await read()),
+    prompt: "Comment utilisez-vous mes données au Cameroun ?",
+  };
+  const run = (text: string) =>
+    answerReading(
+      base,
+      "data-collected",
+      "fr",
+      config,
+      async () => true,
+      async () => reply({ ...valid, text }),
+    );
+  expect((await run(valid.text)).regionalAnswers?.[0]).toMatchObject({
+    area: "CM",
+    general: true,
+  });
+  expect(
+    (await run("Au Cameroun, " + valid.text)).regionalAnswers,
+  ).toBeUndefined();
+});
+it("does not borrow an unrelated region or submit an unreserved second call", async () => {
+  const base = await read();
+  const pages = ["FR", "CA"].map((region) => ({
+    ...base.pages[0]!,
+    region,
+    canonicalUrl: "https://example.org/" + region + "/privacy",
+  }));
+  const fetchFn = vi.fn(async () => reply(valid));
+  const reserve = vi.fn(async () => false).mockResolvedValueOnce(true);
+  const result = await answerReading(
+    {
+      ...base,
+      pages,
+      findings: [],
+      prompt: "Mes données en France et au Canada ?",
+    },
+    "data-collected",
+    "fr",
+    config,
+    reserve,
+    fetchFn,
+  );
+  expect(result.attempts).toBe(1);
+  expect(result.regionalAnswers?.[0]?.area).toBe("FR");
+  expect(
+    await answerReading(
+      { ...base, pages, findings: [], prompt: "Mes données au Cameroun ?" },
+      "data-collected",
+      "fr",
+      config,
+      reserve,
+      fetchFn,
+    ),
+  ).toEqual({ attempts: 0 });
+  expect(reserve).toHaveBeenCalledTimes(2);
+  expect(fetchFn).toHaveBeenCalledOnce();
+});
+it.each([
+  [
+    "Outside France:\nYou can request a refund within 14 days of purchase.",
+    "France",
+  ],
+  [
+    "For users in France.\nYou can request a refund within 14 days of purchase.",
+    "Canada",
+  ],
+  [
+    "France\nOnly if you have a paid account:\nYou can request a refund within 14 days of purchase.",
+    "France",
+  ],
+  [
+    "France\nYou can request a refund within 14 days of purchase.\nNo refunds.",
+    "France",
+  ],
+])(
+  "avoids applying an excluded, conditional or conflicting refund to the wrong reader: %s",
+  async (body, country) => {
+    const reserve = vi.fn(async () => true);
+    const base = await read(body);
+    const result = await answerReading(
+      { ...base, prompt: "Refunds in " + country + "?" },
+      "refund",
+      "en",
+      config,
+      reserve,
+      async () => reply(valid),
+    );
+    expect(result.attempts).toBe(0);
+    expect(reserve).not.toHaveBeenCalled();
+  },
+);

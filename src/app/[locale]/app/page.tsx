@@ -71,7 +71,7 @@ export default async function AuthenticatedWorkspacePage({
           .listUserSubscriptions(session.userId)
           .then((rows) => rows.map(toLiveSubscription)),
         repository.getInstanceSettings(),
-        repository.changes.listForUser(session.userId),
+        repository.changes.listForUser(session.userId, safeLocale),
       ])
     : [listUserSubscriptions(session.userId), getAdminSettings(), []];
 

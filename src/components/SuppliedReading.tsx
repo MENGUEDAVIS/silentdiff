@@ -56,7 +56,11 @@ export function SuppliedReading({
   const readable = reading.pages.find(
     (page) => page.quality === "complete_capture",
   );
+  const regional = reading.regionalAnswers?.filter(
+    ({ answer }) => answer.language === locale,
+  );
   const firstSource =
+    regional?.[0]?.answer.evidence[0] ??
     answer?.evidence[0] ??
     reading.findings.find((item) => item.questionId === reading.question)
       ?.evidence[0];
@@ -116,34 +120,40 @@ export function SuppliedReading({
                 </time>
               </p>
               {page.comparison && (
-                <details className="bya-comparison">
-                  <summary>
-                    {locale === "fr"
-                      ? "Changement observé le "
-                      : "Change observed on "}
-                    {displayDate(page.comparison.observedAt, locale)}
-                  </summary>
-                  {(["removed", "added"] as const).map((kind) =>
-                    page.comparison?.[kind].length ? (
-                      <div key={kind}>
-                        <strong>
-                          {kind === "removed"
-                            ? locale === "fr"
-                              ? "Extraits retirés"
-                              : "Removed excerpts"
-                            : locale === "fr"
-                              ? "Extraits ajoutés"
-                              : "Added excerpts"}
-                        </strong>
-                        {page.comparison[kind].map((line, i) => (
-                          <p key={i} dir="auto">
-                            {line}
-                          </p>
-                        ))}
-                      </div>
-                    ) : null,
-                  )}
-                </details>
+                <>
+                  {" "}
+                  <p className="change-brief">
+                    {page.comparison.summary[locale]}
+                  </p>
+                  <details className="bya-comparison">
+                    <summary>
+                      {locale === "fr"
+                        ? "Changement observé le "
+                        : "Change observed on "}
+                      {displayDate(page.comparison.observedAt, locale)}
+                    </summary>
+                    {(["removed", "added"] as const).map((kind) =>
+                      page.comparison?.[kind].length ? (
+                        <div key={kind}>
+                          <strong>
+                            {kind === "removed"
+                              ? locale === "fr"
+                                ? "Extraits retirés"
+                                : "Removed excerpts"
+                              : locale === "fr"
+                                ? "Extraits ajoutés"
+                                : "Added excerpts"}
+                          </strong>
+                          {page.comparison[kind].map((line, i) => (
+                            <p key={i} dir="auto">
+                              {line}
+                            </p>
+                          ))}
+                        </div>
+                      ) : null,
+                    )}
+                  </details>
+                </>
               )}
               <a href={page.canonicalUrl} rel="noopener noreferrer">
                 {copy.openOriginal} ↗
@@ -156,100 +166,135 @@ export function SuppliedReading({
             {showSpecificFirst && (
               <>
                 <h2>{reading.prompt}</h2>
+                {regional?.map(({ area, general, answer }) => {
+                  const name =
+                    area === "US-CA" ||
+                    area === "CA-QC" ||
+                    area === "EU" ||
+                    area === "EEA"
+                      ? scope.areas[area]
+                      : regionLabel(locale, area);
+                  return (
+                    <section className="bya-answer" key={area}>
+                      <h3>{name}</h3>
+                      <p className="bya-state">{labels.aiAnswer}</p>
+                      {general && (
+                        <p className="bya-notice">
+                          {locale === "fr"
+                            ? "Voici la règle générale. Le texte consulté ne confirme pas si elle s’applique dans votre pays."
+                            : "This is the general policy. The text does not confirm whether it applies in your country."}
+                        </p>
+                      )}
+                      <p className="bya-lead">{answer.text}</p>
+                      <ClauseEvidence
+                        locale={locale}
+                        title={name}
+                        evidence={answer.evidence}
+                        conflicting={false}
+                      />
+                    </section>
+                  );
+                })}
                 {panel}
               </>
             )}
-            {groupedFindings(reading).map(({ region, findings }, i) => (
-              <section key={region}>
-                {region ? (
-                  <h2 className="bya-region">{regionLabel(locale, region)}</h2>
-                ) : null}
-                {!findings.length ? <p>{copy.readEmpty}</p> : null}
-                {findings
-                  .filter(
-                    (item) =>
-                      !reading.question || reading.question === item.questionId,
-                  )
-                  .map((item) => {
-                    const title =
-                      (showSpecificFirst ? scope.other : reading.prompt) ??
-                      copy.questions[item.questionId] ??
-                      item.questionId;
-                    const citations = answer?.evidence ?? item.evidence;
-                    const missingMeta =
-                      meta &&
-                      !citations.length &&
-                      item.questionId === "data-collected";
-                    const Heading = region ? "h3" : "h2";
-                    return (
-                      <section
-                        key={item.questionId}
-                        className="bya-answer"
-                        id={`reading-${i}-${item.questionId}`}
-                      >
-                        <p className="bya-state" data-state={item.state}>
-                          {answer ? labels.aiAnswer : copy.states[item.state]}
-                        </p>
-                        <Heading>{title}</Heading>
-                        <p className="bya-lead">
-                          {answer?.text ??
-                            (!citations.length &&
-                            special.length &&
-                            !showSpecificFirst &&
-                            reading.question
-                              ? scope.specific
-                              : missingMeta
-                                ? labels.noMeta
-                                : item.questionId === "message-training" &&
-                                    !item.evidence.length
-                                  ? labels.noTraining
-                                  : suppliedLead(item, locale))}
-                        </p>
-                        {missingMeta && (
-                          <p>
-                            <a
-                              href={WHATSAPP_AI_HELP}
-                              rel="noopener noreferrer"
-                            >
-                              {labels.metaHelp} ↗
-                            </a>
+            {!regional?.length &&
+              groupedFindings(reading).map(({ region, findings }, i) => (
+                <section key={region}>
+                  {region ? (
+                    <h2 className="bya-region">
+                      {regionLabel(locale, region)}
+                    </h2>
+                  ) : null}
+                  {!findings.length ? <p>{copy.readEmpty}</p> : null}
+                  {findings
+                    .filter(
+                      (item) =>
+                        !reading.question ||
+                        reading.question === item.questionId,
+                    )
+                    .map((item) => {
+                      const title =
+                        (showSpecificFirst ? scope.other : reading.prompt) ??
+                        copy.questions[item.questionId] ??
+                        item.questionId;
+                      const citations = answer?.evidence ?? item.evidence;
+                      const missingMeta =
+                        meta &&
+                        !citations.length &&
+                        item.questionId === "data-collected";
+                      const Heading = region ? "h3" : "h2";
+                      return (
+                        <section
+                          key={item.questionId}
+                          className="bya-answer"
+                          id={`reading-${i}-${item.questionId}`}
+                        >
+                          <p className="bya-state" data-state={item.state}>
+                            {answer ? labels.aiAnswer : copy.states[item.state]}
                           </p>
-                        )}
-                        {reading.question && citations.length > 0 && (
-                          <>
-                            {citations.map((citation) => (
-                              <blockquote
-                                key={citation.versionId + "-" + citation.start}
-                                className="bya-passage"
-                                dir="auto"
-                                lang={citation.language}
+                          <Heading>{title}</Heading>
+                          <p className="bya-lead">
+                            {answer?.text ??
+                              (!citations.length &&
+                              special.length &&
+                              !showSpecificFirst &&
+                              reading.question
+                                ? scope.specific
+                                : missingMeta
+                                  ? labels.noMeta
+                                  : item.questionId === "message-training" &&
+                                      !item.evidence.length
+                                    ? labels.noTraining
+                                    : suppliedLead(item, locale))}
+                          </p>
+                          {missingMeta && (
+                            <p>
+                              <a
+                                href={WHATSAPP_AI_HELP}
+                                rel="noopener noreferrer"
                               >
-                                {citation.excerpt}
-                                <footer>
-                                  <a
-                                    href={citation.canonicalUrl}
-                                    rel="noopener noreferrer"
-                                  >
-                                    {citation.documentTitle} ↗
-                                  </a>
-                                </footer>
-                              </blockquote>
-                            ))}
-                            <p className="bya-disclaimer">{labels.caveat}</p>
-                          </>
-                        )}
-                        <ClauseEvidence
-                          locale={locale}
-                          title={title}
-                          evidence={answer?.evidence ?? item.evidence}
-                          conflicting={item.state === "conflicting"}
-                          region={region}
-                        />
-                      </section>
-                    );
-                  })}
-              </section>
-            ))}
+                                {labels.metaHelp} ↗
+                              </a>
+                            </p>
+                          )}
+                          {reading.question && citations.length > 0 && (
+                            <>
+                              {citations.map((citation) => (
+                                <blockquote
+                                  key={
+                                    citation.versionId + "-" + citation.start
+                                  }
+                                  className="bya-passage"
+                                  dir="auto"
+                                  lang={citation.language}
+                                >
+                                  {citation.excerpt}
+                                  <footer>
+                                    <a
+                                      href={citation.canonicalUrl}
+                                      rel="noopener noreferrer"
+                                    >
+                                      {citation.documentTitle} ↗
+                                    </a>
+                                  </footer>
+                                </blockquote>
+                              ))}
+                              <p className="bya-disclaimer">{labels.caveat}</p>
+                            </>
+                          )}
+                          <ClauseEvidence
+                            locale={locale}
+                            title={title}
+                            evidence={answer?.evidence ?? item.evidence}
+                            conflicting={item.state === "conflicting"}
+                            region={region}
+                          />
+                        </section>
+                      );
+                    })}
+                </section>
+              ))}
             {!showSpecificFirst && panel}
             <form
               className="bya-form bya-followup"
