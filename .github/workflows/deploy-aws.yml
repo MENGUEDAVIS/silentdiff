@@ -178,6 +178,7 @@ jobs:
               AWS_REGION: "us-east-1",
               DATABASE_URL: lightsailDatabaseUrl(secrets.DATABASE_URL),
               AI_PROVIDER: secrets.AI_PROVIDER || "bedrock",
+              BYA_DOCUMENT_MODEL: "us.openai.gpt-6.3-astra",
               AI_MODEL: secrets.AI_MODEL || "amazon.nova-lite-v1:0",
               SILENTDIFF_DEMO_MODE: "false",
               SILENTDIFF_STORAGE: "postgresql",

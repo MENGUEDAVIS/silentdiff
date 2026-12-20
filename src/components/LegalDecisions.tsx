@@ -140,7 +140,10 @@ export function LegalDecisions({
                         <ClauseEvidence
                           locale={locale}
                           title={title}
-                          evidence={[claim.evidence]}
+                          evidence={[
+                            claim.evidence,
+                            ...(claim.additional ?? []),
+                          ]}
                           conflicting={false}
                         />
                         <a

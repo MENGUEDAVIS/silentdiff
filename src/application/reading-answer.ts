@@ -1,3 +1,4 @@
+import { readDocuments } from "./document-agent";
 import { legalIntent } from "@/domain/legal-topics";
 import { researchDecision } from "./legal-agent";
 import {
@@ -91,7 +92,7 @@ export async function answerReading(
   );
   const prompt =
     reading.prompt ?? beforeYouAgreeCopy(language).questions[question] ?? "";
-  if (legalIntent(prompt)) {
+  if (config.readingDocumentModel || legalIntent(prompt)) {
     let attempts = 0;
     const invoke = (
       system: string,
@@ -102,7 +103,7 @@ export async function answerReading(
         bearer,
         onUsage,
         region: config.awsRegion,
-        model: config.aiModel,
+        model: config.readingDocumentModel ?? config.aiModel,
         system,
         userPrompt,
         legalReviewKeys: reviewKeys,
@@ -112,9 +113,12 @@ export async function answerReading(
           return fetchFn(url, options);
         },
       });
+    const decide = config.readingDocumentModel
+      ? readDocuments
+      : researchDecision;
     const decisions = await Promise.all(
       (areas.length ? areas : [undefined]).map((area) =>
-        researchDecision(
+        decide(
           pages,
           question,
           prompt,

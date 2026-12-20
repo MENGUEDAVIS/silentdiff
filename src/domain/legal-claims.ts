@@ -117,6 +117,17 @@ const userAppeal =
   /\byou (?:can|may|cannot|must|may not) (?:file an |submit an )?appeal|vous (?:pouvez|ne pouvez pas) (?:faire appel|contester)/iu;
 const providerAppeal =
   /(?:provider|service|company|platform|entreprise|plateforme) (?:can|may|cannot|must|peut|ne peut pas) (?:appeal|contest|faire appel|déposer un recours)/iu;
+// An explicit bar on appeals cannot support a positive recommendation.
+export function contradictsAppeal(source: string, text: string) {
+  const prohibited =
+    /\b(?:cannot|may not|can.t|must not) (?:file an |submit an )?appeal\b|(?:no appeal is (?:allowed|available)|vous ne pouvez pas (?:contester|faire appel)|aucun recours n.est possible)/iu;
+  const allowed =
+    /\b(?:you (?:can|may|should)|vous pouvez) (?:file an appeal|submit an appeal|appeal|contester|faire appel|déposer un recours)\b|(?:^|[.!?]\s+)(?:file an appeal|submit an appeal|faites appel|déposez un recours)\b/iu;
+  return (
+    (userAppeal.test(source) && providerAppeal.test(text)) ||
+    (prohibited.test(source) && !allowed.test(source) && allowed.test(text))
+  );
+}
 export function compatibleAction(
   source: string,
   answer: string,
@@ -155,7 +166,7 @@ export function faithfulClaim(source: string, text: string, main: boolean) {
     /will reverse|will be reversed|sera annulé|annulera/iu.test(text)
   )
     return false;
-  if (userAppeal.test(source) && providerAppeal.test(text)) return false;
+  if (contradictsAppeal(source, text)) return false;
   if (main) {
     const limit = attempts.exec(source)?.[1];
     if (limit && attempts.exec(text)?.[1] !== limit) return false;
