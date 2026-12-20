@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { DbPool, DbQueryClient } from "@/db/pool";
+import { changeAreas, classifyChangeAreas } from "@/domain/change-territory";
+import { countries } from "@/domain/reading-scope";
 import { changeSummaries } from "@/domain/change-summary";
 import {
   type DeterministicDiffResult,
@@ -32,6 +34,7 @@ export interface ChangeSummary {
   readonly addedCount: number;
   readonly removedCount: number;
   readonly summary?: string | null;
+  readonly areas?: readonly string[];
 }
 
 const fields = `c.id, s.company_name AS "companyName", s.document_title AS "documentTitle",
@@ -62,7 +65,13 @@ export class ChangeStore {
     // A local preview is separate from the cached alert, which may later be explained by AI.
     await tx.query(
       "UPDATE detected_changes SET summaries=summaries || $2::jsonb WHERE id=$1",
-      [changeId, JSON.stringify({ preview: changeSummaries(diff) })],
+      [
+        changeId,
+        JSON.stringify({
+          preview: changeSummaries(diff),
+          areas: changeAreas(diff),
+        }),
+      ],
     );
     await tx.query(
       `INSERT INTO change_recipients (change_id, subscription_id, state, language)
@@ -78,7 +87,7 @@ export class ChangeStore {
     locale: Locale = "en",
   ): Promise<readonly ChangeSummary[]> {
     const { rows } = await this.db.query<ChangeRow>(
-      `SELECT ${fields},coalesce(CASE WHEN c.summaries ? ($2::text || 'Review') THEN c.summaries->>($2::text) END,
+      `SELECT ${fields}, coalesce(c.summaries->'areas','[]'::jsonb) AS areas,coalesce(CASE WHEN c.summaries ? ($2::text || 'Review') THEN c.summaries->>($2::text) END,
  c.summaries->'preview'->>($2::text),c.summaries->>($2::text)) AS summary ${sources} ${membership}
        WHERE us.user_id = $1 ORDER BY c.detected_at DESC, c.id LIMIT 100`,
       [userId, locale],
@@ -127,6 +136,7 @@ export class ChangeStore {
     return {
       ...row,
       diff,
+      areas: changeAreas(diff),
       detectedAt: row.detectedAt.toISOString(),
       oldDate: row.oldDate.toISOString(),
       summaries,
@@ -185,7 +195,29 @@ export class ChangeStore {
     try {
       const change = await this.read(changeId);
       if (!change) throw new Error("Missing comparison.");
-      return { change, recipients };
+      // Compare the verified edits, never the AI summary. Keep membership
+      // intact for history, skipping only delivery to an unrelated country.
+      const excludedCountries = countries.filter(
+        (country) => classifyChangeAreas(change.areas, country) === "other",
+      );
+      if (!excludedCountries.length)
+        return { change, recipients, excludedCountries };
+      const skipped = await this.db.query<{ subscriptionId: string }>(
+        `UPDATE change_recipients r SET state='skipped', lease_id=NULL
+         FROM user_subscriptions us JOIN reading_profiles p ON p.user_id=us.user_id
+         WHERE r.change_id=$1 AND r.subscription_id=us.id AND r.state='pending'
+           AND r.lease_id=ANY($2::uuid[]) AND p.preferences->>'country'=ANY($3::text[])
+         RETURNING r.subscription_id AS "subscriptionId"`,
+        [changeId, recipients.map((r) => r.leaseId), excludedCountries],
+      );
+      return {
+        change,
+        excludedCountries,
+        recipients: recipients.filter(
+          (r) =>
+            !skipped.rows.some((s) => s.subscriptionId === r.subscriptionId),
+        ),
+      };
     } catch {
       // Keep unverifiable evidence out of messages and let unrelated changes proceed.
       await this.failLeases(
@@ -233,6 +265,7 @@ export class ChangeStore {
     subscriptionId: string,
     leaseId: string,
     tokenHash: string,
+    excludedCountries: readonly string[],
   ) {
     const { rows } = await this.db.query<{ email: string }>(
       `WITH target AS (
@@ -244,6 +277,8 @@ export class ChangeStore {
          JOIN instance_settings i ON i.id=1 AND NOT i.kill_switch_active
          LEFT JOIN eligible_monitor_subscriptions e ON e.subscription_id=$2
            AND e.shared_source_id=s.id AND e.email_alerts_enabled
+           AND NOT EXISTS (SELECT 1 FROM reading_profiles p WHERE p.user_id=e.user_id
+                           AND p.preferences->>'country'=ANY($5::text[]))
          WHERE c.id=$1 AND s.status='active' AND NOT s.paused_by_admin
        ), claim AS (
          UPDATE change_recipients r SET
@@ -261,7 +296,7 @@ export class ChangeStore {
          ON CONFLICT (token_hash) DO NOTHING
        )
        SELECT email_normalized AS email FROM ready`,
-      [changeId, subscriptionId, tokenHash, leaseId],
+      [changeId, subscriptionId, tokenHash, leaseId, excludedCountries],
     );
     return rows[0]?.email;
   }

@@ -47,7 +47,7 @@ const fr = {
   providerConsent:
     "Les prestataires peuvent recevoir les liens publics, ma question et des extraits.",
   archive:
-    "Après confirmation, Context.dev peut recevoir le domaine et les liens publics pour trouver et lire les conditions. Votre question reste hors de cette recherche. Amazon Bedrock peut recevoir votre question et le texte intégral des pages publiques. SilentDiff archive les pages sans les relier à votre compte et utilise un code pour compter chaque navigateur une seule fois.",
+    "Après confirmation, Context.dev peut recevoir le nom du service, le domaine et les liens publics pour trouver et lire les conditions. Votre question reste hors de cette recherche. Amazon Bedrock peut recevoir votre question et le texte intégral des pages publiques. SilentDiff archive les pages sans les relier à votre compte et utilise un code pour compter chaque navigateur une seule fois.",
   catalogueConsent:
     "J’autorise la lecture des pages sélectionnées, qui pourront être conservées et revérifiées sans m’abonner.",
   required: "(Obligatoire)",
@@ -65,13 +65,21 @@ const fr = {
   watchLater: "Choisir un suivi",
   watchIntro:
     "Pour être averti des changements, choisissez les documents à surveiller dans le catalogue.",
-  directLabel: "Lien de la page publique",
-  directTitle: "Lire une page",
+  confirmService: "Quel site utilisez-vous ?",
+  needService: "De quel service parlez-vous ?",
+  needLink:
+    "Je n’ai pas pu identifier le bon site. Pouvez-vous coller son lien officiel ?",
+  needTopic:
+    "Que voulez-vous vérifier exactement ? Choisissez un sujet ou précisez votre question.",
+  detailHint:
+    "Votre pays ou votre type de compte peut changer la réponse. Ajoutez-le si c’est utile.",
+  directLabel: "Nom du service ou lien public",
+  directTitle: "Que voulez-vous vérifier ?",
   directLead:
-    "Collez le lien des conditions, des tarifs ou de la politique de confidentialité qui vous intéressent.",
+    "Indiquez le nom exact du service ou collez le lien des conditions à vérifier.",
   limits: "Sans compte. Quatre lectures maximum par navigateur et par réseau.",
   invalidLink:
-    "Vérifiez l’adresse. Utilisez un lien public complet qui commence par https://.",
+    "Service non identifié. Collez un lien public complet commençant par https://.",
   unavailable:
     "La lecture est indisponible pour le moment. Réessayez plus tard.",
   expired:
@@ -136,7 +144,7 @@ const en: typeof fr = {
   providerConsent:
     "Service providers may receive public links, my question and excerpts.",
   archive:
-    "After confirmation, Context.dev may receive the domain and public links to find and read the terms. Your question stays out of that search. Amazon Bedrock may receive your question and the full text of the public pages. SilentDiff archives pages without linking them to your account and uses a code to count each browser once.",
+    "After confirmation, Context.dev may receive the service name, domain and public links to find and read the terms. Your question stays out of that search. Amazon Bedrock may receive your question and the full text of the public pages. SilentDiff archives pages without linking them to your account and uses a code to count each browser once.",
   catalogueConsent:
     "Read the selected pages. The library may store and recheck them without subscribing me.",
   required: "(Required)",
@@ -153,13 +161,21 @@ const en: typeof fr = {
   watchLater: "Choose a watch",
   watchIntro:
     "To hear about changes, choose the documents to watch in the catalogue.",
-  directLabel: "Public page URL",
-  directTitle: "Read a page",
+  confirmService: "Which site do you use?",
+  needService: "Which service are you asking about?",
+  needLink:
+    "I couldn’t identify the right website. Could you paste its official link?",
+  needTopic:
+    "What would you like to check? Choose a topic or add detail to your question.",
+  detailHint:
+    "Your country or account type may affect the answer. Include it if relevant.",
+  directLabel: "Service name or public link",
+  directTitle: "What would you like to check?",
   directLead:
-    "Paste a link to the terms, pricing page or privacy policy you want to check.",
+    "Enter the exact service name or paste a link to the terms you want to check.",
   limits: "No account needed. Up to four readings per browser and network.",
   invalidLink:
-    "Check the address. Enter a full public link starting with https://.",
+    "Service not identified. Paste a full public link starting with https://.",
   unavailable: "Reading is unavailable right now. Please try again later.",
   expired:
     "This reading is no longer available in this browser. You can submit a new link.",

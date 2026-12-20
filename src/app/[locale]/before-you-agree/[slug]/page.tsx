@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { readingProfiles } from "@/application/reading-profile";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -177,6 +179,13 @@ export default async function BeforeYouAgreeSheetPage({
       </div>
     );
   }
+  const preferences =
+    session?.role === "user"
+      ? await readingProfiles(
+          config,
+          (await cookies()).get("sd_bya")?.value,
+        ).get(session.userId)
+      : undefined;
   const paused = await unavailableReadingUrls(
     config.demoMode ? null : getRuntimePostgresRepository(),
     publisher.documents.map((doc) => doc.url),
@@ -189,6 +198,7 @@ export default async function BeforeYouAgreeSheetPage({
     <div lang={locale} className="bya-page">
       {header}
       <PublisherReading
+        profile={preferences}
         locale={locale}
         publisher={{ ...publisher, documents }}
         selectedUrl={selected?.url ?? null}

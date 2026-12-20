@@ -1,11 +1,12 @@
+import { changeAreas, classifyChangeAreas } from "@/domain/change-territory";
+import { areaName } from "@/i18n/reading-scope";
 import { changeSummary } from "@/domain/change-summary";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requestSession } from "@/application/request-session";
 import { loadConfig } from "@/config";
-import { computeDeterministicDiff } from "@/domain/diff";
-import { loadVerifiedFixture } from "@/fixtures/registry";
+import { sampleChange } from "@/application/demo-change";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { displayDate } from "@/i18n/workspace";
 import { authDestination } from "@/application/auth-destination";
@@ -24,26 +25,6 @@ export async function generateMetadata({
   return {
     title: locale === "fr" ? "Détail du changement" : "Change details",
     robots: { index: false, follow: false },
-  };
-}
-
-function sampleChange(id: string) {
-  if (id !== "northstar-pricing-v2") return null;
-  const before = loadVerifiedFixture("northstar-pricing-v1");
-  const after = loadVerifiedFixture(id);
-  return {
-    companyName: after.companyName,
-    documentTitle: "Pricing",
-    sourceUrl: after.sourceUrl,
-    detectedAt: after.observedAtUtc,
-    oldDate: before.observedAtUtc,
-    diff: computeDeterministicDiff(before.content, after.content),
-    summaries: {
-      fr: undefined,
-      en: undefined,
-      frReview: undefined,
-      enReview: undefined,
-    },
   };
 }
 
@@ -93,6 +74,17 @@ export default async function ChangeDetailPage({
       );
   if (!change) notFound();
   const { diff } = change;
+  const areas = changeAreas(diff);
+  const territory = areas[0];
+  const country =
+    territory && !config.demoMode
+      ? (
+          await getRuntimePostgresRepository().readingProfiles.get(
+            session.userId,
+          )
+        ).country
+      : undefined;
+  const other = classifyChangeAreas(areas, country) === "other";
   const pageSize = 200;
   const pages = Math.ceil(diff.lines.length / pageSize);
   const requested = Number((await searchParams).page);
@@ -138,6 +130,18 @@ export default async function ChangeDetailPage({
         {change.companyName} ·{" "}
         {config.demoMode && isFr ? "Tarifs" : change.documentTitle}
       </h1>
+      {territory && (
+        <p>
+          <span className="badge badge-blue">
+            {areaName(territory, safeLocale)}
+          </span>{" "}
+          {other &&
+            country &&
+            (isFr
+              ? `Ce passage concerne un autre territoire que celui de votre profil (${areaName(country, safeLocale)}).`
+              : `This section covers a different territory from the one in your profile (${areaName(country, safeLocale)}).`)}
+        </p>
+      )}
       <p>
         {config.demoMode ? (
           change.sourceUrl

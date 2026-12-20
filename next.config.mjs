@@ -7,7 +7,7 @@ const nextConfig = {
       ignore: [
         /^\/(?:en|fr)\/(?:app\/)?before-you-agree(?:\/lecture)?\?/,
         /^\/api\/auth\/(?:google|context)\/callback(?:\?|$)/,
-        /^\/api\/(?:auth\/(?:verify-email|reset-password)|unsubscribe)(?:\?|$)/,
+        /^\/api\/(?:auth\/(?:verify-email|reset-password)|unsubscribe(?:\/tips)?)(?:\?|$)/,
         /^\/(?:en|fr)\/(?:reset-password|login)(?:\?|$)/,
       ],
     },

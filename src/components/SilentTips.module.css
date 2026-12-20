@@ -1,0 +1,101 @@
+.tips {
+  container-type: inline-size;
+  margin-block: clamp(2rem, 5vw, 3.25rem) 1rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border-default);
+  color: var(--text-primary);
+}
+:global(.editorial-showcase) + .tips {
+  border-top: 0;
+  padding-top: 0;
+}
+.tips header,
+.controls,
+.controls button,
+.tips a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tips header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.tips header h2 {
+  font-size: 1.5rem;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.tips h2 span,
+.tips a {
+  color: var(--accent-text);
+}
+.controls {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.controls button {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  cursor: pointer;
+}
+.controls button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.tips :is(button, a):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.pair {
+  display: grid;
+  gap: 1rem;
+}
+.pair article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background: var(--accent-soft);
+  padding: clamp(1rem, 4cqi, 1.65rem);
+  padding-bottom: 10px;
+  border-radius: 4px 20px 20px 4px;
+  border-inline-start: 3px solid var(--accent);
+}
+.pair article + article {
+  display: none;
+}
+.pair article h3 {
+  font-size: clamp(1.1rem, 3.5cqi, 1.3rem);
+  line-height: 1.25;
+  text-wrap: balance;
+  margin: 0;
+  letter-spacing: -0.025em;
+}
+.pair p {
+  color: var(--text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  margin: 10px 0;
+}
+.pair a {
+  margin-top: auto;
+  font-size: 0.9rem;
+  font-weight: 650;
+  min-height: 44px;
+}
+@container (min-width:38rem) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pair article + article {
+    display: flex;
+  }
+}

@@ -61,7 +61,7 @@ export function followUp(
     )
   )
     return prompt;
-  const prior = previous.prompt ?? "";
+  const prior = previous.originalPrompt ?? previous.prompt ?? "";
   const intent = legalIntent(prior);
   const old = requestedScope(prior),
     current = requestedScope(prompt);

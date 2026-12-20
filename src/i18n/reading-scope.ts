@@ -1,3 +1,12 @@
+import { regionLabel } from "./before-you-agree-sheet";
+import type { Locale } from "./messages";
+
+export function areaName(code: string, locale: Locale) {
+  return code === "EU" || code === "EEA" || code === "US-CA" || code === "CA-QC"
+    ? scopeCopy[locale].areas[code]
+    : regionLabel(locale, code);
+}
+
 export const scopeCopy = {
   fr: {
     other: "Autres passages sur ce sujet",

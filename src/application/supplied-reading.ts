@@ -1,3 +1,4 @@
+import type { ReadingPrecision } from "./reading-precision";
 import { legalSource, suggestedLegalSource } from "@/domain/legal-sources";
 import { legalIntent, legalTopics } from "@/domain/legal-topics";
 import { legalPassages } from "@/domain/legal-research";
@@ -61,6 +62,9 @@ export interface RegionalAnswer {
   answer: NonNullable<StoredReading["explanation"]>;
 }
 export interface StoredReading {
+  readonly precision?: ReadingPrecision;
+  readonly originalPrompt?: string;
+  readonly resolvedDetail?: string;
   readonly asked?: string;
   readonly rated?: boolean;
   readonly decisions?: readonly LegalDecision[];
@@ -116,6 +120,32 @@ export function browserReadingOwner(
   return createHmac("sha256", config.sessionSecret)
     .update(JSON.stringify(["reading", browserId, userId ?? null]))
     .digest("hex");
+}
+
+export function recentReadings(
+  config: AppConfig,
+  browserId: string,
+  userId: string,
+) {
+  const owner = browserReadingOwner(config, browserId, userId);
+  return [...memory.values()]
+    .reverse()
+    .filter((r) => r.ownerUserId === owner && r.pages[0])
+    .slice(0, 5)
+    .flatMap((r) =>
+      r.pages[0]
+        ? [
+            {
+              id: r.id,
+              domain: new URL(r.pages[0].canonicalUrl).hostname,
+              createdAt: r.createdAt,
+              question: r.question,
+              asked: r.asked,
+              pending: !!r.precision,
+            },
+          ]
+        : [],
+    );
 }
 
 export async function visibleReading(
@@ -177,6 +207,19 @@ export function activeReadingStore(demoMode: boolean): ReadingStore {
   };
 }
 
+// A clarification completes the same receipt. Only its current owner-checked
+// object can claim it, once, even when two tabs submit simultaneously.
+const pendingDetails = new WeakSet<StoredReading>();
+export function claimDetail(reading: StoredReading) {
+  if (
+    !reading.precision ||
+    pendingDetails.has(reading) ||
+    memory.get(reading.id) !== reading
+  )
+    return;
+  pendingDetails.add(reading);
+  return () => pendingDetails.delete(reading);
+}
 export function memoryReadingStore(): ReadingStore {
   return {
     async save(reading) {
@@ -312,7 +355,14 @@ function titleFrom(text: string, url: string, heading?: string): string {
   const line = text
     .split("\n")
     .map((item) => item.trim())
-    .find((item) => item.length > 2 && item.length < 120);
+    .find(
+      (item) =>
+        item.length > 2 &&
+        item.length < 120 &&
+        !/^(?:skip to (?:main )?content|aller au contenu(?: principal)?)$/iu.test(
+          item,
+        ),
+    );
   return line || new URL(url).hostname;
 }
 
@@ -346,6 +396,9 @@ export function verifiedPolicy(
 }
 
 export async function collectSuppliedReading(input: {
+  readonly research?: (
+    seeds: readonly string[],
+  ) => Promise<StoredReadingPage[]>;
   readonly previous?: StoredReading;
   readonly search?: (
     url: string,
@@ -375,7 +428,10 @@ export async function collectSuppliedReading(input: {
   ) => boolean | Promise<boolean>;
 }): Promise<
   | { readonly ok: true; readonly reading: StoredReading }
-  | { readonly ok: false; readonly error: "invalid_url" | "limited" }
+  | {
+      readonly ok: false;
+      readonly error: "invalid_url" | "limited" | "unavailable";
+    }
 > {
   let queue: string[];
   try {
@@ -404,6 +460,10 @@ export async function collectSuppliedReading(input: {
       return { ok: false, error: "invalid_url" };
     for (const page of input.previous.pages)
       stored.push({ ...page, reused: true });
+    queue = [];
+  } else if (input.research && !input.extraUrls) {
+    stored.push(...(await input.research(queue)));
+    if (!stored.length) return { ok: false, error: "unavailable" };
     queue = [];
   }
   const seen = new Set<string>();
@@ -657,7 +717,7 @@ export async function collectSuppliedReading(input: {
     }
   }
   const reading: StoredReading = {
-    id: randomUUID(),
+    id: input.previous?.precision ? input.previous.id : randomUUID(),
     ownerUserId: input.ownerKey ?? input.holderId,
     createdAt: observedAt,
     pages: stored,
@@ -702,7 +762,9 @@ export async function extractReadingPage(
   const eligible =
     snapshot.httpStatus === 200 && local.quality !== "access_restricted";
   const rendered =
-    eligible && !new URL(target).search
+    snapshot.provenance !== "context_dev_scrape" &&
+    eligible &&
+    !new URL(target).search
       ? await input.context?.extract(url)
       : null;
   const useRendered =
@@ -722,7 +784,10 @@ export async function extractReadingPage(
     quality === "complete_capture" ? extractedText : "",
   );
   const page: StoredReadingPage = {
-    extraction: useRendered ? "context_dev_scrape" : "direct",
+    extraction:
+      useRendered || snapshot.provenance === "context_dev_scrape"
+        ? "context_dev_scrape"
+        : "direct",
     versionId: readingVersion(url, normalized.sha256),
     requestedUrl: target,
     canonicalUrl: url,

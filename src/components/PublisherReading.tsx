@@ -1,3 +1,4 @@
+import type { ReadingProfile } from "@/domain/reading-profile";
 import Link from "next/link";
 import type { knownPublisher } from "@/application/before-you-agree";
 import { CompanyLogo } from "@/components/CompanyLogo";
@@ -11,10 +12,12 @@ import type { Locale } from "@/i18n/messages";
 
 export function PublisherReading({
   locale,
+  profile,
   publisher,
   selectedUrl,
 }: {
   locale: Locale;
+  profile?: ReadingProfile;
   publisher: NonNullable<ReturnType<typeof knownPublisher>>;
   selectedUrl: string | null;
 }) {
@@ -104,6 +107,7 @@ export function PublisherReading({
       <section>
         {publisher.documents.length ? (
           <ReadingForm
+            profile={profile}
             kind="catalogue"
             locale={locale}
             key={selectedUrl ?? publisher.slug}

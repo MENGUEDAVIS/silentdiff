@@ -595,3 +595,35 @@ export class IdempotentEmailDispatcher {
     return { dispatched: true, result };
   }
 }
+
+export function renderWeeklyTip(
+  params: Pick<EmailMessage, "notificationKey" | "locale" | "to"> & {
+    title: string;
+    body: string;
+    unsubscribeUrl: string;
+  },
+): EmailMessage {
+  const { locale, notificationKey, to, unsubscribeUrl, body } = params;
+  const fr = locale === "fr";
+  const subject = fr
+    ? "SilentDiff · Le conseil de la semaine"
+    : "SilentDiff · Your weekly tip";
+  const footer = fr
+    ? "Se désabonner des conseils hebdomadaires"
+    : "Unsubscribe from weekly tips";
+  return {
+    locale,
+    notificationKey,
+    to,
+    unsubscribeUrl,
+    subject,
+    text: [subject, params.title, body, footer, unsubscribeUrl].join("\n\n"),
+    html: renderEmailShell({
+      locale,
+      title: params.title,
+      preheader: body,
+      bodyHtml: `<p>${escapeHtml(body)}</p>`,
+      footerHtml: `<a href="${escapeHtml(unsubscribeUrl)}">${footer}</a>`,
+    }),
+  };
+}

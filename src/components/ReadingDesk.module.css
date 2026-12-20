@@ -1,0 +1,207 @@
+:global(.app-content):has(.container) {
+  width: 100%;
+  margin-inline: auto;
+}
+.container:global(.workspace-reading) {
+  max-width: 46rem;
+  margin-inline: auto;
+  padding-top: clamp(0rem, 8vw - 2rem, min(8svh, 5rem));
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.container h1 {
+  font-size: clamp(1.75rem, 6cqi, 2.7rem);
+  letter-spacing: -0.04em;
+  max-width: 24ch;
+  text-wrap: balance;
+  text-align: center;
+  margin-inline: auto;
+}
+.container:has(.back) {
+  padding-top: 0;
+}
+.container:has(.back) h1 {
+  font-size: 1.3rem;
+  max-width: none;
+}
+.container h2 {
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+}
+.container form.compose {
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 22px;
+  margin: clamp(20px, 5cqi, 32px) 0 16px;
+  padding: clamp(12px, 3cqi, 20px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 10px 36px rgb(17 44 99 / 8%),
+    0 2px 6px rgb(17 44 99 / 5%);
+}
+.container .compose:focus-within {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 4px var(--accent-soft),
+    0 10px 36px rgb(17 44 99 / 8%);
+}
+.compose textarea {
+  field-sizing: content;
+  resize: vertical;
+  font: inherit;
+  font-size: clamp(1rem, 2.6cqi, 1.17rem);
+  line-height: 1.5;
+  min-height: 3.5em;
+  max-height: 35svh;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  outline: none;
+}
+.compose textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+.compose div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding-left: 4px;
+}
+.compose small,
+.container :global(.bya-recents) small {
+  color: var(--text-secondary);
+}
+.container form.compose button {
+  display: grid;
+  place-content: center;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  color: white;
+  background: var(--accent);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.compose svg {
+  transform: rotate(-90deg);
+}
+.container .compose button:disabled {
+  color: var(--text-muted);
+  background: var(--bg-muted);
+  cursor: default;
+}
+.prompts {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 2.25rem;
+}
+.container .prompts > :is(a, button),
+.service,
+.back {
+  border: 1px solid var(--border-default);
+  border-radius: 14px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.91rem;
+  line-height: 1.45;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  background: transparent;
+  padding: 12px 14px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.container .prompts > :is(a, button)::before {
+  content: "↗" / "";
+  font-size: 1.15rem;
+  line-height: 1;
+  color: var(--accent-text);
+}
+.container .prompts > button::before {
+  content: "↳" / "";
+}
+.services {
+  margin-block: 2rem 1rem;
+}
+.services div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.service {
+  border-radius: 24px;
+  padding: 10px 14px;
+  justify-content: center;
+}
+.services summary,
+.back {
+  color: var(--accent-text);
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 12px;
+  border: none;
+}
+.back {
+  padding-inline: 0;
+}
+.container .prompts > :is(a, button):hover,
+.service:hover,
+.container :global(.bya-recents) > a:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.container :is(a, button, summary):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.container > :global(.reading-preferences):not([open]) {
+  background: none;
+  border: none;
+  border-top: 1px solid var(--border-default);
+  border-radius: 0;
+  padding: 1rem 0;
+  color: var(--text-secondary);
+  font-size: 0.93rem;
+}
+.container :global(.bya-recents) {
+  scroll-margin-top: 6rem;
+  gap: 8px;
+}
+.container :global(.bya-recents) > a {
+  margin: 0;
+}
+@container (max-width: 34rem) {
+  .prompts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    margin-bottom: 1.5rem;
+  }
+  .container .prompts > :is(a, button) {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+  }
+}
+.result {
+  scroll-margin-top: 5rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.result:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 5px;
+}

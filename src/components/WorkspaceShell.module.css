@@ -1,0 +1,173 @@
+.shell :global(.app-sidebar) :is(button, a):focus-visible,
+.shell :global(.app-topbar) button:focus-visible,
+.guide button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.shell :global(.app-sidebar) button {
+  min-height: 44px;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 9px;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.925rem;
+  font-weight: 500;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.item svg {
+  flex: none;
+}
+.item:hover {
+  background: var(--bg-muted);
+  color: var(--text-primary);
+}
+.item[aria-current] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  font-weight: 650;
+}
+.shell .actions {
+  display: flex;
+  gap: 8px;
+  width: auto;
+  align-items: center;
+}
+.shell .add {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 0.87rem;
+  gap: 6px;
+  padding: 8px 16px;
+}
+.shell .add:hover {
+  background: var(--accent-hover);
+}
+@media (min-width: 901px) {
+  .shell :global(.app-sidebar) {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 600px) {
+  .shell :global(.app-topbar) {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-block: 6px;
+    min-height: 56px;
+  }
+  .shell :global(.app-topbar) strong {
+    font-size: 0.94rem;
+  }
+  .shell .add {
+    padding: 0;
+  }
+  .shell .add span {
+    display: none;
+  }
+  .shell :global(.app-content) {
+    padding-top: 16px;
+  }
+}
+.guide {
+  max-width: 43rem;
+  overflow-wrap: anywhere;
+  margin-inline: auto;
+  padding: 12px 0 2rem;
+}
+.guide h1 {
+  letter-spacing: -0.035em;
+  font-size: clamp(1.75rem, 4.3vw, 2.35rem);
+  line-height: 1.15;
+  text-wrap: balance;
+  margin: 0 0 24px;
+}
+.guide aside,
+.guide li {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.guide aside {
+  background: var(--accent-soft);
+  border-radius: 16px;
+  padding: 18px 18px 8px;
+}
+.guide aside svg {
+  margin-top: 2px;
+  color: var(--accent-text);
+  flex: none;
+}
+.guide ol {
+  padding: 0;
+  margin: 28px 0 0;
+}
+.guide li {
+  position: relative;
+  padding-bottom: 20px;
+}
+.guide li > span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 50%;
+  font-weight: 650;
+  flex: none;
+}
+.guide li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 34px;
+  bottom: 0;
+  left: 16.5px;
+  border-left: 1px solid var(--accent-border);
+}
+.guide h2 {
+  font-size: 1.15rem;
+  line-height: 1.35;
+  margin: 4px 0 0;
+  letter-spacing: -0.015em;
+}
+.guide p {
+  margin: 6px 0 0;
+  font-size: 0.965rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.guide button {
+  text-align: left;
+  border: none;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--accent-text);
+  background: transparent;
+  font-weight: 650;
+  font-size: 0.95rem;
+  padding: 8px 0;
+}
+.guide button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+@media (max-width: 440px) {
+  .guide aside,
+  .guide li {
+    gap: 10px;
+  }
+  .guide aside {
+    padding: 14px 12px 6px;
+  }
+}

@@ -226,6 +226,10 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
     return results.map(({ url, title }) => ({ url, title }));
   }
 
+  async findService(name: string) {
+    return (await this.search("", '"' + name + '" official website', false))
+      .results;
+  }
   private async search(
     domain: string,
     terms: string,
@@ -238,7 +242,7 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
       method: "POST",
       optional,
       body: JSON.stringify({
-        query: `site:${domain} (${terms})`,
+        query: !domain ? terms : `site:${domain} (${terms})`,
         numResults: 10,
       }),
     });

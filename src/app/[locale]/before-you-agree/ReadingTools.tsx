@@ -1,9 +1,15 @@
 "use client";
 
+import { profileCopy } from "@/i18n/reading-profile";
+import type { ReadingProfile } from "@/domain/reading-profile";
+import { precisionCopy } from "@/i18n/reading-precision";
+import { looksLikeQuestion } from "@/domain/reading-clarification";
+import { ReadingForm } from "@/components/ReadingForm";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { readingEntry } from "@/i18n/before-you-agree-entry";
 import type { Locale } from "@/i18n/messages";
+import desk from "@/components/ReadingDesk.module.css";
 import styles from "./entry.module.css";
 
 function Arrow() {
@@ -34,74 +40,241 @@ export function ReadingSearch({
   placeholder,
   submit,
   children,
+  workspace = false,
+  services: watched = [],
+  profile,
 }: {
   locale: Locale;
   query: string;
-  limit: number;
+  limit?: number;
   label: string;
   placeholder: string;
   submit: string;
-  children: ReactNode;
+  children?: ReactNode;
+  workspace?: boolean;
+  services?: readonly string[];
+  profile?: ReadingProfile;
 }) {
-  const [pending, setPending] = useState(false);
+  const fr = locale === "fr";
+  const trial = fr
+    ? "Que vais-je payer après l’essai ?"
+    : "What will I pay after my trial?";
+  const [picked, setPicked] = useState(query);
+  const services = [...new Set([...(profile?.services ?? []), ...watched])];
+  const [ready, setReady] = useState(false);
+  const [draft, setDraft] = useState("");
   const [edited, setEdited] = useState(false);
   useEffect(() => {
-    // A history traversal can restore a disabled button from the page cache.
-    const reset = () => setPending(false);
-    window.addEventListener("pageshow", reset);
-    return () => window.removeEventListener("pageshow", reset);
+    setReady(true);
   }, []);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const answer = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!workspace) return;
+    if (draft && !looksLikeQuestion(draft)) answer.current?.focus();
+    else if (!draft && picked) composer.current?.focus();
+  }, [workspace, draft, picked]);
+  function start(value: string) {
+    setPicked(value);
+    setDraft(value.trim());
+  }
+  function edit(value: string) {
+    setPicked(value);
+    setDraft("");
+    setEdited(value !== query);
+  }
+  const choices = services.map((domain) => (
+    <button
+      key={domain}
+      type="button"
+      className={workspace ? desk.service : "bya-service-choice"}
+      onClick={() => start(domain)}
+    >
+      {domain}
+    </button>
+  ));
   return (
     <>
-      <form
-        role="search"
-        className={styles.search}
-        action={`/${locale}/before-you-agree`}
-        method="get"
-        onSubmit={() => setPending(true)}
-      >
-        <label className={styles.field}>
-          <svg
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            aria-hidden="true"
+      {workspace && !draft ? (
+        <>
+          <form
+            role="search"
+            className={desk.compose}
+            onSubmit={(event) => {
+              event.preventDefault();
+              start(picked);
+            }}
           >
-            <circle cx="10.25" cy="10.25" r="7.25" />
-            <path d="m16 16 5 5" strokeLinecap="round" />
-          </svg>
-          <input
-            type="search"
-            id="bya-q"
-            name="q"
-            required
-            pattern=".*\S.*"
-            aria-label={label}
-            placeholder={placeholder}
-            defaultValue={query}
-            onInput={(event) => setEdited(event.currentTarget.value !== query)}
-            maxLength={limit}
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="search"
-          />
-        </label>
+            <textarea
+              ref={composer}
+              rows={2}
+              id="bya-q"
+              aria-label={label}
+              placeholder={
+                fr
+                  ? "Posez une question, indiquez un service ou collez un lien…"
+                  : "Ask a question, name a service or paste a link…"
+              }
+              autoComplete="off"
+              maxLength={limit}
+              value={picked}
+              onChange={(event) => edit(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  if (picked.trim()) event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              disabled={!ready}
+              enterKeyHint="go"
+              required
+            />
+            <div>
+              <small>
+                {fr
+                  ? "Cette lecture n’active aucun suivi."
+                  : "This reading won’t start monitoring."}
+              </small>
+              <button
+                type="submit"
+                aria-label={submit}
+                disabled={!ready || !picked.trim()}
+              >
+                <Arrow />
+              </button>
+            </div>
+          </form>
+          <div className={desk.prompts}>
+            <Link
+              prefetch={false}
+              href={`/${locale}/before-you-agree/whatsapp.com`}
+            >
+              {fr
+                ? "Qui peut lire mes messages WhatsApp ?"
+                : "Who can read my WhatsApp messages?"}
+            </Link>
+            <Link
+              prefetch={false}
+              href={`/${locale}/before-you-agree/salesforce`}
+            >
+              {fr
+                ? "Que fait Salesforce des données de mes clients ?"
+                : "How does Salesforce use my customers’ data?"}
+            </Link>
+            <button type="button" onClick={() => start(trial)}>
+              {trial}
+            </button>
+          </div>
+          {choices.length > 0 && (
+            <section className={desk.services}>
+              <h2>{fr ? "Mes services" : "My services"}</h2>
+              <div>{choices.slice(0, 5)}</div>
+              {choices.length > 5 && (
+                <details>
+                  <summary>
+                    {fr ? "Autres services" : "More services"} (
+                    {choices.length - 5})
+                  </summary>
+                  <div>{choices.slice(5)}</div>
+                </details>
+              )}
+            </section>
+          )}
+        </>
+      ) : workspace ? (
         <button
-          className={`btn-pill btn-accent ${styles.submit}`}
-          type="submit"
-          disabled={pending}
+          type="button"
+          className={desk.back}
+          onClick={() => setDraft("")}
         >
-          <span aria-live="polite">
-            {pending ? readingEntry[locale].searchPending : submit}
-          </span>
-          <Arrow />
+          ← {fr ? "Modifier ma recherche" : "Edit my search"}
         </button>
-      </form>
+      ) : (
+        <>
+          <form
+            role="search"
+            className={styles.search}
+            action={`/${locale}/before-you-agree`}
+            method="get"
+            onSubmit={(event) => {
+              event.preventDefault();
+              start(picked);
+            }}
+          >
+            <label className={styles.field}>
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                aria-hidden="true"
+              >
+                <circle cx="10.25" cy="10.25" r="7.25" />
+                <path d="m16 16 5 5" strokeLinecap="round" />
+              </svg>
+              <input
+                type="search"
+                id="bya-q"
+                disabled={!ready}
+                required
+                pattern=".*\S.*"
+                aria-label={label}
+                placeholder={placeholder}
+                value={picked}
+                onChange={(event) => edit(event.target.value)}
+                maxLength={limit}
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="search"
+              />
+            </label>
+            <button
+              className={`btn-pill btn-accent ${styles.submit}`}
+              type="submit"
+              disabled={!ready}
+            >
+              <span aria-live="polite">{submit}</span>
+              <Arrow />
+            </button>
+          </form>
+          {!draft && services.length > 0 && (
+            <details className="bya-additional">
+              <summary>
+                {profile?.services.length
+                  ? profileCopy[locale].choose
+                  : precisionCopy[locale].watched}
+              </summary>
+              {choices}
+            </details>
+          )}
+        </>
+      )}
       {/* A confirmation must never apply to a link the reader has edited. */}
-      {!edited && !pending && children}
+      {draft ? (
+        <section
+          ref={answer}
+          tabIndex={-1}
+          className={workspace ? desk.result : styles.result}
+        >
+          <ReadingForm
+            profile={profile}
+            services={services}
+            key={draft}
+            locale={locale}
+            kind="link"
+            initialPrompt={looksLikeQuestion(draft) ? draft : undefined}
+            initialService={looksLikeQuestion(draft) ? undefined : draft}
+          />
+        </section>
+      ) : (
+        !edited && children
+      )}
     </>
   );
 }

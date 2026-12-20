@@ -131,6 +131,10 @@ export const legalFR: LegalDocuments = {
             "Adresse e-mail, état de vérification, identifiant interne, nom affiché, langue, préférences d’alerte, dates et état du compte. Si vous choisissez un mot de passe, nous en gardons une empreinte cryptographique calculée avec une valeur aléatoire propre à ce mot de passe.",
           ],
           [
+            "Préférences et réponses enregistrées",
+            "Vous pouvez enregistrer votre pays, votre activité, des sujets et des services dans votre compte. Votre pays est présélectionné dans votre espace. Vous pouvez le décocher avant d’envoyer votre question à Amazon Bedrock. Votre activité reste facultative. Nous utilisons aussi le pays enregistré pour éviter les alertes par e-mail clairement limitées à un autre territoire. Les sujets et les services servent à proposer des raccourcis. Si vous enregistrez une réponse, nous conservons la question, les précisions utilisées, la réponse et ses extraits datés. Vous pouvez effacer vos préférences et supprimer chaque copie séparément. Ces données sont supprimées avec votre compte.",
+          ],
+          [
             "Recherches et suivis",
             "Domaine, URL et paramètres éventuels, titres, thèmes, région, pages sélectionnées, état du suivi, dates de création, de dernière mise à jour et d’échéance. La recherche par domaine peut contacter le site. L’aperçu d’un lien direct envoie l’adresse à SilentDiff pour l’analyser. L’activation peut ensuite déclencher une lecture chez l’éditeur.",
           ],
@@ -264,6 +268,7 @@ export const legalFR: LegalDocuments = {
         id: "rights",
         title: "Vos choix et vos droits",
         paragraphs: [
+          "Depuis votre profil, téléchargez une copie de vos informations de compte, de vos préférences, de vos suivis et de vos réponses enregistrées. Vous pouvez aussi demander un conseil par semaine. Nous enregistrons la date de votre accord et la langue choisie. Vous pouvez arrêter ces conseils dans le profil ou depuis chaque e-mail, sans interrompre les alertes.",
           "Dans le profil, vous pouvez modifier votre nom, la langue et les alertes, ou supprimer votre compte. Pour arrêter les alertes, confirmez le désabonnement depuis le lien du courriel ou utilisez la fonction de votre messagerie. La réactivation concerne les changements à venir.",
           `Pour accéder à vos données, les rectifier, demander une copie, leur portabilité, leur limitation, leur effacement ou vous opposer à un traitement, écrivez à ${contact}. Utilisez si possible l’adresse du compte. Nous pouvons demander une vérification proportionnée. Ne nous envoyez ni mot de passe ni code.`,
           "Si vos informations apparaissent sur une page surveillée, indiquez l’URL publique et le passage concerné. Vous pouvez nous demander d’examiner nos copies sans créer de compte. Seul l’éditeur de la page d’origine peut la modifier.",

@@ -27,7 +27,7 @@ const maxWindows = 6;
 type Paragraph = { id: number; document: number; text: string };
 type Source = { page: StoredReadingPage; evidence: Evidence };
 
-function withoutLinks(text: string) {
+export function withoutLinks(text: string) {
   return text.replace(
     /(?:https?:\/\/|www\.)\S+|[^\s@]{1,128}@[^\s@]+/giu,
     (value) => " ".repeat(value.length),

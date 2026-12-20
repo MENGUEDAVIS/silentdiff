@@ -1,12 +1,20 @@
+import { needsTopic, looksLikeQuestion } from "@/domain/reading-clarification";
+import { precisionOptions } from "@/i18n/reading-precision";
+import type { ReadingPrecision } from "@/application/reading-precision";
+import { personalize, readingProfiles } from "@/application/reading-profile";
+import { contextKey } from "@/domain/reading-profile";
 import { followUp } from "@/application/reading-follow-up";
 import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
 import { asksAboutMetaAI, WHATSAPP_AI_HELP } from "@/domain/reading-privacy";
-import { createHmac, randomUUID } from "node:crypto";
-import { isIP } from "node:net";
+import { randomUUID } from "node:crypto";
+import { networkHash } from "@/application/network-hash";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readCookieFromRequest } from "@/application/auth";
 import {
+  exactService,
+  serviceName,
+  matchServiceDomain,
   knownPublisher,
   readingUrl,
   resolveReadingQuery,
@@ -15,12 +23,16 @@ import { buildPublicRedirectUrl } from "@/application/http";
 import { unavailableReadingUrls } from "@/application/reading-access";
 import { requestSession } from "@/application/request-session";
 import {
+  claimDetail,
   browserReadingOwner,
   collectSuppliedReading,
   memoryReadingStore,
   visibleReading,
 } from "@/application/supplied-reading";
-import { readingContext } from "@/application/reading-context";
+import {
+  readingContext,
+  permittedReadingUrl,
+} from "@/application/reading-context";
 import { answerReading } from "@/application/reading-answer";
 import {
   LIVE_QUESTIONS,
@@ -29,23 +41,16 @@ import {
 } from "@/domain/reading-questions";
 import { loadConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
-import { fetchPublicDocumentSafely } from "@/worker/run-monitors";
+import {
+  contextAvailable,
+  contextSnapshot,
+} from "@/application/context-snapshot";
+import { converseBedrock } from "@/adapters/ai-explainer";
+import { researchPages } from "@/application/research-agent";
 
 export const dynamic = "force-dynamic";
 
 const BROWSER_COOKIE = "sd_bya";
-
-function networkHash(request: Request, secret: string): string {
-  const forwarded = request.headers
-    .get("x-forwarded-for")
-    ?.split(",")
-    .at(-1)
-    ?.trim();
-  const address = forwarded || request.headers.get("x-real-ip")?.trim() || "";
-  return createHmac("sha256", secret)
-    .update(isIP(address) ? address : "unknown")
-    .digest("hex");
-}
 
 export async function POST(request: Request) {
   const config = loadConfig();
@@ -58,11 +63,17 @@ export async function POST(request: Request) {
   const form = await request.formData().catch(() => null);
   const locale = form?.get("locale") === "fr" ? "fr" : "en";
   const home = "/" + locale + "/before-you-agree/lecture";
+  const interactive = request.headers.get("accept") === "application/json";
   const back = (suffix = "") =>
-    NextResponse.redirect(buildPublicRedirectUrl(home + suffix), {
-      status: 303,
-      headers: { "Cache-Control": "private, no-store" },
-    });
+    interactive
+      ? NextResponse.json(
+          { next: home + suffix },
+          { headers: { "Cache-Control": "private, no-store" } },
+        )
+      : NextResponse.redirect(buildPublicRedirectUrl(home + suffix), {
+          status: 303,
+          headers: { "Cache-Control": "private, no-store" },
+        });
   if (form?.get("consent") !== "yes") return back();
 
   const selected = z
@@ -97,14 +108,80 @@ export async function POST(request: Request) {
       : undefined;
   if (ref !== null && (!previous || form.has("link") || form.has("publisher")))
     return invalid();
-  const prompt = followUp(previous, free?.data, locale);
+  let prompt = followUp(previous, free?.data, locale);
+  if (previous?.precision) {
+    if (
+      !previous.question ||
+      form.has("question") ||
+      form.has("prompt") ||
+      form.getAll("detail").length !== 1
+    )
+      return invalid();
+    const option = precisionOptions(previous.precision.field, locale).find(
+      (o) => o.value === form.get("detail"),
+    );
+    if (!option) return invalid();
+    const original =
+      previous.prompt ??
+      beforeYouAgreeCopy(locale).questions[previous.question];
+    if (!original) return invalid();
+    prompt = original + " · " + option.label;
+  } else if (form.has("detail")) {
+    if (
+      previous?.resolvedDetail &&
+      previous.resolvedDetail === form.get("detail") &&
+      form.getAll("detail").length === 1 &&
+      !form.has("question") &&
+      !form.has("prompt")
+    )
+      return back("?reading=" + previous.id);
+    return invalid();
+  }
+  let precision: ReadingPrecision | undefined;
   const topic = prompt ? questionTopic(prompt) : selected.data;
   const question =
-    topic === "custom" &&
-    previous?.question &&
-    /^(?:et |and |what about |qu.en est.il )/iu.test(prompt ?? "")
+    previous?.precision && previous.question
       ? previous.question
-      : topic;
+      : topic === "custom" &&
+          previous?.question &&
+          /^(?:et |and |what about |qu.en est.il )/iu.test(prompt ?? "")
+        ? previous.question
+        : topic;
+  if (!previous && free?.data && needsTopic(free.data))
+    return back("?status=clarify_topic");
+  let originalPrompt = previous?.precision
+    ? previous.originalPrompt
+    : undefined;
+  const country = form.get("readingCountry");
+  const activity = form.get("readingProfile");
+  if ((country !== null || activity !== null) && question !== "overview") {
+    if (
+      previous?.precision ||
+      session?.role !== "user" ||
+      form.getAll("readingCountry").length > 1 ||
+      form.getAll("readingProfile").length > 1
+    )
+      return back("?status=profile_changed");
+    const prefs = await readingProfiles(config, browserId).get(session.userId);
+    if (
+      (country !== null && country !== prefs.country) ||
+      (activity !== null && activity !== contextKey(prefs))
+    )
+      return back("?status=profile_changed");
+    const original = prompt ?? beforeYouAgreeCopy(locale).questions[question];
+    if (original) {
+      originalPrompt = original;
+      prompt = personalize(
+        original,
+        {
+          ...prefs,
+          country: country ? prefs.country : "",
+          activity: activity ? prefs.activity : "",
+        },
+        locale,
+      );
+    }
+  }
   const raw = previous
     ? [previous.pages[0]?.canonicalUrl]
     : form.getAll("link");
@@ -112,74 +189,149 @@ export async function POST(request: Request) {
   const slug = form.get("publisher");
   const publisher = typeof slug === "string" ? knownPublisher(slug) : null;
   if (!publisher && (slug !== null || raw.length > 1)) return invalid();
-  const links: string[] = [];
-  const regions = new Map<string, string>();
-  for (const item of raw) {
-    const url = typeof item === "string" ? readingUrl(item) : null;
-    if (!url) return invalid();
-    if (publisher) {
-      const doc = publisher.documents.find((d) => d.url === url);
-      if (!doc) return invalid();
-      regions.set(url, doc.region);
-    }
-    links.push(url);
-  }
-  const [link, ...extra] = links;
-  if (!link) return invalid();
-  const resolved = resolveReadingQuery(link);
-  if (
-    resolved.kind === "choices" &&
-    resolved.choices[0]?.slug === "atelier-lumen"
-  ) {
-    return NextResponse.redirect(
-      buildPublicRedirectUrl("/" + locale + "/before-you-agree/atelier-lumen"),
-      303,
-    );
-  }
-  // A known homepage may link only to the marketing overview. Prefer the
-  // publisher's current, worldwide legal documents within the consent limit.
-  const homeUrl = new URL(link);
-  const choice =
-    resolved.kind === "choices" && resolved.choices.length === 1
-      ? resolved.choices[0]
-      : undefined;
-  const metaHelp =
-    !publisher &&
-    !homeUrl.search &&
-    ["whatsapp.com", "www.whatsapp.com"].includes(homeUrl.hostname) &&
-    ["/", "/legal/privacy-policy", "/legal/privacy-policy/"].includes(
-      homeUrl.pathname,
-    ) &&
-    asksAboutMetaAI(prompt);
-  const official =
-    !publisher && choice && homeUrl.pathname === "/" && !homeUrl.search
-      ? knownPublisher(choice.slug)
-          ?.documents.filter(
-            (doc) =>
-              doc.region === "Global" &&
-              (!metaHelp || doc.category === "privacy") &&
-              new URL(doc.url).hostname.replace(/^www\./u, "") ===
-                homeUrl.hostname.replace(/^www\./u, "") &&
-              (question === "price"
-                ? doc.category === "pricing"
-                : doc.category === "privacy" || doc.category === "tos"),
-          )
-          .sort(
-            (a, b) => Number(b.locale === locale) - Number(a.locale === locale),
-          )
-          .filter(
-            (doc, i, docs) =>
-              docs.findIndex((other) => other.category === doc.category) === i,
-          )
-          .slice(0, 2)
-          .map((doc) => doc.url)
-      : undefined;
-  const related = metaHelp ? [WHATSAPP_AI_HELP, ...(official ?? [])] : official;
   const repository = config.demoMode ? null : getRuntimePostgresRepository();
+  const bearer = config.awsBearerTokenBedrock;
+  const model = config.readingDocumentModel;
+  let planningAttempts = 0;
+  let fetches = 0;
+  const now = new Date();
+  const context =
+    repository && config.contextDevApiKey
+      ? readingContext({
+          apiKey: config.contextDevApiKey,
+          ledger: repository,
+          maps: repository.researchMaps,
+          question,
+          now: () => new Date(),
+          onExtract: () => {
+            fetches++;
+          },
+        })
+      : undefined;
+  let release: (() => boolean) | undefined;
+  let reserved = false;
+  async function authorized() {
+    if (!repository) return false;
+    if (!reserved)
+      reserved = await repository.reserveReadingSubjects([
+        "browser:" + browserReadingOwner(config, browserId),
+        "ip:" + networkHash(request, config.sessionSecret),
+      ]);
+    return reserved;
+  }
   try {
+    const links: string[] = [];
+    const regions = new Map<string, string>();
+    for (const item of raw) {
+      if (typeof item !== "string") return invalid();
+      const value = item.trim();
+      let url = readingUrl(value);
+      if (!url && looksLikeQuestion(value)) return invalid();
+      if (!url && !publisher && !previous && serviceName(value)) {
+        url = exactService(value) ?? null;
+        if (!url) {
+          const local = resolveReadingQuery(value);
+          if (local.kind === "choices") {
+            if (!interactive) return invalid();
+            return NextResponse.json(
+              {
+                choices: local.choices.map(({ domain, name }) => ({
+                  domain,
+                  name,
+                })),
+              },
+              { headers: { "Cache-Control": "private, no-store" } },
+            );
+          }
+        }
+        if (!url && context && repository) {
+          if ((await repository.getInstanceSettings()).killSwitchActive)
+            return back("?status=unavailable");
+          if (!(await authorized())) return back("?status=limited");
+          url =
+            matchServiceDomain(value, await context.findService(value)) ?? null;
+        }
+      }
+      if (!url) return invalid();
+      if (publisher) {
+        const doc = publisher.documents.find((d) => d.url === url);
+        if (!doc) return invalid();
+        regions.set(url, doc.region);
+      }
+      links.push(url);
+    }
+    const [link, ...extra] = links;
+    if (!link) return invalid();
+    const resolved = resolveReadingQuery(link);
+    if (
+      resolved.kind === "choices" &&
+      resolved.choices[0]?.slug === "atelier-lumen"
+    ) {
+      if (interactive)
+        return NextResponse.json({
+          next: "/" + locale + "/before-you-agree/atelier-lumen",
+        });
+      return NextResponse.redirect(
+        buildPublicRedirectUrl(
+          "/" + locale + "/before-you-agree/atelier-lumen",
+        ),
+        303,
+      );
+    }
+    // A known homepage may link only to the marketing overview. Prefer the
+    // publisher's current, worldwide legal documents within the consent limit.
+    const homeUrl = new URL(link);
+    const choice =
+      resolved.kind === "choices" && resolved.choices.length === 1
+        ? resolved.choices[0]
+        : undefined;
+    const metaHelp =
+      !publisher &&
+      !homeUrl.search &&
+      ["whatsapp.com", "www.whatsapp.com"].includes(homeUrl.hostname) &&
+      ["/", "/legal/privacy-policy", "/legal/privacy-policy/"].includes(
+        homeUrl.pathname,
+      ) &&
+      asksAboutMetaAI(prompt);
+    const official =
+      !publisher && choice && homeUrl.pathname === "/" && !homeUrl.search
+        ? knownPublisher(choice.slug)
+            ?.documents.filter(
+              (doc) =>
+                doc.region === "Global" &&
+                (!metaHelp || doc.category === "privacy") &&
+                new URL(doc.url).hostname.replace(/^www\./u, "") ===
+                  homeUrl.hostname.replace(/^www\./u, "") &&
+                (question === "price"
+                  ? doc.category === "pricing"
+                  : doc.category === "privacy" || doc.category === "tos"),
+            )
+            .sort(
+              (a, b) =>
+                Number(b.locale === locale) - Number(a.locale === locale),
+            )
+            .filter(
+              (doc, i, docs) =>
+                docs.findIndex((other) => other.category === doc.category) ===
+                i,
+            )
+            .slice(0, 2)
+            .map((doc) => doc.url)
+        : undefined;
+    const related = metaHelp
+      ? [WHATSAPP_AI_HELP, ...(official ?? [])]
+      : official;
+    if (!previous && links.some((url) => !permittedReadingUrl(url)))
+      return invalid();
+    if (!previous && !contextAvailable(context))
+      return back("?status=unavailable");
     if ((await unavailableReadingUrls(repository, links)).size)
       return back("?status=unavailable");
-    let fetches = 0;
+
+    if (previous?.precision) {
+      release = claimDetail(previous);
+      if (!release) return back("?reading=" + previous.id);
+    }
     const store = memoryReadingStore();
     const collected = await collectSuppliedReading({
       previous: previous ?? undefined,
@@ -189,15 +341,57 @@ export async function POST(request: Request) {
       lookup: repository
         ? (url, now) => repository.latestPublicPolicy(url, now)
         : undefined,
-      context:
-        repository && config.contextDevApiKey
-          ? readingContext({
-              apiKey: config.contextDevApiKey,
-              ledger: repository,
-              maps: repository.researchMaps,
-              question,
-              now: () => new Date(),
-            })
+      context,
+      research:
+        repository &&
+        context &&
+        bearer &&
+        model &&
+        config.flags.enableReadingAi &&
+        config.aiProvider === "bedrock" &&
+        question !== "overview" &&
+        !homeUrl.search
+          ? (seeds) =>
+              researchPages({
+                seeds,
+                onClarify: (value) => {
+                  precision = value;
+                },
+                context,
+                library: repository,
+                now,
+                prompt:
+                  prompt ??
+                  beforeYouAgreeCopy(locale).questions[question] ??
+                  question,
+                plan: async (system, userPrompt) => {
+                  if (
+                    !(await repository.reserveReadingModelCall(
+                      config.readingModelDailyCap,
+                    ))
+                  )
+                    return null;
+                  planningAttempts++;
+                  try {
+                    return await converseBedrock({
+                      system,
+                      userPrompt,
+                      model,
+                      bearer,
+                      region: config.awsRegion,
+                      signal: AbortSignal.timeout(15000),
+                      onUsage: (usage) =>
+                        repository.recordAiUsage({
+                          ...usage,
+                          scope: "reading",
+                        }),
+                    });
+                  } catch {
+                    console.warn("Reading planner unavailable.");
+                    return null;
+                  }
+                },
+              })
           : undefined,
       prompt,
       question,
@@ -208,28 +402,20 @@ export async function POST(request: Request) {
       extraUrls: publisher ? extra : undefined,
       suggestedUrls: !publisher && related?.length ? related : undefined,
       regions,
-      now: new Date(),
-      read: (url, allowRedirect) =>
-        fetchPublicDocumentSafely(url, {
-          domain: new URL(url).hostname.replace(/^www\./u, ""),
-          timeoutMs: 8000,
-          signal: AbortSignal.timeout(10000),
-          allowUrl: async (target) => {
-            if (allowRedirect && !allowRedirect(target)) return false;
-            if ((await unavailableReadingUrls(repository, [target])).size)
-              return false;
-            fetches++;
-            return true;
-          },
-        }),
+      now,
+      read: (url) => contextSnapshot(url, context),
       store: {
         load: store.load,
         async save(reading) {
+          const pages = previous?.precision
+            ? reading.pages
+            : ((await repository?.archiveReadingPages(reading)) ??
+              reading.pages);
           const socket = config.readingEmbeddingSocket;
           const result =
-            repository && question !== "overview"
+            repository && !precision && question !== "overview"
               ? await answerReading(
-                  reading,
+                  { ...reading, pages },
                   question,
                   locale,
                   config,
@@ -244,20 +430,29 @@ export async function POST(request: Request) {
                 )
               : { attempts: 0, explanation: undefined };
           if (repository)
-            await repository.recordReadingUsage({
-              readerHash: browserReadingOwner(config, browserId),
-              question,
-              pages: reading.pages,
-              createdAt: reading.createdAt,
-              fetches,
-              bedrockAttempts: result.attempts,
-              bedrockSuccesses:
-                result.decisions?.filter((item) => item.answer).length ??
-                result.regionalAnswers?.length ??
-                (result.explanation ? 1 : 0),
-            });
+            await repository.recordReadingUsage(
+              {
+                continuation: !!previous?.precision,
+                readerHash: browserReadingOwner(config, browserId),
+                question,
+                pages: reading.pages,
+                createdAt: reading.createdAt,
+                fetches,
+                bedrockAttempts: planningAttempts + result.attempts,
+                bedrockSuccesses:
+                  result.decisions?.filter((item) => item.answer).length ??
+                  result.regionalAnswers?.length ??
+                  (result.explanation ? 1 : 0),
+              },
+              true,
+            );
           await store.save({
             ...reading,
+            precision,
+            originalPrompt,
+            resolvedDetail: previous?.precision
+              ? String(form.get("detail"))
+              : undefined,
             pages: repository
               ? await Promise.all(
                   reading.pages.map(async (page) => ({
@@ -270,30 +465,32 @@ export async function POST(request: Request) {
             explanation: result.explanation,
             regionalAnswers: result.regionalAnswers,
             decisions: result.decisions,
-            asked: free?.data,
-            history: previous?.question
-              ? [
-                  ...(previous.history ?? []),
-                  {
-                    id: previous.id,
-                    prompt:
-                      previous.asked ??
-                      previous.prompt ??
-                      beforeYouAgreeCopy(locale).questions[previous.question] ??
-                      previous.question,
-                  },
-                ].slice(-4)
-              : undefined,
+            asked: previous?.precision ? prompt : free?.data,
+            history: previous?.precision
+              ? previous.history
+              : previous?.question
+                ? [
+                    ...(previous.history ?? []),
+                    {
+                      id: previous.id,
+                      prompt:
+                        previous.asked ??
+                        previous.prompt ??
+                        beforeYouAgreeCopy(locale).questions[
+                          previous.question
+                        ] ??
+                        previous.question,
+                    },
+                  ].slice(-4)
+                : undefined,
           });
         },
       },
-      reserve: repository
-        ? (id, ipHash) =>
-            repository.reserveReadingSubjects([
-              "browser:" + browserReadingOwner(config, id),
-              "ip:" + ipHash,
-            ])
-        : undefined,
+      reserve: release
+        ? () => true
+        : repository
+          ? () => authorized()
+          : undefined,
     });
     const response = back(
       collected.ok
@@ -312,5 +509,7 @@ export async function POST(request: Request) {
   } catch {
     console.error("Could not complete a personal reading.");
     return back("?status=unavailable");
+  } finally {
+    release?.();
   }
 }

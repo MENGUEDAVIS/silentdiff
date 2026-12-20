@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { profileCopy } from "@/i18n/reading-profile";
+import { ReadingContextFields } from "./ReadingContextFields";
+import type { ReadingProfile } from "@/domain/reading-profile";
+import { needsTopic, looksLikeQuestion } from "@/domain/reading-clarification";
 import { LIVE_QUESTIONS, QUESTION_LENGTH } from "@/domain/reading-questions";
 import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
 import { sheetCopy } from "@/i18n/before-you-agree-sheet";
@@ -11,6 +15,9 @@ export function ReadingForm({
   kind,
   children,
   initialPrompt,
+  initialService,
+  profile,
+  services = [],
   messaging = false,
   submitLabel,
   watchSummary,
@@ -18,7 +25,10 @@ export function ReadingForm({
 }: {
   locale: Locale;
   kind: "link" | "catalogue" | "watch";
-  children: ReactNode;
+  children?: ReactNode;
+  initialService?: string;
+  profile?: ReadingProfile;
+  services?: readonly string[];
   initialPrompt?: string;
   messaging?: boolean;
   submitLabel?: string;
@@ -32,11 +42,30 @@ export function ReadingForm({
   const [custom, setCustom] = useState(Boolean(initialPrompt));
   const [prompt, setPrompt] = useState(initialPrompt ?? "");
   const [expanded, setExpanded] = useState(false);
-  const quick: string[] = initialPrompt
-    ? []
-    : messaging
-      ? ["messages", "message-training", "data-collected"]
-      : ["data-collected", "recipients", "price"];
+  const service = useRef<HTMLInputElement>(null);
+  const [choices, setChoices] = useState<{ domain: string; name: string }[]>(
+    [],
+  );
+  const [missing, setMissing] = useState(false);
+  const fieldId = useId();
+  const [issue, setIssue] = useState("");
+  const [clarify, setClarify] = useState(false);
+  const conversational = kind === "link";
+  const vague = conversational && custom && needsTopic(prompt);
+  useEffect(() => {
+    if (conversational && initialPrompt && !initialService)
+      service.current?.focus();
+  }, [conversational, initialPrompt, initialService]);
+  const defaults: string[] =
+    initialPrompt && !conversational
+      ? []
+      : messaging
+        ? ["messages", "message-training", "data-collected"]
+        : ["data-collected", "recipients", "price"];
+  const quick = [...new Set([...(profile?.concerns ?? []), ...defaults])].slice(
+    0,
+    Math.max(defaults.length, profile?.concerns.length ?? 0),
+  );
   const questions = expanded
     ? [
         ...quick,
@@ -44,6 +73,7 @@ export function ReadingForm({
         "overview",
       ]
     : quick;
+  const [overview, setOverview] = useState(false);
   const [consented, setConsented] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const watch = kind === "watch";
@@ -51,6 +81,7 @@ export function ReadingForm({
   const blocked = selected === 0 || tooMany || (!watch && !consented);
   function notice() {
     if (pending) return watch ? copy.saving : copy.pending;
+    if (issue) return issue;
     if (tooMany) return copy.atMostThree;
     if (kind === "catalogue" && selected !== null)
       return copy.selection(selected);
@@ -67,6 +98,7 @@ export function ReadingForm({
   function syncSelection() {
     if (!form.current) return;
     const values = new FormData(form.current);
+    if (!watch) setOverview(values.get("question") === "overview");
     if (!watch) setCustom(values.get("question") === "custom");
     if (!watch) setConsented(values.has("consent"));
     if (kind !== "link")
@@ -83,6 +115,115 @@ export function ReadingForm({
     return () => window.removeEventListener("pageshow", restore);
   }, [kind]);
 
+  function moveQuestion() {
+    const value = service.current?.value.trim();
+    if (!value || prompt || !looksLikeQuestion(value)) return false;
+    setCustom(true);
+    setPrompt(value);
+    const radio = form.current?.querySelector<HTMLInputElement>(
+      'input[value="custom"]',
+    );
+    if (radio) radio.checked = true;
+    if (service.current) service.current.value = "";
+    setMissing(true);
+    return true;
+  }
+  async function inspect(values: FormData) {
+    try {
+      const response = await fetch(action, {
+        method: "POST",
+        body: values,
+        headers: { Accept: "application/json" },
+        redirect: "error",
+      });
+      const body: unknown = await response.json();
+      if (
+        response.ok &&
+        body &&
+        typeof body === "object" &&
+        "choices" in body &&
+        Array.isArray(body.choices)
+      ) {
+        const items = body.choices.flatMap((item: unknown) =>
+          item &&
+          typeof item === "object" &&
+          "name" in item &&
+          typeof item.name === "string" &&
+          "domain" in item &&
+          typeof item.domain === "string" &&
+          /^[a-z0-9.-]+$/iu.test(item.domain)
+            ? [{ name: item.name, domain: item.domain }]
+            : [],
+        );
+        if (!items.length) throw new Error("Missing service choices");
+        setChoices(items);
+        setPending(false);
+        service.current?.focus();
+        return;
+      }
+      if (
+        !response.ok ||
+        !body ||
+        typeof body !== "object" ||
+        !("next" in body) ||
+        typeof body.next !== "string"
+      )
+        throw new Error("Invalid reading response");
+      const target = new URL(body.next, window.location.origin);
+      if (
+        target.origin !== window.location.origin ||
+        !target.pathname.startsWith("/" + locale + "/before-you-agree/")
+      )
+        throw new Error("Unexpected reading destination");
+      const status = target.searchParams.get("status");
+      if (!status) {
+        window.location.assign(target.href);
+        return;
+      }
+      if (status === "profile_changed") setIssue(profileCopy[locale].stale);
+      else if (status === "invalid_url") {
+        setClarify(true);
+        service.current?.focus();
+        service.current?.select();
+      } else if (status === "invalid_question" || status === "clarify_topic") {
+        setIssue(
+          status === "clarify_topic" ? copy.needTopic : copy.invalidQuestion,
+        );
+        form.current?.querySelector("textarea")?.focus();
+      } else
+        setIssue(
+          status === "limited"
+            ? beforeYouAgreeCopy(locale).readLimited
+            : copy.unavailable,
+        );
+    } catch {
+      setIssue(copy.unavailable);
+    }
+    setPending(false);
+  }
+  const questionFirst = conversational && Boolean(initialPrompt || missing);
+  const editor = custom && (
+    <>
+      <textarea
+        aria-label={copy.custom}
+        name="prompt"
+        value={prompt}
+        onChange={(event) => {
+          setPrompt(event.target.value);
+          setIssue("");
+        }}
+        minLength={5}
+        maxLength={QUESTION_LENGTH}
+        rows={3}
+        required
+        placeholder={copy.exampleQuestion}
+      />
+      <small>
+        {conversational ? copy.detailHint + " " : ""}
+        {copy.questionPrivacy}
+      </small>
+    </>
+  );
   const status = (
     <div role="status" id={statusId} className="bya-form-status">
       {notice()}
@@ -103,15 +244,102 @@ export function ReadingForm({
       className="bya-form"
       onChange={syncSelection}
       onSubmit={(event) => {
-        if (pending || blocked) event.preventDefault();
-        else setPending(true);
+        if (pending || blocked) {
+          event.preventDefault();
+          return;
+        }
+        if (conversational) {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const value = String(values.get("link") ?? "").trim();
+          setIssue("");
+          if (!value || looksLikeQuestion(value)) {
+            if (!moveQuestion()) setClarify(true);
+            service.current?.focus();
+            return;
+          }
+          if (vague) {
+            form.current?.querySelector("textarea")?.focus();
+            return;
+          }
+          void inspect(values);
+        }
+        setPending(true);
       }}
     >
       <input type="hidden" name="locale" value={locale} />
       {children}
+      {conversational && (
+        <>
+          {questionFirst && custom && (
+            <div className="bya-user-turn bya-free">{editor}</div>
+          )}
+          <label className="bya-url-label" htmlFor={fieldId}>
+            <span role="status">
+              {choices.length
+                ? copy.confirmService
+                : clarify
+                  ? copy.needLink
+                  : initialPrompt || missing
+                    ? copy.needService
+                    : copy.directLabel}
+            </span>
+          </label>
+          <input
+            ref={service}
+            onBlur={moveQuestion}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && moveQuestion())
+                event.preventDefault();
+            }}
+            list={services.length ? fieldId + "-services" : undefined}
+            id={fieldId}
+            name="link"
+            type="text"
+            defaultValue={initialService}
+            className="domain-input"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="WhatsApp, https://…"
+            required
+            readOnly={pending}
+            onInput={() => {
+              setIssue("");
+              setClarify(false);
+              setChoices([]);
+            }}
+          />
+          {services.length > 0 && (
+            <datalist id={fieldId + "-services"}>
+              {services.map((s) => (
+                <option value={s} key={s} />
+              ))}
+            </datalist>
+          )}
+          {choices.map(({ name, domain }) => (
+            <button
+              key={domain}
+              type="button"
+              className="bya-service-choice"
+              onClick={() => {
+                if (service.current) service.current.value = domain;
+                setChoices([]);
+                service.current?.focus();
+              }}
+            >
+              {name} <span>{domain}</span>
+            </button>
+          ))}
+        </>
+      )}
       {!watch && (
         <fieldset className="bya-questions">
           <legend>{copy.question}</legend>
+          {vague && (
+            <p role="status" className="bya-notice">
+              {copy.needTopic}
+            </p>
+          )}
           <div className="bya-free">
             <label className="bya-check">
               <input
@@ -124,22 +352,7 @@ export function ReadingForm({
               />
               {copy.custom}
             </label>
-            {custom && (
-              <>
-                <textarea
-                  aria-label={copy.custom}
-                  name="prompt"
-                  value={prompt}
-                  onChange={(event) => setPrompt(event.target.value)}
-                  minLength={5}
-                  maxLength={QUESTION_LENGTH}
-                  rows={3}
-                  required
-                  placeholder={copy.exampleQuestion}
-                />
-                <small>{copy.questionPrivacy}</small>
-              </>
-            )}
+            {!questionFirst && editor}
           </div>
           {questions.map((id) => (
             <label className="bya-check" key={id}>
@@ -161,6 +374,9 @@ export function ReadingForm({
             </button>
           )}
         </fieldset>
+      )}
+      {!watch && !overview && (
+        <ReadingContextFields profile={profile} locale={locale} />
       )}
       {!watch && (
         <details className="bya-additional">

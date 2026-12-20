@@ -15,6 +15,16 @@ import {
   isReadingIntent,
 } from "@/domain/before-you-agree";
 
+export function isWorkspaceTab(tab: unknown) {
+  return (
+    tab === "changes" ||
+    tab === "profile" ||
+    tab === "before-you-agree" ||
+    tab === "guide" ||
+    tab === "follow"
+  );
+}
+
 // Rebuild the handful of supported in-app paths. Never forward a supplied URL verbatim.
 export function authDestination(raw: unknown, locale: Locale): string | null {
   if (
@@ -29,9 +39,7 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
   const url = new URL(raw, "https://silentdiff.example");
   if (url.pathname === `/${locale}/app`) {
     const tab = url.searchParams.get("tab");
-    return tab === "changes" || tab === "profile" || tab === "before-you-agree"
-      ? `/${locale}/app?tab=${tab}`
-      : `/${locale}/app`;
+    return isWorkspaceTab(tab) ? `/${locale}/app?tab=${tab}` : `/${locale}/app`;
   }
   if (url.pathname === "/api/auth/verify-email") {
     const token = url.searchParams.get("token");

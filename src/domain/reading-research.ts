@@ -12,6 +12,13 @@ import {
 // the visitor's prompt, a snippet, an account identifier or a page title.
 export const researchTopics = {
   ...legalTopics,
+  privacy: ["privacy policy personal data", /privacy|confidentialit/iu],
+  terms: ["terms of service", /terms|conditions/iu],
+  pricing: ["pricing plans subscription", /pricing|tarif/iu],
+  chats: [
+    "private messages AI chats privacy encryption",
+    /chats|messages|encryption/iu,
+  ],
   portability: [
     "portabilité numéro changer opérateur",
     /portabilit|porting|keep your number|conserver (?:votre|mon) numéro/iu,
@@ -258,7 +265,7 @@ export function researchLink(
       return;
     if (!prefix || prefix === "www.") {
       if (
-        !/(?:^|[/_-])(?:account\/how-to-(?:close|delete)-your-account|help\w*|assistance|support|policy|policies|privacy|legal|terms|conditions|tarifs?|pricing|refunds?|portabilite|portabilité|fees|billing|returns?)(?:[./_-]|$)/iu.test(
+        !/(?:^|[/_-])(?:account\/how-to-(?:close|delete)-your-account|help\w*|assistance|support|safety|trust|licen[cs]e|policy|policies|privacy|legal|terms|conditions|tarifs?|pricing|refunds?|portabilite|portabilité|fees|billing|returns?)(?:[./_-]|$)/iu.test(
           path,
         )
       )
