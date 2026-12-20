@@ -47,7 +47,7 @@ const fr = {
   providerConsent:
     "Les prestataires peuvent recevoir les liens publics, ma question et des extraits.",
   archive:
-    "Après confirmation, Context.dev peut recevoir le domaine et les liens publics pour trouver et lire les conditions. Votre question reste hors de cette recherche. Amazon Bedrock peut recevoir la question et des extraits. SilentDiff archive les pages sans les relier à votre compte et utilise un code pour compter chaque navigateur une seule fois.",
+    "Après confirmation, Context.dev peut recevoir le domaine et les liens publics pour trouver et lire les conditions. Votre question reste hors de cette recherche. Amazon Bedrock peut recevoir votre question et le texte intégral des pages publiques. SilentDiff archive les pages sans les relier à votre compte et utilise un code pour compter chaque navigateur une seule fois.",
   catalogueConsent:
     "J’autorise la lecture des pages sélectionnées, qui pourront être conservées et revérifiées sans m’abonner.",
   required: "(Obligatoire)",
@@ -136,7 +136,7 @@ const en: typeof fr = {
   providerConsent:
     "Service providers may receive public links, my question and excerpts.",
   archive:
-    "After confirmation, Context.dev may receive the domain and public links to find and read the terms. Your question stays out of that search. Amazon Bedrock may receive your question and excerpts. SilentDiff archives pages without linking them to your account and uses a code to count each browser once.",
+    "After confirmation, Context.dev may receive the domain and public links to find and read the terms. Your question stays out of that search. Amazon Bedrock may receive your question and the full text of the public pages. SilentDiff archives pages without linking them to your account and uses a code to count each browser once.",
   catalogueConsent:
     "Read the selected pages. The library may store and recheck them without subscribing me.",
   required: "(Required)",

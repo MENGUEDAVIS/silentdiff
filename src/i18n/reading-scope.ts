@@ -36,7 +36,7 @@ export const scopeCopy = {
     hint: "Par exemple, et si je résilie mon abonnement ?",
     ask: "Poser ma question",
     agree:
-      "J’autorise l’analyse des mêmes pages. Ma question et des extraits peuvent être transmis à Amazon Bedrock.",
+      "J’autorise l’analyse des mêmes pages. Ma question et le texte intégral des pages publiques peuvent être transmis à Amazon Bedrock.",
     specific:
       "Des passages concernent des situations particulières. Vérifiez ci-dessous lesquels correspondent à votre cas.",
   },
@@ -77,7 +77,7 @@ export const scopeCopy = {
     hint: "For example, what if I cancel my subscription?",
     ask: "Ask my question",
     agree:
-      "I agree to another analysis of the same pages. My question and excerpts may be sent to Amazon Bedrock.",
+      "I agree to another analysis of the same pages. My question and the full text of the public pages may be sent to Amazon Bedrock.",
     specific:
       "Some passages cover specific situations. Check which ones match your circumstances below.",
   },

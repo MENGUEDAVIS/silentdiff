@@ -1,3 +1,4 @@
+import { DOCUMENT_MODEL } from "./reading-model";
 import { z } from "zod";
 
 export class ConfigError extends Error {
@@ -69,6 +70,7 @@ const RawEnvSchema = z.object({
     .safe()
     .default(0),
   AI_MODEL: z.string().optional(),
+  BYA_DOCUMENT_MODEL: z.literal(DOCUMENT_MODEL).optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
@@ -110,6 +112,7 @@ export interface AppConfig {
     "disabled" | "anthropic" | "openai" | "gemini" | "grok" | "bedrock";
   readonly readingEmbeddingSocket?: string;
   readonly readingModelDailyCap: number;
+  readonly readingDocumentModel?: typeof DOCUMENT_MODEL;
   readonly aiModel: string | undefined;
   readonly anthropicApiKey: string | undefined;
   readonly openaiApiKey: string | undefined;
@@ -300,6 +303,7 @@ export function loadConfig(
     aiProvider: parsed.data.AI_PROVIDER,
     readingEmbeddingSocket: parsed.data.BYA_EMBEDDING_SOCKET,
     readingModelDailyCap: parsed.data.BYA_BEDROCK_DAILY_CAP,
+    readingDocumentModel: parsed.data.BYA_DOCUMENT_MODEL,
     aiModel: parsed.data.AI_MODEL || undefined,
     anthropicApiKey: parsed.data.ANTHROPIC_API_KEY || undefined,
     openaiApiKey: parsed.data.OPENAI_API_KEY || undefined,

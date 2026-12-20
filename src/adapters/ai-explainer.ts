@@ -1,3 +1,4 @@
+import { DOCUMENT_MODEL } from "@/config/reading-model";
 import { changeSummary } from "@/domain/change-summary";
 import { z } from "zod";
 import {
@@ -525,8 +526,7 @@ export async function converseBedrock({
     throw new Error("Invalid AWS region");
   const bedrockUrl = `https://bedrock-runtime.${region}.amazonaws.com/model/${encodeURIComponent(model)}/converse`;
   const structured =
-    model === "us.anthropic.claude-sonnet-5-5" ||
-    model === "us.openai.gpt-6.3-astra";
+    model === "us.anthropic.claude-sonnet-5-5" || model === DOCUMENT_MODEL;
   const request = modelRequest(fetchFn, "bedrock", model, onUsage);
   const data = await request(bedrockUrl, {
     method: "POST",

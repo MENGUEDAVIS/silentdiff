@@ -25,7 +25,11 @@ import type { LiveQuestion } from "@/domain/reading-questions";
 import type { Locale } from "@/i18n/messages";
 import type { StoredReadingPage } from "./supplied-reading";
 
-type Claim = { text: string; evidence: Evidence };
+type Claim = {
+  text: string;
+  evidence: Evidence;
+  additional?: readonly Evidence[];
+};
 export type LegalDecision = {
   reason?:
     | "no_evidence"
@@ -100,7 +104,7 @@ Mandatory qualifications for the main answer in ${code}: ${requirements.join(" "
 }
 // Recover only one redundant closing brace on an otherwise complete draft.
 // A second object, commentary or a malformed review must still fail.
-function parseDraft(raw: string): unknown {
+export function parseDraft(raw: string): unknown {
   try {
     return parseModelJson(raw);
   } catch (error) {
