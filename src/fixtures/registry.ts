@@ -250,3 +250,248 @@ export function loadVerifiedFixture(
   }
   return entry;
 }
+
+export const legalResearchCases = Object.freeze(
+  (
+    [
+      {
+        prompt:
+          "Puis-je exporter mes dossiers après avoir résilié mon abonnement ?",
+        excerpt:
+          "À compter de la résiliation, vous disposez de trente jours pour télécharger une copie de vos dossiers.",
+        expected: true,
+      },
+      {
+        prompt: "Can I export my project files after leaving the workspace?",
+        excerpt:
+          "Workspace members can export project files in bulk from their dashboard.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Combien de temps ai-je pour exporter mes données après la fermeture du compte ?",
+        excerpt:
+          "Après la clôture de votre compte, vos données seront conservées pendant six mois pour la prévention de la fraude.",
+        expected: false,
+      },
+      {
+        prompt: "Will I be able to download my reports after my plan expires?",
+        excerpt:
+          "Once your subscription ends, all access to report downloads is disabled.",
+        expected: true,
+      },
+      {
+        prompt: "Puis-je contester la suspension de mon compte vendeur ?",
+        excerpt:
+          "Les vendeurs peuvent demander le réexamen d'une suspension dans leur espace professionnel.",
+        expected: true,
+      },
+      {
+        prompt: "How can I appeal a suspension of my business account?",
+        excerpt:
+          "Customers may appeal a refused refund by contacting the merchant. Business accounts may be suspended for repeated violations.",
+        expected: false,
+      },
+      {
+        prompt: "Existe-t-il un recours si ma boutique est suspendue ?",
+        excerpt:
+          "Nous pouvons suspendre une boutique sans préavis. Le vendeur en sera informé par courrier électronique.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Can my company challenge the suspension of its advertising account?",
+        excerpt:
+          "Advertisers whose accounts are suspended may dispute the decision by submitting the form linked in the notice.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Ai-je le droit de revendre mes designs sous forme de modèles modifiables ?",
+        excerpt:
+          "La licence vous autorise à vendre vos créations sur des objets physiques imprimés.",
+        expected: false,
+      },
+      {
+        prompt: "Can I resell a design I made as an editable template?",
+        excerpt:
+          "You may distribute original designs as editable templates for a fee, provided they contain no stock artwork.",
+        expected: true,
+      },
+      {
+        prompt: "Puis-je revendre un design réalisé avec vos illustrations ?",
+        excerpt:
+          "La revente de toute création contenant nos illustrations est interdite, même après modification.",
+        expected: true,
+      },
+      {
+        prompt: "May I sell my own finished designs to clients?",
+        excerpt:
+          "You must not resell your subscription or transfer your login to a client.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Les données de mes clients servent-elles à entraîner vos modèles d’IA ?",
+        excerpt:
+          "Nous utilisons les informations des clients de nos marchands pour calculer des statistiques d’audience.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Do you train AI models on my customers’ support conversations?",
+        excerpt:
+          "We never use the conversations between your support agents and their customers to train our AI models.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Est-ce que les fichiers de mes clients peuvent servir à l’entraînement de l’IA ?",
+        excerpt:
+          "Avec votre autorisation, les fichiers déposés par vos clients pourront alimenter l’entraînement de nos modèles d’intelligence artificielle.",
+        expected: true,
+      },
+      {
+        prompt: "Do you use my clients’ records to train your AI?",
+        excerpt:
+          "We train our AI with public research papers. Client records are encrypted at rest.",
+        expected: false,
+      },
+    ] satisfies { prompt: string; excerpt: string; expected: boolean }[]
+  ).map((entry) => Object.freeze(entry)),
+);
+if (
+  computeContentSha256(JSON.stringify(legalResearchCases)) !==
+  "46ba17812e6851764210cce1c52edc929227b690d70bd152d25a58c51eab4624"
+)
+  throw new FixtureIntegrityError("Legal research case mismatch");
+
+// Scored blind once. Subsequent runs are regression tests.
+export const legalTransferCases = Object.freeze(
+  (
+    [
+      {
+        prompt:
+          "Puis-je exporter mes dossiers après la résiliation de mon abonnement à SanoLys ?",
+        text: "Dès la résiliation de l’abonnement, SanoLys bloque tout téléchargement des dossiers du cabinet.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Puis-je revendre mes designs sous forme de modèles modifiables sur Atelier Tamba ?",
+        text: "Atelier Tamba interdit de revendre vos créations sous forme de modèles modifiables si elles contiennent une illustration de sa bibliothèque.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Chez KivaraPay, puis-je demander l’annulation d’un transfert Mobile Money envoyé au mauvais numéro au Cameroun ?",
+        text: "KivaraPay permet à l’expéditeur de demander l’annulation d’un transfert Mobile Money vers un mauvais numéro tant que le bénéficiaire n’a pas retiré les fonds.",
+        expected: true,
+      },
+      {
+        prompt:
+          "KivuCabinet entraîne-t-il ses modèles d’IA avec les fichiers de mes clients ?",
+        text: "KivuCabinet utilise des jeux de données publics pour entraîner ses modèles d’IA. Les fichiers de vos clients sont stockés dans un espace sécurisé.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Can I reverse a transfer sent to the wrong recipient with NuruPouch in Kenya?",
+        text: "NuruPouch cannot reverse a transfer to the wrong recipient once the money has been collected.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Les données de mes clients servent-elles à entraîner les modèles d’IA de SahelBureau ?",
+        text: "SahelBureau n’utilise jamais les données des clients de votre entreprise pour entraîner ses modèles d’intelligence artificielle.",
+        expected: true,
+      },
+      {
+        prompt: "Will Tramova drivers be able to appeal an account suspension?",
+        text: "Drivers whose accounts have been suspended by Tramova can request a review by responding to the suspension notice.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Puis-je vendre en ligne les illustrations que j’ai créées avec LumaTissage ?",
+        text: "LumaTissage vous laisse la propriété de vos illustrations. Il est interdit de vendre ou de céder votre abonnement à une autre personne.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Can I resell my designs as editable templates on PebbleStencil?",
+        text: "PebbleStencil allows designers to sell printed copies of their designs and to share editable templates with their internal team.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Can KoraQuill reverse an airtime purchase made for the wrong number in Ghana?",
+        text: "KoraQuill permits reversal of wallet-to-wallet cash transfers sent to a wrong number. Airtime purchases are listed in a separate statement.",
+        expected: false,
+      },
+      {
+        prompt:
+          "How long after cancelling my CloudWicker plan can I export my projects?",
+        text: "You can export projects at any time while your CloudWicker plan is active. Invoices remain downloadable for six months after cancellation.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Does LarkParcel train its AI models on my customers’ delivery records?",
+        text: "LarkParcel uses your customers’ delivery records to train its AI models only if you explicitly opt in.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Le service NgaluPro me donne-t-il un recours si mon compte professionnel est suspendu ?",
+        text: "NgaluPro peut suspendre un compte professionnel pour défaut de paiement. Une entreprise peut contester une facture dans les dix jours.",
+        expected: false,
+      },
+      {
+        prompt: "May I sell a design I made in InkRill on printed posters?",
+        text: "InkRill allows the sale of your original designs on printed posters if you own all the graphics used.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Can I download payroll reports after my DuneRoster subscription expires?",
+        text: "Once your subscription expires, DuneRoster gives you a read-only window of 15 days to download your payroll reports.",
+        expected: true,
+      },
+      {
+        prompt:
+          "À Dakar, comment annuler un transfert envoyé au mauvais numéro avec Faalori ?",
+        text: "Faalori permet d’annuler un paiement marchand en double. Pour éviter un transfert au mauvais numéro, vérifiez le nom affiché avant de valider.",
+        expected: false,
+      },
+      {
+        prompt: "As a host, can I appeal my listing suspension on HutSail?",
+        text: "HutSail guests may appeal a suspension of their traveller account. Hosts receive a notice when their listing is suspended.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Comment contester la suspension de ma boutique sur Marché Louta ?",
+        text: "Si Marché Louta suspend votre boutique, vous pouvez contester cette décision dans le centre vendeur, rubrique Mes recours.",
+        expected: true,
+      },
+      {
+        prompt:
+          "Does AcaciaRelay use my customers’ support messages to train its AI?",
+        text: "AcaciaRelay uses customer messages to train support staff. Our AI assistant generates suggested replies during support sessions.",
+        expected: false,
+      },
+      {
+        prompt:
+          "Est-ce que je peux encore récupérer une copie de mes fichiers après la fermeture de mon compte MboloDrive ?",
+        text: "MboloDrive conserve une copie de sauvegarde des fichiers pendant trente jours après la fermeture du compte pour respecter ses obligations comptables.",
+        expected: false,
+      },
+    ] satisfies { prompt: string; text: string; expected: boolean }[]
+  ).map((entry) => Object.freeze(entry)),
+);
+if (
+  computeContentSha256(JSON.stringify(legalTransferCases)) !==
+  "02f454ec214b1b3a67394abce0bc9f2e3e4abbde5c6822a64fb5ed31db023af1"
+)
+  throw new FixtureIntegrityError("Legal transfer cases changed");

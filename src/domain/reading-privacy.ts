@@ -85,3 +85,35 @@ export function privacyScore(text: string, meta: boolean) {
   }
   return 1;
 }
+
+// A link to a privacy notice or a contact address cannot substantiate a purpose.
+// Check common additions in both languages, since excerpts may be untranslated.
+const purposes = [
+  /amélior|improv|enhanc/iu,
+  /personnalis|personali[sz]|customi[sz]/iu,
+  /consent|accord explicite/iu,
+  /legitimate interest|intérêts? légitimes?/iu,
+  /gérer (?:votre|le) compte|manag.{0,16}account/iu,
+];
+export function supportsDataUse(
+  prompt: string,
+  answer: string,
+  quotes: readonly string[],
+) {
+  if (
+    asksAboutMetaAI(prompt) ||
+    !/(?:comment.{0,48}utilis|how.{0,48}use|à quoi servent)/iu.test(prompt)
+  )
+    return true;
+  const evidence = quotes.join(" ");
+  return (
+    quotes.some((quote) =>
+      /\b(?:use[ds]?\b|process(?:ed|es)?\b|utilis\p{L}*|trait\p{L}*|collect\p{L}*).{0,120}\b(?:(?<!relating )to|for|pour|afin de) (?!the following|more information)|^(?:to provide|to improve|pour fournir|afin de|for the purpose of) /iu.test(
+        quote,
+      ),
+    ) &&
+    (!/\bcan use\b/iu.test(evidence) ||
+      /\b(?:can|may|peut|peuvent|pouvons)\b/iu.test(answer)) &&
+    purposes.every((pattern) => !pattern.test(answer) || pattern.test(evidence))
+  );
+}

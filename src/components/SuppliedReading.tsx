@@ -1,3 +1,4 @@
+import { LegalDecisions } from "./LegalDecisions";
 import { ReadingScope } from "./ReadingScope";
 import { scopeCopy } from "@/i18n/reading-scope";
 import { countries, requestedScope } from "@/domain/reading-scope";
@@ -8,6 +9,7 @@ import Link from "next/link";
 import { ClauseEvidence } from "@/components/ClauseEvidence";
 import {
   groupedFindings,
+  hasSourcedAnswer,
   type StoredReading,
 } from "@/application/supplied-reading";
 import { beforeYouAgreeCopy, suppliedLead } from "@/i18n/before-you-agree";
@@ -37,9 +39,12 @@ export function SuppliedReading({
   const initialAreas = requested.areas
     .filter((c) => countries.includes(c))
     .slice(0, 2);
-  const showSpecificFirst = !!(
-    requested.areas.length || requested.profiles.length
+  const regional = reading.regionalAnswers?.filter(
+    ({ answer }) => answer.language === locale,
   );
+  const showSpecificFirst =
+    !reading.decisions &&
+    !!(requested.areas.length || requested.profiles.length || regional?.length);
   const panel = (
     <ReadingScope
       locale={locale}
@@ -56,10 +61,8 @@ export function SuppliedReading({
   const readable = reading.pages.find(
     (page) => page.quality === "complete_capture",
   );
-  const regional = reading.regionalAnswers?.filter(
-    ({ answer }) => answer.language === locale,
-  );
   const firstSource =
+    reading.decisions?.find((d) => d.answer)?.answer?.evidence ??
     regional?.[0]?.answer.evidence[0] ??
     answer?.evidence[0] ??
     reading.findings.find((item) => item.questionId === reading.question)
@@ -163,9 +166,33 @@ export function SuppliedReading({
         </aside>
         {readable ? (
           <div className="bya-reading">
+            {reading.history?.length ? (
+              <details className="bya-history">
+                <summary>
+                  {locale === "fr"
+                    ? "Questions précédentes"
+                    : "Previous questions"}
+                </summary>
+                {reading.history.map((h) => (
+                  <p key={h.id}>
+                    <Link
+                      href={`/${locale}/before-you-agree/lecture?reading=${h.id}`}
+                    >
+                      {h.prompt}
+                    </Link>
+                  </p>
+                ))}
+              </details>
+            ) : null}
+            {reading.decisions && (
+              <>
+                <h2>{reading.asked ?? reading.prompt}</h2>
+                <LegalDecisions locale={locale} items={reading.decisions} />
+              </>
+            )}
             {showSpecificFirst && (
               <>
-                <h2>{reading.prompt}</h2>
+                <h2>{reading.asked ?? reading.prompt}</h2>
                 {regional?.map(({ area, general, answer }) => {
                   const name =
                     area === "US-CA" ||
@@ -198,7 +225,8 @@ export function SuppliedReading({
                 {panel}
               </>
             )}
-            {!regional?.length &&
+            {!reading.decisions &&
+              !regional?.length &&
               groupedFindings(reading).map(({ region, findings }, i) => (
                 <section key={region}>
                   {region ? (
@@ -215,7 +243,9 @@ export function SuppliedReading({
                     )
                     .map((item) => {
                       const title =
-                        (showSpecificFirst ? scope.other : reading.prompt) ??
+                        (showSpecificFirst
+                          ? scope.other
+                          : (reading.asked ?? reading.prompt)) ??
                         copy.questions[item.questionId] ??
                         item.questionId;
                       const citations = answer?.evidence ?? item.evidence;
@@ -294,6 +324,44 @@ export function SuppliedReading({
                       );
                     })}
                 </section>
+              ))}
+            {hasSourcedAnswer(reading) &&
+              (reading.rated ? (
+                <p role="status">
+                  {locale === "fr"
+                    ? "Merci pour votre retour."
+                    : "Thanks for your feedback."}
+                </p>
+              ) : (
+                <form
+                  method="post"
+                  action="/api/app/before-you-agree/useful"
+                  className="bya-rating"
+                >
+                  <input type="hidden" name="reading" value={reading.id} />
+                  <input type="hidden" name="locale" value={locale} />
+                  <span>
+                    {locale === "fr"
+                      ? "Cette réponse vous aide à décider ?"
+                      : "Did this answer help you decide?"}
+                  </span>
+                  <button
+                    type="submit"
+                    name="useful"
+                    value="yes"
+                    className="btn-pill btn-accent"
+                  >
+                    {locale === "fr" ? "Oui" : "Yes"}
+                  </button>
+                  <button
+                    type="submit"
+                    name="useful"
+                    value="no"
+                    className="btn-pill"
+                  >
+                    {locale === "fr" ? "Non" : "No"}
+                  </button>
+                </form>
               ))}
             {!showSpecificFirst && panel}
             <form

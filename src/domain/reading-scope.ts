@@ -19,6 +19,9 @@ export function matchesCountry(areas: readonly string[], code: string) {
       (area === "EEA" && (eu.has(code) || ["NO", "IS", "LI"].includes(code))),
   );
 }
+export function appliesToCountry(code: string, area: string) {
+  return code === area || (!code.includes("-") && matchesCountry([code], area));
+}
 export const profiles = [
   "business",
   "consumer",
@@ -106,6 +109,13 @@ export function mentionedAreas(text: string) {
     /\b(?:EU|UE|EEE|EEA|UK|US|U\.S(?:\.A)?)\b/g,
   )) {
     const raw = match[0];
+    if (
+      raw === "U.S" &&
+      /^\. (?:Virgin Islands|Outlying Islands)\b/iu.test(
+        text.slice(match.index + raw.length),
+      )
+    )
+      continue;
     result.add(
       raw === "UE"
         ? "EU"

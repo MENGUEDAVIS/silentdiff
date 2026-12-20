@@ -1,3 +1,4 @@
+import { readingContext } from "@/application/reading-context";
 import { checkLibrary } from "@/application/library-monitoring";
 import { verifiedPolicy } from "@/application/supplied-reading";
 import { normalizeDocumentText } from "@/domain/diff";
@@ -86,6 +87,112 @@ describe.skipIf(!database)("Shared library", () => {
       bedrockSuccesses: 0,
       fetches: reused ? 0 : 1,
     });
+  it("keeps only public map links, without subscriptions, and refreshes once per day", async () => {
+    const domain = "maps.example.org";
+    const url = "https://" + domain + "/";
+    const article = url + "help/appeal-suspension";
+    const extra = url + "help/appeal-account";
+    const rows = [
+      article,
+      url + "help/appeal?token=abc",
+      url + "help/profile/private",
+      url + "help/password-reset/secret",
+      url + "help/account-appeal/demo%40example.org",
+      url + "community/appeal",
+      "https://other.org/help/appeal",
+    ];
+    const request = vi.fn(async () =>
+      Response.json({ urls: rows }, { headers: { "x-credits-used": "1" } }),
+    );
+    const ctx = () =>
+      readingContext({
+        apiKey: "test",
+        question: "custom",
+        maps: repo.researchMaps,
+        ledger: repo,
+        now: () => start,
+        fetchImpl: request,
+      });
+    const count = async () =>
+      (await pool.query("SELECT count(*) FROM user_subscriptions")).rows;
+    const before = await count();
+    expect(
+      await Promise.all([1, 2, 3, 4].map(() => ctx().discover(url, "appeal"))),
+    ).toEqual(Array.from({ length: 4 }, () => [article]));
+    expect(await ctx().discover(url, "appeal")).toEqual([article]);
+    expect(request).toHaveBeenCalledOnce();
+    const stored = async () =>
+      (
+        await pool.query(
+          "SELECT links,changed_at,last_read FROM research_maps WHERE domain=$1",
+          [domain],
+        )
+      ).rows[0];
+    expect((await stored())?.links).toEqual([article]);
+    rows.unshift(extra);
+    vi.stubGlobal("fetch", request);
+    try {
+      const settings = { ...config, contextDevApiKey: "test" };
+      await Promise.all(
+        [1, 2].map(() =>
+          checkLibrary(repo, settings, {
+            now,
+            read: async () => snapshot(v1.content),
+          }),
+        ),
+      );
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(await stored()).toMatchObject({
+        changed_at: now,
+        last_read: start,
+        links: [extra, article],
+      });
+      expect(await count()).toEqual(before);
+      expect(
+        await repo.researchMaps.due(new Date(+start + 31 * 86400000)),
+      ).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+      await pool.query("DELETE FROM research_maps WHERE domain=$1", [domain]);
+    }
+  });
+  it("expedites a map after confirmed content change and preserves it after failure", async () => {
+    const domain = "mapchanges.example.org",
+      url = "https://" + domain + "/terms";
+    const rows = [{ url, title: "" }];
+    const early = new Date(+start + 3600000);
+    await seed(url);
+    await repo.researchMaps.load(domain, domain, start, async () => rows);
+    const capture = async (content: string, at: Date) =>
+      repo.library.capture({
+        canonicalUrl: url,
+        versionId: "b".repeat(32),
+        title: "Terms",
+        observedAt: at.toISOString(),
+        quality: "complete_capture",
+        ...normalizeDocumentText(content),
+      });
+    await capture(v1.content, new Date(+start + 12000));
+    expect(await repo.researchMaps.due(early)).toEqual([]);
+    await capture(v2.content, early);
+    expect(await repo.researchMaps.due(early)).toEqual([
+      { domain, host: domain },
+    ]);
+    await expect(
+      repo.researchMaps.load(domain, domain, early, async () => [], true),
+    ).rejects.toThrow();
+    const fetch = vi.fn(async () => rows);
+    expect(await repo.researchMaps.load(domain, domain, early, fetch)).toEqual(
+      rows,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await repo.researchMaps.due(early)).toEqual([]);
+    expect(
+      await repo.researchMaps.due(new Date(+early + 3600000)),
+    ).toHaveLength(1);
+    await pool.query("DELETE FROM library_watches WHERE url=$1", [url]);
+    await pool.query("DELETE FROM research_maps WHERE domain=$1", [domain]);
+  });
   it("refreshes once under contention, compares copies, backs off and keeps the last good copy", async () => {
     const url = "https://example.org/pricing";
     await seed(url);

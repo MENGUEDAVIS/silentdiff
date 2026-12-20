@@ -481,7 +481,27 @@ export class ByokChangeExplainer implements ChangeExplainer {
   }
 }
 
+// Only the profiles exercised with Converse structured review support this
+// request shape here. Other models keep their existing inference parameters.
+function reviewFormat(keys: readonly string[]) {
+  const schema = {
+    type: "object",
+    properties: Object.fromEntries(
+      keys.map((key) => [key, { type: "boolean" }]),
+    ),
+    required: keys,
+    additionalProperties: false,
+  };
+  return {
+    type: "json_schema",
+    structure: {
+      jsonSchema: { name: "checks", schema: JSON.stringify(schema) },
+    },
+  };
+}
+
 export async function converseBedrock({
+  legalReviewKeys,
   bearer,
   region = "us-east-1",
   model = DEFAULT_MODELS.bedrock,
@@ -491,6 +511,7 @@ export async function converseBedrock({
   onUsage,
   signal,
 }: {
+  legalReviewKeys?: readonly string[];
   bearer: string;
   region?: string;
   model?: string;
@@ -503,6 +524,9 @@ export async function converseBedrock({
   if (!/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region))
     throw new Error("Invalid AWS region");
   const bedrockUrl = `https://bedrock-runtime.${region}.amazonaws.com/model/${encodeURIComponent(model)}/converse`;
+  const structured =
+    model === "us.anthropic.claude-sonnet-5-5" ||
+    model === "us.openai.gpt-6.3-astra";
   const request = modelRequest(fetchFn, "bedrock", model, onUsage);
   const data = await request(bedrockUrl, {
     method: "POST",
@@ -514,7 +538,17 @@ export async function converseBedrock({
     body: JSON.stringify({
       system: [{ text: system }],
       messages: [{ role: "user", content: [{ text: userPrompt }] }],
-      inferenceConfig: { maxTokens: 800, temperature: 0 },
+      inferenceConfig: structured
+        ? { maxTokens: 800 }
+        : { maxTokens: 800, temperature: 0 },
+      outputConfig: structured
+        ? {
+            effort: "low",
+            textFormat: legalReviewKeys
+              ? reviewFormat(legalReviewKeys)
+              : undefined,
+          }
+        : undefined,
     }),
     signal,
   });

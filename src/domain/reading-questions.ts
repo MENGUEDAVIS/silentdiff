@@ -1,3 +1,4 @@
+import { legalIntent } from "./legal-topics";
 import { asksAboutMetaAI } from "./reading-privacy";
 export const QUESTION_IDS = [
   "price",
@@ -26,6 +27,13 @@ export const MODEL_TRAINING =
   /(?:\btrain(?:ing|ed|s)?\b(?! (?:our |the )?(?:support |customer )?(?:staff|employees?|agents?|team))|\bentra[iî]n\p{L}*|\bfine[- ]tun\p{L}*).{0,100}(?:\bAI\b|\bIA\b|mod[eè]l\p{L}*|intelligence)|(?:\bAI\b|\bIA\b|mod[eè]l\p{L}*|intelligence).{0,100}(?:\btrain(?:ing|ed|s)?\b(?! (?:our |the )?(?:support |customer )?(?:staff|employees?|agents?|team))|\bentra[iî]n\p{L}*|\bfine[- ]tun\p{L}*)/iu;
 
 export function questionTopic(text: string): LiveQuestion {
+  const intent = legalIntent(text);
+  if (intent)
+    return intent === "resale"
+      ? "content-rights"
+      : intent === "customerTraining"
+        ? "ai-training"
+        : "custom";
   const chat = CHAT_TOPIC.test(text);
   if (
     MODEL_TRAINING.test(text) ||
@@ -45,11 +53,20 @@ export function questionTopic(text: string): LiveQuestion {
     )
   )
     return "price";
-  if (/(?:supprim|ferm|delet|clos).{0,40}(?:compte|account)/iu.test(text))
-    return "close-account";
-  if (/partag|share|vend|sell|tiers/iu.test(text)) return "recipients";
   if (
-    /donn[eé]es|contacts?|fichier client|coordonn[eé]es|customer data|personal data|information/iu.test(
+    /(?:supprim|suppression|ferm|clôtur|delet|clos).{0,40}(?:compte|account)/iu.test(
+      text,
+    )
+  )
+    return "close-account";
+  if (
+    /transmet|transmi|reçoit|(?:transfère|send|give|receives?).{0,24}(?:my |données|adresse|numéro)|partag|\bshar(?:e|es|ed|ing)\b|vend|sell|tiers|(?:qui|who).{0,22}(?:transmet|reçoit|receive)/iu.test(
+      text,
+    )
+  )
+    return "recipients";
+  if (
+    /donn[eé]es|contacts?|fichier client|coordonn[eé]es|(?:my|your|customer|personal|location) data|information/iu.test(
       text,
     )
   )

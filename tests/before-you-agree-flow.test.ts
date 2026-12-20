@@ -1,3 +1,5 @@
+import { POST as rate } from "@/app/api/app/before-you-agree/useful/route";
+import { memoryReadingStore } from "@/application/supplied-reading";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST as watch } from "@/app/api/app/before-you-agree/watch/route";
 import { POST as inspect } from "@/app/api/app/before-you-agree/inspect/route";
@@ -388,4 +390,56 @@ it("lets only the same browser ask a follow-up without collecting another page",
     { question: "refund", pages: [{ reused: true }] },
   );
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("only lets the owner rate a sourced private answer from the same origin", async () => {
+  const text =
+    "We use your information to manage your account and deliver our products. We collect personal information to send receipts.";
+  vi.mocked(fetchPublicDocumentSafely).mockResolvedValueOnce({
+    httpStatus: 200,
+    rawHtml: "<main>" + text + "</main>",
+    extractedText: text,
+    provenance: "live_raw_html",
+  });
+  const res = await inspect(
+    submit({
+      link: "https://example.org/terms",
+      locale: "fr",
+      question: "data-collected",
+      consent: "yes",
+    }),
+  );
+  const id = destination(res).searchParams.get("reading");
+  const browser = res.cookies.get("sd_bya");
+  if (!browser || !id) throw new Error("Reading required");
+  const reading = await visibleReading(loadConfig(), browser.value, id);
+  if (!reading) throw new Error("Missing reading");
+  const form = { locale: "fr", reading: id, useful: "yes" };
+  const cookie = "sd_bya=" + browser.value;
+  expect(
+    (await rate(submit(form, cookie, "https://other.example"))).status,
+  ).toBe(403);
+  expect(
+    (await rate(submit(form, "sd_bya=00000000-0000-4000-8000-000000000001")))
+      .status,
+  ).toBe(404);
+  const store = memoryReadingStore();
+  await store.save({ ...reading, findings: [] });
+  expect((await rate(submit(form, cookie))).status).toBe(404);
+  const evidence = reading.findings.find(
+    (f) => f.questionId === "data-collected",
+  )?.evidence;
+  if (!evidence?.length) throw new Error("Missing evidence");
+  await store.save({
+    ...reading,
+    explanation: {
+      language: "fr",
+      text: "Vos données servent à gérer votre compte.",
+      evidence,
+    },
+  });
+  expect((await rate(submit(form, cookie))).status).toBe(303);
+  expect((await visibleReading(loadConfig(), browser.value, id))?.rated).toBe(
+    true,
+  );
 });

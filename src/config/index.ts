@@ -57,6 +57,11 @@ const RawEnvSchema = z.object({
   AI_PROVIDER: z
     .enum(["disabled", "anthropic", "openai", "gemini", "grok", "bedrock"])
     .default("disabled"),
+  BYA_EMBEDDING_SOCKET: z
+    .string()
+    .max(100)
+    .regex(/^\/[a-zA-Z0-9_./-]+\.sock$/u)
+    .optional(),
   BYA_BEDROCK_DAILY_CAP: z.coerce
     .number()
     .int()
@@ -103,6 +108,7 @@ export interface AppConfig {
   };
   readonly aiProvider:
     "disabled" | "anthropic" | "openai" | "gemini" | "grok" | "bedrock";
+  readonly readingEmbeddingSocket?: string;
   readonly readingModelDailyCap: number;
   readonly aiModel: string | undefined;
   readonly anthropicApiKey: string | undefined;
@@ -292,6 +298,7 @@ export function loadConfig(
       killSwitchActive: enableGlobalKillSwitch,
     }),
     aiProvider: parsed.data.AI_PROVIDER,
+    readingEmbeddingSocket: parsed.data.BYA_EMBEDDING_SOCKET,
     readingModelDailyCap: parsed.data.BYA_BEDROCK_DAILY_CAP,
     aiModel: parsed.data.AI_MODEL || undefined,
     anthropicApiKey: parsed.data.ANTHROPIC_API_KEY || undefined,

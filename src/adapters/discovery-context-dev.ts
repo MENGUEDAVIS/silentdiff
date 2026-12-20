@@ -1,3 +1,4 @@
+import { researchTopics, type ResearchTopic } from "@/domain/reading-research";
 import {
   ContextDevWebClient,
   ContextWebUnavailable,
@@ -24,6 +25,7 @@ const SearchResponseSchema = z.object({
 });
 
 const MapResponseSchema = z.object({
+  partial: z.boolean().optional(),
   urls: z.array(
     z.union([
       z.string().url(),
@@ -111,7 +113,7 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
       for (const category of params.categories) {
         const response = await this.search(
           params.domain,
-          category,
+          CATEGORY_SEARCH_TERMS[category],
           hasResults(),
         );
         creditsUsed += response.creditsUsed;
@@ -173,12 +175,7 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
         return null;
     }
     if (!markdown.data || markdown.data.length > 1500000) return null;
-    // Keep the label, not links or embedded assets in the text sent for analysis.
-    return markdown.data
-      .replace(/!?\[([^\]\n]{0,512})\]\([^\n)]{0,2048}\)/gu, "$1")
-      .replace(/^#{1,6} +/gmu, "")
-      .replaceAll("**", "")
-      .trim();
+    return readingMarkdown(markdown.data);
   }
 
   public async discoverDirect(rawUrl: string): Promise<{
@@ -220,9 +217,18 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
     };
   }
 
+  async research(domain: string, topic: ResearchTopic) {
+    const { results } = await this.search(
+      domain,
+      researchTopics[topic][0],
+      false,
+    );
+    return results.map(({ url, title }) => ({ url, title }));
+  }
+
   private async search(
     domain: string,
-    category: DocumentCategory,
+    terms: string,
     optional: boolean,
   ): Promise<{
     readonly results: readonly SearchResult[];
@@ -232,7 +238,7 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
       method: "POST",
       optional,
       body: JSON.stringify({
-        query: `site:${domain} (${CATEGORY_SEARCH_TERMS[category]})`,
+        query: `site:${domain} (${terms})`,
         numResults: 10,
       }),
     });
@@ -253,9 +259,14 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
     };
   }
 
+  async researchMap(domain: string) {
+    return (await this.mapDomain(domain, false, 1500)).results;
+  }
+
   private async mapDomain(
     domain: string,
     optional: boolean,
+    limit = 200,
   ): Promise<{
     readonly results: readonly SearchResult[];
     readonly creditsUsed: number;
@@ -263,13 +274,13 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
     const url = new URL(`${this.baseUrl}/web/urls`);
     url.searchParams.set("domain", domain);
     url.searchParams.set("includeSubdomains", "true");
-    url.searchParams.set("maxLinks", "200");
+    url.searchParams.set("maxLinks", String(limit));
     const response = await this.request(url.toString(), {
       method: "GET",
       optional,
     });
     const parsed = MapResponseSchema.safeParse(response.body);
-    if (!parsed.success) {
+    if (!parsed.success || parsed.data.partial) {
       throw new ContextWebUnavailable(
         "Context.dev web-map returned an unexpected response.",
         response.creditsUsed,
@@ -448,4 +459,34 @@ export function inferCategory(identity: string): DocumentCategory {
       matchesDocumentCategory(key, identity),
     ) ?? "other"
   );
+}
+
+export function readingMarkdown(markdown: string) {
+  // Keep the label, not links or embedded assets in the text sent for analysis.
+  // A sign-in overlay after a navigation menu can leave the article
+  // under the menu's last country or account heading.
+  const heading = markdown.search(/^#{1,2} +/mu);
+  const preamble = heading > 0 ? markdown.slice(0, heading) : "";
+  const navigation =
+    /^(?:Password|Mot de passe) *$/imu.test(preamble) &&
+    /^(?:Log in|Se connecter) *$/imu.test(preamble) &&
+    preamble.split("\n").some((line) => line.split("](").length >= 5);
+  const firstTitle = markdown.search(/^# +/mu);
+  const title =
+    firstTitle > 0 &&
+    markdown.slice(0, firstTitle).split("](").length >= 6 &&
+    !/^[^\n[]*\p{L}[^\n[]*[.!?]$/mu.test(markdown.slice(0, firstTitle))
+      ? firstTitle
+      : -1;
+  const article =
+    title >= 0
+      ? markdown.slice(title)
+      : navigation
+        ? markdown.slice(heading)
+        : markdown;
+  return article
+    .replace(/!?\[([^\]\n]{0,512})\]\([^\n)]{0,2048}\)/gu, "$1")
+    .replace(/^#{1,6} +/gmu, "")
+    .replaceAll("**", "")
+    .trim();
 }

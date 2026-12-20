@@ -574,14 +574,22 @@ export function suppliedLead(item: SuppliedFinding, locale: Locale): string {
       ? "Le texte dit qu’il n’y a pas de remboursement."
       : "The text says there is no refund.";
   }
+  const start =
+    locale === "fr"
+      ? summary.from === "payment"
+        ? "après le paiement"
+        : "après l’achat"
+      : summary.from === "payment"
+        ? "after payment"
+        : "after purchase";
   const condition = summary.onlyIfUnused
     ? locale === "fr"
       ? " seulement si le service n’a pas été utilisé"
       : " only if the service has not been used"
     : "";
   return locale === "fr"
-    ? `Le texte prévoit un délai de ${summary.days} ${summary.days === 1 ? "jour" : "jours"} pour demander un remboursement${condition}.`
-    : `The text gives you ${summary.days} ${summary.days === 1 ? "day" : "days"} to request a refund${condition}.`;
+    ? `Vous avez ${summary.days} ${summary.days === 1 ? "jour" : "jours"} ${start} pour demander un remboursement${condition}.`
+    : `You have ${summary.days} ${summary.days === 1 ? "day" : "days"} ${start} to request a refund${condition}.`;
 }
 
 export function answerLead(item: BuiltAnswer, locale: Locale): string {

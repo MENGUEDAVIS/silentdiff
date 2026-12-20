@@ -304,3 +304,460 @@ it("searches eligible saved pages by topic without sending a question or opening
   expect(search).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+const refundRequest = {
+  ...base,
+  question: "refund" as const,
+  prompt: "Can I request a refund? private reference 4567",
+};
+const refundPolicy =
+  "You can request a refund within 14 days of your purchase by contacting our support team.";
+const helpUrl = "https://help.example.org/hc/en/articles/12345";
+it("reads only verified articles, stops once a clause is found and never cites search snippets", async () => {
+  const { context, ledger } = setup(async (path, init) => {
+    const body = String(init?.body);
+    expect(body).not.toContain("4567");
+    if (String(path).endsWith("search")) {
+      expect(body).toContain("site:example.org (refund policy eligibility)");
+      return json({
+        results: [
+          url + "en/us/refunds",
+          url + "en/gb/refunds",
+          url + "refunds?user=x",
+          "https://help.example.org/community/posts/1",
+          "https://other.org/refunds",
+          helpUrl,
+          url + "refunds",
+        ].map((url) => ({
+          url,
+          title: "Refund policy",
+          snippet: "No refunds.",
+        })),
+      });
+    }
+    return json({
+      markdown: {
+        success: true,
+        data: body.includes(helpUrl) ? refundPolicy : clause,
+      },
+    });
+  });
+  const targets: string[] = [];
+  const result = await collectSuppliedReading({
+    ...refundRequest,
+    context,
+    read: async (target, allow) => {
+      targets.push(target);
+      if (target !== url) {
+        expect(allow?.(target)).toBe(true);
+        expect(allow?.(url + "login")).toBe(false);
+      }
+      return base.read(target);
+    },
+  });
+  expect(targets).toEqual([url, helpUrl]);
+  expect(result.ok && result.reading.pages[1]?.normalizedText).toBe(
+    refundPolicy,
+  );
+  expect(ledger.reserveReadingCredits).toHaveBeenCalledTimes(3);
+  expect(ledger.settleWebCredits).toHaveBeenCalledTimes(3);
+});
+it("uses a verified library clause before paying for another search", async () => {
+  const discover = vi.fn(async () => []);
+  const result = await collectSuppliedReading({
+    ...refundRequest,
+    context: { question: "refund", extract: async () => clause, discover },
+    search: async () => [url + "refunds"],
+    lookup: async () => ({
+      ...normalizeDocumentText(refundPolicy),
+      title: "Refunds",
+      language: "en",
+      observedAt: now,
+    }),
+  });
+  expect(result.ok && result.reading.pages[1]).toMatchObject({
+    reused: true,
+    normalizedText: refundPolicy,
+  });
+  expect(discover).not.toHaveBeenCalled();
+});
+it("limits research to two additional pages and refuses changed destinations", async () => {
+  const extract = vi.fn(async () => clause);
+  const discover = vi.fn(async () => [helpUrl, url + "refunds", url + "help"]);
+  const read = vi.fn(async (target: string) => ({
+    ...(await base.read(target)),
+    finalUrl: target === helpUrl ? url + "login" : target,
+  }));
+  await collectSuppliedReading({
+    ...refundRequest,
+    context: { question: "refund", extract, discover },
+    read,
+  });
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(discover).toHaveBeenCalledOnce();
+  expect(extract.mock.calls).toEqual([[url], [url + "refunds"]]);
+});
+it("respects checked pages and saved readings even when a topic is missing", async () => {
+  const discover = vi.fn(async () => [helpUrl]);
+  const extract = vi.fn(async () => clause);
+  const context = { question: "refund" as const, extract, discover };
+  const result = await collectSuppliedReading({
+    ...refundRequest,
+    context,
+    extraUrls: [],
+  });
+  if (!result.ok) throw Error("Reading unavailable");
+  await collectSuppliedReading({
+    ...refundRequest,
+    context,
+    previous: result.reading,
+    ownerKey: base.holderId,
+  });
+  expect(discover).not.toHaveBeenCalled();
+  expect(extract).toHaveBeenCalledOnce();
+});
+it.each([401, 402, 403, 429])(
+  "stops research after provider status %i",
+  async (status) => {
+    const request = vi.fn(async () => new Response(null, { status }));
+    const { context } = setup(request);
+    await collectSuppliedReading({ ...refundRequest, context });
+    expect(request).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  [
+    "When will my refund appear on the card?",
+    "refundPayment",
+    "You can request a refund within 14 days of purchase.",
+    "Your refund will appear on your card within 5 business days after approval.",
+  ],
+  [
+    "How long do I have to request a refund?",
+    "refundRequest",
+    "Your refund will appear on your card within 5 business days after approval.",
+    "You can request a refund within 14 days of purchase.",
+  ],
+  [
+    "Can I close my account myself?",
+    "customerClosure",
+    "The service may close your account after a breach of the contract.",
+    "You can close your account from Settings whenever you choose.",
+  ],
+  [
+    "Does the app send my phone number to the driver?",
+    "recipients",
+    "We share your email address with the driver and send your phone number to the bank.",
+    "We never share your phone number with the driver.",
+  ],
+  [
+    "Quand ma carte SIM sera-t-elle désactivée pour inactivité ?",
+    "inactiveSim",
+    "Après 30 jours d’inactivité de la carte SIM, les appels sortants sont suspendus.",
+    "Votre carte SIM est désactivée après 180 jours consécutifs d’inactivité.",
+  ],
+] as const)(
+  "looks beyond a topical match and stops at the requested evidence for %s",
+  async (prompt, focus, first, second) => {
+    const question = questionTopic(prompt);
+    const discover = vi.fn(async () => [helpUrl, url + "terms"]);
+    const extract = vi.fn(
+      async (target: string) =>
+        "These conditions apply to all customers of the service. " +
+        (target === url ? first : second),
+    );
+    const result = await collectSuppliedReading({
+      ...base,
+      prompt,
+      question,
+      context: { question, extract, discover },
+    });
+    expect(discover).toHaveBeenCalledExactlyOnceWith(url, focus);
+    expect(extract.mock.calls).toEqual([[url], [helpUrl]]);
+    if (!result.ok) throw Error("Expected a reading");
+    expect(result.reading.pages[1]?.normalizedText).toContain(second);
+    if (focus === "refundPayment")
+      expect(
+        result.reading.findings.find((f) => f.questionId === "refund")?.summary,
+      ).toBeNull();
+  },
+);
+it("keeps a slot for research when the homepage suggests two generic policies", async () => {
+  const discover = vi.fn(async () => [helpUrl]);
+  const extract = vi.fn(async (target: string) =>
+    target === helpUrl ? refundPolicy : clause,
+  );
+  await collectSuppliedReading({
+    ...refundRequest,
+    suggestedUrls: [url + "terms", url + "privacy"],
+    context: { question: "refund", discover, extract },
+  });
+  expect(extract.mock.calls).toEqual([[url], [url + "terms"], [helpUrl]]);
+});
+it("uses a publisher refund link when topic discovery returns nothing", async () => {
+  const discover = vi.fn(async () => []);
+  const extract = vi.fn(async (target: string) =>
+    target === url ? clause : refundPolicy,
+  );
+  await collectSuppliedReading({
+    ...refundRequest,
+    context: { question: "refund", discover, extract },
+    read: async (target) => ({
+      ...(await base.read(target)),
+      rawHtml:
+        "<main>" +
+        clause +
+        '</main><footer><a href="/refunds">Refunds</a></footer>',
+    }),
+  });
+  expect(extract.mock.calls).toEqual([[url], [url + "refunds"]]);
+});
+
+it("does not accept a filing deadline in the library as evidence of payout", async () => {
+  const discover = vi.fn(async () => [helpUrl]);
+  const payment =
+    "After approval, your refund will appear on your card within 10 business days.";
+  const result = await collectSuppliedReading({
+    ...refundRequest,
+    prompt: "When will the refund appear on my card?",
+    search: async () => [url + "refunds"],
+    lookup: async () => ({
+      ...normalizeDocumentText(refundPolicy),
+      title: "Refunds",
+      language: "en",
+      observedAt: now,
+    }),
+    context: {
+      question: "refund",
+      discover,
+      extract: async (target) => (target === url ? clause : payment),
+    },
+  });
+  expect(discover).toHaveBeenCalledExactlyOnceWith(url, "refundPayment");
+  expect(result.ok && result.reading.pages[1]?.normalizedText).toBe(payment);
+});
+
+it("allows account instructions and rejects book listings named privacy", async () => {
+  const { context } = setup(async () =>
+    json({
+      results: [
+        { title: "Privacy", url: url + "book/show/123-privacy" },
+        { title: "Privacy shelf", url: url + "shelf/show/privacy" },
+        {
+          title: "How to delete your account",
+          url: url + "usingtheapp/account/how-to-delete-your-account/",
+        },
+      ],
+    }),
+  );
+  expect(await context.discover(url, "customerClosure")).toEqual([
+    url + "usingtheapp/account/how-to-delete-your-account/",
+  ]);
+  expect(await context.discover(url, "recipients")).toEqual([]);
+});
+
+it("finds an archived business appeal without a Context key or a private search term", async () => {
+  const appeal =
+    "If your business account is suspended, you can appeal the decision from the account dashboard.";
+  const search = vi.fn(async () => [url + "terms"]);
+  const read = vi.fn(async (target: string) => ({
+    ...(await base.read(target)),
+    rawHtml: "",
+    extractedText: clause,
+  }));
+  const result = await collectSuppliedReading({
+    ...base,
+    read,
+    question: "custom",
+    prompt: "Can I appeal the suspension of my business account? Ref ABCD",
+    search,
+    lookup: async () => ({
+      ...normalizeDocumentText(appeal),
+      title: "Terms",
+      language: "en",
+      observedAt: now,
+    }),
+  });
+  expect(JSON.stringify(search.mock.calls)).not.toContain("ABCD");
+  expect(result.ok && result.reading.pages[1]).toMatchObject({
+    reused: true,
+    normalizedText: appeal,
+  });
+  expect(read).toHaveBeenCalledOnce();
+});
+it("prefers an exact article from the shared library and keeps a follow-up offline", async () => {
+  const article = "https://faq.whatsapp.com/723378546580115";
+  const excerpt =
+    "If your WhatsApp Business account was banned by mistake, you can request a review in the app. If no review is available the decision is final.";
+  const prompt =
+    "Si WhatsApp suspend mon compte professionnel, quels sont mes recours ?";
+  const read = vi.fn(async (target: string) => ({
+    ...(await base.read(target)),
+    rawHtml: "",
+    extractedText: clause,
+  }));
+  const lookup = vi.fn(async (u: string) =>
+    u === article
+      ? {
+          ...normalizeDocumentText(excerpt),
+          title: "Business",
+          language: "en",
+          observedAt: now,
+        }
+      : null,
+  );
+  const search = vi.fn(async () => []);
+  const input = {
+    ...base,
+    question: questionTopic(prompt),
+    ownerKey: "owner",
+    rawUrl: "https://www.whatsapp.com/",
+    read,
+    lookup,
+    search,
+    prompt,
+  };
+  const result = await collectSuppliedReading(input);
+  if (!result.ok) throw Error(result.error);
+  expect(result.reading.pages[1]).toMatchObject({
+    canonicalUrl: article,
+    reused: true,
+    normalizedText: excerpt,
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+  const follow = await collectSuppliedReading({
+    ...input,
+    previous: result.reading,
+    prompt: "Et pour mon compte professionnel au Canada ?",
+  });
+  expect(follow.ok).toBe(true);
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(search).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("maps the domain and its published help host before search, then reads the best article", async () => {
+  const article =
+    "https://help.example.org/hc/fr/articles/123456-Compte-suspendu-et-recours";
+  const requests: string[] = [];
+  const { context, ledger } = setup(async (raw) => {
+    const request = new URL(String(raw));
+    const domain = request.searchParams.get("domain") ?? "";
+    requests.push(domain);
+    if (domain === "example.org")
+      return json({
+        urls: [
+          "https://help.example.org/",
+          "https://help.example.org.attacker.org/appeal",
+          url + "terms",
+        ],
+      });
+    return json({
+      urls: [
+        "https://help.example.org/community/appeal",
+        article + "?token=123",
+        article,
+        article,
+      ],
+    });
+  });
+  expect(await context.discover(url, "appeal")).toEqual([
+    article,
+    url + "terms",
+  ]);
+  expect(requests).toEqual(["example.org", "help.example.org"]);
+  expect(ledger.reserveReadingCredits).toHaveBeenCalledTimes(2);
+  expect(ledger.settleWebCredits).toHaveBeenCalledTimes(2);
+});
+it("does not expand a complete map or search when an article is specific", async () => {
+  const article = "https://support.example.org/appeal-suspension";
+  const request = vi.fn(async () => json({ urls: [article] }));
+  const { context } = setup(request);
+  expect(await context.discover(url, "appeal")).toEqual([article]);
+  expect(request).toHaveBeenCalledOnce();
+});
+it.each([401, 402, 403, 429])("stops after map status %i", async (status) => {
+  const request = vi.fn(async () => new Response(null, { status }));
+  const { context } = setup(request);
+  expect(await context.discover(url, "appeal")).toEqual([]);
+  expect(await context.extract(url)).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+});
+it("searches only after mapping fails to find a relevant document", async () => {
+  const actions: string[] = [];
+  const { context } = setup(async (path) => {
+    const action = new URL(String(path)).pathname;
+    actions.push(action);
+    return action.endsWith("urls")
+      ? json({ urls: [url + "terms"] })
+      : json({ results: [{ url: url + "help/appeal-suspension" }] });
+  });
+  expect(await context.discover(url, "appeal")).toEqual([
+    url + "help/appeal-suspension",
+    url + "terms",
+  ]);
+  expect(actions).toEqual(["/v1/web/urls", "/v1/web/search"]);
+});
+it("follows a public directory to its contract within the page limit", async () => {
+  const targets: string[] = [];
+  const result = await collectSuppliedReading({
+    ...base,
+    store: memoryReadingStore(),
+    question: "custom",
+    prompt: "Can I appeal an account suspension?",
+    context: {
+      question: "custom",
+      discover: async () => [],
+      extract: async () => null,
+    },
+    read: async (target) => {
+      targets.push(target);
+      const next = target === url ? "legal?ref=footer" : "legal/terms-of-use";
+      return {
+        ...(await base.read(target)),
+        rawHtml:
+          "<html><main><p>" +
+          clause +
+          '</p><a href="/' +
+          next +
+          '">Terms</a><a href="/privacy?token=secret">Privacy</a></main></html>',
+      };
+    },
+  });
+  expect(result.ok).toBe(true);
+  expect(targets).toEqual([url, url + "legal", url + "legal/terms-of-use"]);
+});
+it("keeps looking past contests and other markets", async () => {
+  const { context } = setup(async (path) =>
+    String(path).endsWith("search")
+      ? json({ results: [{ url: url + "help/appeal-suspension" }] })
+      : json({
+          urls: [
+            url + "help/contest-rules",
+            url + "help/appealing-photos",
+            url + "help/ke/appeal-suspension",
+          ],
+        }),
+  );
+  expect(await context.discover(url, "appeal")).toEqual([
+    url + "help/appeal-suspension",
+  ]);
+});
+it("deduplicates translated articles without admitting unrelated regional policies", async () => {
+  const base = "https://help.example.org/hc/";
+  const article = base + "fr/articles/2198-compte-suspendu-recours";
+  const second = base + "en-us/articles/3017-account-suspension-appeal";
+  const { context } = setup(async () =>
+    json({
+      urls: [
+        base + "en-us/articles/2198-suspended-account-appeal",
+        second,
+        article,
+        base + "en-us/legal/appeal-account-suspension",
+        base + "en-us/articles/321-account-appeal?token=x",
+      ],
+    }),
+  );
+  expect(await context.discover(url, "appeal")).toEqual([article, second]);
+});

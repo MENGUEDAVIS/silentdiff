@@ -81,6 +81,34 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     await pool?.end();
   });
 
+  it("counts one helpful reader per browser over seven days and resists replay", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    await Promise.all([
+      repo.recordReadingFeedback(id, "a".repeat(64), true),
+      repo.recordReadingFeedback(id, "a".repeat(64), true),
+    ]);
+    await repo.recordReadingFeedback(id, "b".repeat(64), false);
+    await repo.recordReadingFeedback(
+      id.slice(0, -1) + "2",
+      "a".repeat(64),
+      true,
+    );
+    await repo.recordReadingFeedback(
+      id.slice(0, -1) + "3",
+      "c".repeat(64),
+      false,
+    );
+    await pool.query(
+      "INSERT INTO reading_feedback VALUES ($1,$2,true,now()-interval '8 days')",
+      [id.slice(0, -1) + "4", "d".repeat(64)],
+    );
+    expect(
+      (await repo.getAdminOverview()).readingUsage.usefulBrowsersWeek,
+    ).toBe(1);
+    expect((await pool.query("SELECT * FROM reading_feedback")).rowCount).toBe(
+      4,
+    );
+  });
   it("atomically limits concurrent Bedrock reservations across readers", async () => {
     expect(await repo.reserveReadingModelCall(0)).toBe(false);
     const reserved = await Promise.all(
