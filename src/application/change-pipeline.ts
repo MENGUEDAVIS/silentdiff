@@ -1,3 +1,4 @@
+import { changeAreas, classifyChangeAreas } from "@/domain/change-territory";
 import { issueToken } from "@/application/tokens";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -52,6 +53,7 @@ export interface PipelineSubscriber {
   readonly userId: string;
   readonly email: string;
   readonly alertLanguage: Locale;
+  readonly country?: string;
   readonly emailAlertsEnabled: boolean;
   readonly status: SubscriptionStatus | "paused";
   readonly expiresAtUtc: Date | null;
@@ -83,6 +85,7 @@ export interface EmailDeliveryItem {
   readonly dispatched: boolean;
   readonly skippedReason?:
     | "alerts_disabled"
+    | "outside_territory"
     | "ineligible_subscription"
     | "deduplicated"
     | "send_failed";
@@ -467,9 +470,16 @@ export async function processObservedDocumentCapture(
       )
     : [];
 
+  const areas = changeAreas(decision.diff);
+  const outside = (s: PipelineSubscriber) =>
+    classifyChangeAreas(areas, s.country) === "other";
   const requiredLocales = new Set<Locale>();
   for (const sub of subscribers) {
-    if (sub.emailAlertsEnabled && isSubscriberEligible(sub, nowUtc)) {
+    if (
+      sub.emailAlertsEnabled &&
+      isSubscriberEligible(sub, nowUtc) &&
+      !outside(sub)
+    ) {
       requiredLocales.add(sub.alertLanguage);
     }
   }
@@ -530,13 +540,15 @@ export async function processObservedDocumentCapture(
       continue;
     }
 
-    if (!isSubscriberEligible(subscriber, nowUtc)) {
+    if (!isSubscriberEligible(subscriber, nowUtc) || outside(subscriber)) {
       skipped += 1;
       items.push({
         subscriptionId: subscriber.subscriptionId,
         locale: subscriber.alertLanguage,
         dispatched: false,
-        skippedReason: "ineligible_subscription",
+        skippedReason: outside(subscriber)
+          ? "outside_territory"
+          : "ineligible_subscription",
         recipientHash,
       });
       continue;

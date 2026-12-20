@@ -1,7 +1,10 @@
+import { loadCompanyPages } from "@/application/company-brief";
+import { ReadingProfiles } from "./reading-profiles";
 import { ResearchMaps } from "./research-maps";
 import { rankReadingVectors } from "./reading-vectors";
 import { LibraryStore } from "./library";
 import {
+  archiveReadingPages,
   writeReadingUsage,
   searchPublicPolicies,
   latestPublicPolicy,
@@ -904,6 +907,7 @@ export class PostgresRepository {
     private readonly db: Pick<DbPool, "query" | "withTransaction"> = pool,
   ) {
     this.researchMaps = new ResearchMaps(db);
+    this.readingProfiles = new ReadingProfiles(db);
     this.library = new LibraryStore(db);
     this.changes = new ChangeStore(db);
     this.contextChecks = new ContextCheckStore(db);
@@ -915,6 +919,7 @@ export class PostgresRepository {
   }
 
   public readonly researchMaps: ResearchMaps;
+  public readonly readingProfiles: ReadingProfiles;
   public readonly library: LibraryStore;
   public readonly changes: ChangeStore;
   public readonly contextChecks: ContextCheckStore;
@@ -3143,8 +3148,19 @@ export class PostgresRepository {
       [id, readerHash, useful],
     );
   }
-  async recordReadingUsage(input: ReadingUsage): Promise<void> {
-    await this.db.withTransaction((tx) => writeReadingUsage(tx, input));
+  companyPages(domain: string, urls: readonly string[]) {
+    return loadCompanyPages(this.db, domain, urls);
+  }
+  async archiveReadingPages(input: Pick<ReadingUsage, "pages" | "createdAt">) {
+    return this.db.withTransaction((tx) => archiveReadingPages(tx, input));
+  }
+  async recordReadingUsage(
+    input: ReadingUsage,
+    archived = false,
+  ): Promise<void> {
+    await this.db.withTransaction((tx) =>
+      writeReadingUsage(tx, input, archived),
+    );
   }
 
   async reserveReadingSubjects(
@@ -3181,6 +3197,28 @@ export class PostgresRepository {
     }
   }
 
+  async listSavedAnswers(userId: string) {
+    const result = await this.db.query<{
+      id: string;
+      created_at: Date;
+      title: string;
+    }>(
+      `SELECT id,created_at,findings_json->>'title' AS title FROM personal_readings
+ WHERE owner_user_id=$1 AND findings_json->>'format'='answer-v1' ORDER BY created_at DESC`,
+      [userId],
+    );
+    return result.rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      createdAt: r.created_at.toISOString(),
+    }));
+  }
+  async removeSavedAnswer(userId: string, id: string) {
+    await this.db.query(
+      "DELETE FROM personal_readings WHERE owner_user_id=$1 AND id=$2 AND findings_json->>'format'='answer-v1'",
+      [userId, id],
+    );
+  }
   async savePersonalReading(input: {
     id: string;
     ownerUserId: string;
@@ -3190,7 +3228,7 @@ export class PostgresRepository {
   }): Promise<void> {
     await this.db.query(
       `INSERT INTO personal_readings (id, owner_user_id, created_at, pages_json, findings_json)
-       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb)`,
+       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb) ON CONFLICT (id) DO NOTHING`,
       [
         input.id,
         input.ownerUserId,
@@ -3199,6 +3237,25 @@ export class PostgresRepository {
         input.findingsJson,
       ],
     );
+  }
+
+  async exportSavedAnswers(userId: string) {
+    const result = await this.db.query<{
+      id: string;
+      created_at: Date;
+      pages_json: unknown;
+      findings_json: unknown;
+    }>(
+      `SELECT id, created_at, pages_json, findings_json FROM personal_readings
+       WHERE owner_user_id=$1 AND findings_json->>'format'='answer-v1' ORDER BY created_at DESC`,
+      [userId],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      createdAt: row.created_at.toISOString(),
+      pagesJson: row.pages_json,
+      findingsJson: row.findings_json,
+    }));
   }
 
   async loadPersonalReading(

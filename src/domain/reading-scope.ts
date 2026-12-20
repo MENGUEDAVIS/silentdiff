@@ -99,6 +99,13 @@ const areaPattern = new RegExp(
     ")(?![a-z])",
   "g",
 );
+// Alert routing needs a whole label, not a country mentioned in passing.
+export function exactArea(label: string) {
+  const name = names.get(fold(label.trim()));
+  if (name) return name;
+  if (/^(?:EU|UE|EEE|EEA|UK|US|U\.S(?:\.A)?)$/u.test(label))
+    return mentionedAreas(label)[0];
+}
 export function mentionedAreas(text: string) {
   const result = new Set<string>();
   for (const match of fold(text).matchAll(areaPattern)) {

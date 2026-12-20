@@ -129,6 +129,10 @@ export const legalEN: LegalDocuments = {
             "Email address and verification status, internal identifier, display name, language, alert preferences, account dates and status. If you choose a password, we store a salted hash of it.",
           ],
           [
+            "Preferences and saved answers",
+            "You can save your country, activity, topics and services in your account. Your saved country is preselected in your workspace. You can clear it before sending your question to Amazon Bedrock. Your activity remains optional. We also use your country to skip email alerts clearly limited to another territory. Topics and services provide shortcuts. If you save an answer, we keep your question, the details used, the answer and dated excerpts. You can clear your preferences and delete each saved copy separately. Deleting your account removes these records.",
+          ],
+          [
             "Searches and watches",
             "Domain, URL and any parameters, titles, topics, region, selected pages, watch status, creation, last update and expiry dates. A domain search can contact the site. Previewing a direct link sends the address to SilentDiff for analysis. Activation can then trigger a request to the publisher.",
           ],
@@ -262,6 +266,7 @@ export const legalEN: LegalDocuments = {
         id: "rights",
         title: "Your choices and rights",
         paragraphs: [
+          "Your profile lets you download your account information, preferences, watches and saved answers. You can also opt into one tip per week. We store your consent date and chosen language. Unsubscribe in your profile or from any tip email without changing monitoring alerts.",
           "In your profile you can update your name, language and alert settings or delete your account. To stop alerts, confirm the unsubscribe link in an email or use your mail app’s unsubscribe option. Turning alerts back on applies to future changes.",
           `To access or correct your information, request a copy, portability, restriction or deletion, or object to processing, email ${contact}. Write from your account address if possible. We may ask for proportionate verification. Never send us passwords or codes.`,
           "If your information appears on a monitored page, identify the public URL and the passage. You can ask us to review our copies without opening an account. Only the publisher can change the original page.",

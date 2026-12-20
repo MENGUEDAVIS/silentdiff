@@ -1,6 +1,9 @@
+import { ReadingContextFields } from "./ReadingContextFields";
+import type { ReadingProfile } from "@/domain/reading-profile";
+import { precisionCopy, precisionOptions } from "@/i18n/reading-precision";
 import { LegalDecisions } from "./LegalDecisions";
 import { ReadingScope } from "./ReadingScope";
-import { scopeCopy } from "@/i18n/reading-scope";
+import { areaName, scopeCopy } from "@/i18n/reading-scope";
 import { countries, requestedScope } from "@/domain/reading-scope";
 import { particularClauses } from "@/domain/supplied-reading";
 import { QUESTION_LENGTH } from "@/domain/reading-questions";
@@ -19,12 +22,88 @@ import type { Locale } from "@/i18n/messages";
 
 export function SuppliedReading({
   locale,
+  profile,
   reading,
 }: {
   locale: Locale;
+  profile?: ReadingProfile;
   reading: StoredReading;
 }) {
   const scope = scopeCopy[locale];
+  if (reading.precision) {
+    const { field, sources } = reading.precision;
+    const copy = precisionCopy[locale];
+    const options = precisionOptions(field, locale);
+    return (
+      <article className="bya-reader">
+        <section>
+          <p className="bya-notice">
+            {reading.prompt ??
+              (reading.question
+                ? beforeYouAgreeCopy(locale).questions[reading.question]
+                : undefined)}
+          </p>
+          <form
+            className="bya-form"
+            method="post"
+            action="/api/app/before-you-agree/inspect"
+          >
+            <input type="hidden" name="reading" value={reading.id} />
+            <input type="hidden" name="locale" value={locale} />
+            <fieldset className="bya-questions">
+              <legend>{copy[field]}</legend>
+              <p>{copy.why}</p>
+              {field === "country" ? (
+                <select
+                  className="domain-input"
+                  aria-label={copy.country}
+                  name="detail"
+                  defaultValue="skip"
+                >
+                  {options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                options.map((o) => (
+                  <label className="bya-check" key={o.value}>
+                    <input
+                      required
+                      type="radio"
+                      name="detail"
+                      value={o.value}
+                    />
+                    {o.label}
+                  </label>
+                ))
+              )}
+            </fieldset>
+            <label className="bya-check">
+              <input type="checkbox" name="consent" value="yes" required />
+              {scope.agree}
+            </label>
+            <button type="submit" className="btn-pill btn-accent bya-submit">
+              {copy.submit} →
+            </button>
+          </form>
+          {sources.map((url) => (
+            <a
+              key={url}
+              className="bya-precision-source"
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {locale === "fr" ? "Consulter la source sur" : "View source on"}{" "}
+              {new URL(url).hostname} ↗
+            </a>
+          ))}
+        </section>
+      </article>
+    );
+  }
   // Server and browser ICU versions can differ in spelling and sort order.
   const labelsByCountry = new Intl.DisplayNames([locale], { type: "region" });
   const sorted = countries
@@ -194,13 +273,7 @@ export function SuppliedReading({
               <>
                 <h2>{reading.asked ?? reading.prompt}</h2>
                 {regional?.map(({ area, general, answer }) => {
-                  const name =
-                    area === "US-CA" ||
-                    area === "CA-QC" ||
-                    area === "EU" ||
-                    area === "EEA"
-                      ? scope.areas[area]
-                      : regionLabel(locale, area);
+                  const name = areaName(area, locale);
                   return (
                     <section className="bya-answer" key={area}>
                       <h3>{name}</h3>
@@ -385,6 +458,7 @@ export function SuppliedReading({
                 placeholder={scope.hint}
               />
               <small>{labels.questionPrivacy}</small>
+              <ReadingContextFields profile={profile} locale={locale} />
               <label className="bya-check">
                 <input type="checkbox" name="consent" value="yes" required />
                 <span>{scope.agree}</span>

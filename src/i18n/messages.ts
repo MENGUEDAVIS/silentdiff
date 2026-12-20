@@ -96,19 +96,19 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     features: {
       kicker: "How it works",
-      title: "Every change comes with evidence.",
+      title: "From a public page to a change you can check",
       items: [
         {
-          title: "Discover automatically.",
-          body: "Enter a company domain and select what matters. SilentDiff locates official terms, privacy policies, pricing, and documentation without guessing URLs.",
+          title: "Choose your pages",
+          body: "Enter a domain, then pick the pages that matter to you. If you already have the exact link, paste it directly.",
         },
         {
-          title: "Monitor continuously.",
-          body: "Public documents are checked on a predictable schedule with shared monitors and immutable snapshots.",
+          title: "Review your watch",
+          body: "The first successful check saves a reference copy. In your workspace, open the company to see which pages you follow and when monitoring ends.",
         },
         {
-          title: "Understand changes.",
-          body: "Review plain-language summaries backed by exact before and after passages, plus a full line-by-line diff whenever you need it.",
+          title: "Check the wording",
+          body: "Open a detected change and compare the two versions. Check which plan the wording refers to and whether it gives an effective date.",
         },
       ],
     },
@@ -160,19 +160,19 @@ export const MESSAGES: Record<Locale, Messages> = {
     },
     features: {
       kicker: "Comment ça marche",
-      title: "Chaque changement est accompagné de ses preuves.",
+      title: "De la page suivie au passage modifié",
       items: [
         {
-          title: "Découverte automatique.",
-          body: "Entrez un domaine d'entreprise et sélectionnez vos thèmes. SilentDiff identifie les conditions, la confidentialité, les tarifs et la documentation sans inventer d'URL.",
+          title: "Choisissez vos pages",
+          body: "Entrez un nom de domaine et sélectionnez les pages qui vous intéressent. Si vous avez déjà le lien exact, collez-le directement.",
         },
         {
-          title: "Surveillance continue.",
-          body: "Les documents publics sont vérifiés à fréquence régulière avec des moniteurs mutualisés et des captures immuables.",
+          title: "Retrouvez vos suivis",
+          body: "La première lecture réussie sert de référence. Dans votre espace, ouvrez la fiche de l’entreprise pour retrouver les pages suivies et la date de fin du suivi.",
         },
         {
-          title: "Compréhension claire.",
-          body: "Lisez un résumé en langage simple appuyé sur les passages exacts avant et après, avec le diff complet ligne par ligne accessible en un clic.",
+          title: "Vérifiez les mots qui changent",
+          body: "Ouvrez un changement détecté et comparez les deux versions. Repérez l’offre concernée et vérifiez si le texte précise une date d’entrée en vigueur.",
         },
       ],
     },

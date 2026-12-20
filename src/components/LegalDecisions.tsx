@@ -1,6 +1,5 @@
 import { ClauseEvidence } from "./ClauseEvidence";
-import { regionLabel } from "@/i18n/before-you-agree-sheet";
-import { scopeCopy } from "@/i18n/reading-scope";
+import { areaName } from "@/i18n/reading-scope";
 import type { Locale } from "@/i18n/messages";
 import type { LegalDecision } from "@/application/legal-agent";
 
@@ -25,12 +24,7 @@ export function LegalDecisions({
       impact,
       action,
     }) => {
-      const name =
-        area === "US-CA" || area === "CA-QC" || area === "EEA" || area === "EU"
-          ? scopeCopy[locale].areas[area]
-          : area
-            ? regionLabel(locale, area)
-            : undefined;
+      const name = area ? areaName(area, locale) : undefined;
       const labels = fr
         ? {
             deadline: "Délai à respecter",

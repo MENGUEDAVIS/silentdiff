@@ -100,8 +100,8 @@ const fr: BeforeYouAgreeCopy = {
   title: ["Avant de", "dire oui."],
   intro:
     "Cherchez un service ou collez un lien public. Posez votre question et vérifiez la réponse dans les passages cités.",
-  searchLabel: "Nom du service, domaine ou lien officiel",
-  searchPlaceholder: "Service, domaine ou lien",
+  searchLabel: "Question, nom du service ou lien officiel",
+  searchPlaceholder: "Question, service ou lien",
   searchSubmit: "Voir les conditions",
   exampleCta: "Lire la fiche complète",
   reviewTerms: "Voir les conditions",
@@ -293,8 +293,8 @@ const en: BeforeYouAgreeCopy = {
   title: ["Before", "you agree."],
   intro:
     "Find a service or paste a public link. Ask your question and check the answer against the quoted passages.",
-  searchLabel: "Service name, domain or official link",
-  searchPlaceholder: "Service, domain or link",
+  searchLabel: "Question, service name or official link",
+  searchPlaceholder: "Question, service or link",
   searchSubmit: "Review terms",
   exampleCta: "Read the full example",
   reviewTerms: "Review terms",

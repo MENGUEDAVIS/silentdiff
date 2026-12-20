@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { requestSession } from "@/application/request-session";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { SilentTips } from "@/components/SilentTips";
 import { EditorialShowcase } from "@/components/EditorialShowcase";
 import { PrimaryNav } from "@/components/PrimaryNav";
 import { HeroTicker } from "@/components/HeroTicker";
@@ -262,13 +263,14 @@ export default async function LocalizedHomePage({
             <p>
               {locale === "fr" ? (
                 <>
-                  Suivez les entreprises dont vous dépendez. Recevez une alerte
-                  lorsque leurs <HeroTicker locale="fr" /> évoluent.
+                  Suivez les <HeroTicker locale="fr" /> des services que vous
+                  utilisez. Comparez les versions dès qu’un changement est
+                  détecté.
                 </>
               ) : (
                 <>
-                  Follow the companies you rely on. Get notified when their{" "}
-                  <HeroTicker locale="en" /> change.
+                  Track the <HeroTicker locale="en" /> of services you use.
+                  Compare versions when a change is detected.
                 </>
               )}
             </p>
@@ -309,8 +311,8 @@ export default async function LocalizedHomePage({
               }}
             >
               {locale === "fr"
-                ? "Comment SilentDiff lit entre les lignes"
-                : "How SilentDiff reads between the lines"}
+                ? "Exemple de changement détecté"
+                : "Sample change"}
             </div>
             <h2
               style={{
@@ -320,10 +322,15 @@ export default async function LocalizedHomePage({
               }}
             >
               {locale === "fr"
-                ? "Un contexte clair directement sur les mots modifiés."
-                : "Clear context directly on the words that changed."}
+                ? "Le prix passe de 9 à 19 $. Et les crédits inutilisés ?"
+                : "The price went from $9 to $19. What happened to unused credits?"}
             </h2>
             <EditorialShowcase locale={locale} />
+            <SilentTips
+              locale={locale}
+              readingEnabled={config.flags.enableBeforeYouAgree}
+              workspace={session?.role === "user"}
+            />
           </div>
         </section>
 

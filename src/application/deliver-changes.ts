@@ -72,6 +72,7 @@ export async function deliverPendingChanges(
             subscriptionId,
             leaseId,
             hashSingleUseToken(token),
+            batch.excludedCountries,
           );
           if (!to) continue;
           const message = renderChangeAlertEmail({

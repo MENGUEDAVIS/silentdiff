@@ -81,6 +81,128 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     await pool?.end();
   });
 
+  it("claims weekly tips once, independently of monitoring alerts, with revocable consent", async () => {
+    const verified = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+    });
+    const pending = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: false,
+    });
+    const store = repo.readingProfiles.weeklyTips;
+    expect(await store.get(verified.id)).toEqual({
+      enabled: false,
+      language: null,
+      consentedAt: null,
+    });
+    expect(await store.set(pending.id, "en")).toBe(false);
+    await pool.query(
+      "UPDATE users SET email_alerts_enabled=false WHERE id=$1",
+      [verified.id],
+    );
+    expect(await store.set(verified.id, "fr")).toBe(true);
+    const another = new PostgresRepository(pool).readingProfiles.weeklyTips;
+    const saved = await another.get(verified.id);
+    expect(saved).toMatchObject({ enabled: true, language: "fr" });
+    expect(saved.consentedAt).toBeTruthy();
+    const makeDue = async () =>
+      pool.query(
+        "UPDATE weekly_tips SET consented_at=now()-interval '8 days',next_due=now()-interval '1 minute' WHERE user_id=$1",
+        [verified.id],
+      );
+    expect(await store.due()).toEqual([]);
+    await makeDue();
+    const [id] = await store.due();
+    if (!id) throw Error("Expected a due tip");
+    const digest = hashSingleUseToken(randomUUID());
+    const claimed = await Promise.all([
+      store.claim(id, digest),
+      another.claim(id, digest),
+    ]);
+    expect(claimed.filter(Boolean)).toHaveLength(1);
+    expect(await store.due()).toEqual([]);
+    expect(await store.unsubscribe(digest)).toBe(true);
+    expect(await another.unsubscribe(digest)).toBe(false);
+    expect((await another.get(verified.id)).enabled).toBe(false);
+    expect(await store.set(verified.id, "en")).toBe(true);
+    await makeDue();
+    expect(await store.claim(id, digest)).toBeUndefined();
+    expect(await store.unsubscribe(digest)).toBe(false);
+    expect((await another.get(verified.id)).enabled).toBe(true);
+    await store.set(verified.id, null);
+    expect(
+      (
+        await pool.query("SELECT email_alerts_enabled FROM users WHERE id=$1", [
+          verified.id,
+        ])
+      ).rows[0],
+    ).toEqual({ email_alerts_enabled: false });
+  });
+  it("persists and clears reading preferences for the active owner only", async () => {
+    const a = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+    });
+    const b = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+    });
+    const profile = {
+      country: "CM",
+      activity: "creator" as const,
+      concerns: [],
+      services: ["example.org"],
+    };
+    const empty = await repo.readingProfiles.get(a.id);
+    await repo.readingProfiles.set(a.id, profile);
+    const otherSession = new PostgresRepository(pool);
+    expect(await otherSession.readingProfiles.get(a.id)).toEqual(profile);
+    expect(await otherSession.readingProfiles.get(b.id)).toEqual(empty);
+    await otherSession.readingProfiles.set(a.id, empty);
+    expect(await repo.readingProfiles.get(a.id)).toEqual(empty);
+    expect(
+      (
+        await pool.query(
+          "SELECT user_id FROM reading_profiles WHERE user_id=$1",
+          [a.id],
+        )
+      ).rowCount,
+    ).toBe(0);
+  });
+
+  it("limits saved answers to their account across sessions and removes a single copy", async () => {
+    const a = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+    });
+    const b = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+    });
+    const createdAt = new Date().toISOString();
+    const id = randomUUID();
+    const save = (id: string) =>
+      repo.savePersonalReading({
+        id,
+        ownerUserId: a.id,
+        createdAt,
+        pagesJson: "[]",
+        findingsJson: JSON.stringify({ format: "answer-v1", title: "Example" }),
+      });
+    await Promise.all([save(id), save(id), save(randomUUID())]);
+    const other = new PostgresRepository(pool);
+    expect(await other.listSavedAnswers(b.id)).toEqual([]);
+    expect(await other.exportSavedAnswers(b.id)).toEqual([]);
+    expect(await other.exportSavedAnswers(a.id)).toHaveLength(2);
+    expect(await other.loadPersonalReading(b.id, id)).toBeNull();
+    await other.removeSavedAnswer(b.id, id);
+    expect(await other.listSavedAnswers(a.id)).toHaveLength(2);
+    expect(await other.loadPersonalReading(a.id, id)).not.toBeNull();
+    await other.removeSavedAnswer(a.id, id);
+    expect(await repo.listSavedAnswers(a.id)).toHaveLength(1);
+    expect(await repo.loadPersonalReading(a.id, id)).toBeNull();
+  });
   it("counts one helpful reader per browser over seven days and resists replay", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     await Promise.all([
@@ -690,6 +812,57 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
     expect(await changes.findForUser(userId, randomUUID())).toBeNull();
     expect((await capture(v1.content)).status).toBe("change_detected");
     expect(await changes.listForUser(other)).toHaveLength(2);
+  });
+  it("keeps history while excluding unrelated countries before explanation and rechecking before send", async () => {
+    const { sourceId, userId, other, capture } = await setup();
+    const profile = await repo.readingProfiles.get(userId);
+    await repo.readingProfiles.set(userId, { ...profile, country: "CM" });
+    await repo.readingProfiles.set(other, { ...profile, country: "CA" });
+    expect(
+      (await capture(v1.content + "\nCanada: The price is $21.")).status,
+    ).toBe("change_detected");
+    const [change] = await repo.changes.listForUser(userId);
+    if (!change) throw Error("Expected an archived change");
+    expect(change.areas).toEqual(["CA"]);
+    const batch = await repo.changes.leaseBatch(change.id);
+    if (!batch?.change) throw Error("Expected a verified comparison");
+    expect(batch.recipients).toHaveLength(1);
+    const [recipient] = batch.recipients;
+    if (!recipient) throw Error("Missing recipient");
+    await repo.readingProfiles.set(other, { ...profile, country: "FR" });
+    expect(
+      await repo.changes.claimSend(
+        change.id,
+        recipient.subscriptionId,
+        recipient.leaseId,
+        hashSingleUseToken(randomUUID()),
+        batch.excludedCountries,
+      ),
+    ).toBeUndefined();
+    const rows = await pool.query(
+      "SELECT state,lease_id FROM change_recipients WHERE change_id=$1",
+      [change.id],
+    );
+    expect(rows.rows).toEqual([
+      { state: "skipped", lease_id: null },
+      { state: "skipped", lease_id: null },
+    ]);
+    expect((await repo.changes.findForUser(userId, change.id))?.areas).toEqual([
+      "CA",
+    ]);
+    const email = new LocalEmailProvider();
+    await repo.readingProfiles.set(other, profile);
+    await capture(v1.content + "\nCanada: The price is $35.");
+    expect(
+      await deliverPendingChanges(repo, config, { sourceId, email }),
+    ).toEqual({ sent: 1, failed: 0 });
+    expect(email.sent.map((item) => item.to)).toEqual([other + "@example.com"]);
+    await capture(
+      v1.content + "\nCanada: The price is $45.\nFees changed for all users.",
+    );
+    expect(
+      await deliverPendingChanges(repo, config, { sourceId, email }),
+    ).toEqual({ sent: 2, failed: 0 });
   });
   it("retries only failed recipients with the same message and a single-use opt-out link", async () => {
     const { sourceId, userId, capture } = await setup();

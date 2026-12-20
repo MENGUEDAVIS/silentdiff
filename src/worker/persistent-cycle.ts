@@ -1,3 +1,7 @@
+import {
+  deliverWeeklyTips,
+  weeklyTipsAvailable,
+} from "@/application/weekly-tips";
 import { checkLibrary } from "@/application/library-monitoring";
 import type { MonitorActivationProvider } from "@/application/monitor-activation";
 import { deliverAccountMail } from "@/application/account-mail";
@@ -94,6 +98,24 @@ export async function runPersistentMonitorCycle(
       sourceId: "notices",
       message: "Could not deliver a monitoring warning.",
     });
+  if (!killSwitchActive && weeklyTipsAvailable(config)) {
+    try {
+      const tips = await deliverWeeklyTips(
+        repository.readingProfiles.weeklyTips,
+        config,
+      );
+      if (tips.failed)
+        errors.push({
+          sourceId: "weekly-tips",
+          message: "Weekly tip delivery failed.",
+        });
+    } catch {
+      errors.push({
+        sourceId: "weekly-tips",
+        message: "Weekly tip queue unavailable.",
+      });
+    }
+  }
   return {
     ...report,
     library,

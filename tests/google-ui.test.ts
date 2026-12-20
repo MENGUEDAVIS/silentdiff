@@ -131,6 +131,15 @@ describe("Google sign-in entry points", () => {
     },
   );
 
+  it.each(["guide", "follow"])(
+    "restores the %s tab without unrelated query parameters",
+    (tab) => {
+      expect(
+        authDestination(`/fr/app?tab=${tab}&next=https://example.org`, "fr"),
+      ).toBe(`/fr/app?tab=${tab}`);
+    },
+  );
+
   it("opens the reading tab after login and hides it when disabled", () => {
     const options = {
       linked: false,
@@ -142,8 +151,9 @@ describe("Google sign-in entry points", () => {
       "/fr/app?tab=before-you-agree",
     );
     const html = renderProfile({ ...options, reading: true });
-    expect(html).toContain('action="/fr/before-you-agree"');
-    expect(html).toContain("Que fait WhatsApp de mes discussions");
+    expect(html).toContain('role="search"');
+    expect(html).toContain('id="bya-q"');
+    expect(html).toContain('href="/fr/before-you-agree/whatsapp.com"');
     expect(renderProfile(options)).not.toContain("Avant de dire oui");
   });
 

@@ -1,3 +1,16 @@
+import { CompanyBrief } from "@/components/CompanyBrief";
+import { personalBrief } from "@/application/personal-brief";
+import { tipQuestion } from "@/i18n/silent-tips";
+import { isWorkspaceTab } from "@/application/auth-destination";
+import { demoChanges } from "@/application/demo-change";
+import { SavedAnswers } from "@/components/SavedAnswers";
+import { savedAnswers } from "@/application/saved-answers";
+import { countryOptions } from "@/i18n/reading-precision";
+import { readingProfiles } from "@/application/reading-profile";
+import { MAX_URL_LENGTH } from "@/domain/url";
+import { cookies } from "next/headers";
+import { z } from "zod";
+import { recentReadings } from "@/application/supplied-reading";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requestSession } from "@/application/request-session";
@@ -32,6 +45,9 @@ interface AppPageProps {
     verified?: string;
     verification?: string;
     tab?: string;
+    company?: string;
+    tip?: string;
+    saved?: string;
     error?: string;
     monitoring?: string;
     partial?: string;
@@ -43,16 +59,24 @@ export default async function AuthenticatedWorkspacePage({
   searchParams,
 }: AppPageProps) {
   const { locale } = await params;
-  const { verified, verification, tab, error, monitoring, partial } =
-    await searchParams;
+  const {
+    verified,
+    verification,
+    tab,
+    company,
+    tip,
+    saved,
+    error,
+    monitoring,
+    partial,
+  } = await searchParams;
   const safeLocale = isLocale(locale) ? locale : "en";
   const config = loadConfig();
   const session = await requestSession(config);
   if (!session?.role) {
-    const next =
-      tab === "changes" || tab === "profile" || tab === "before-you-agree"
-        ? `?next=${encodeURIComponent(`/${safeLocale}/app?tab=${tab}`)}`
-        : "";
+    const next = isWorkspaceTab(tab)
+      ? `?next=${encodeURIComponent(`/${safeLocale}/app?tab=${tab}`)}`
+      : "";
     redirect(`/${safeLocale}/login${next}`);
   }
 
@@ -73,10 +97,67 @@ export default async function AuthenticatedWorkspacePage({
         repository.getInstanceSettings(),
         repository.changes.listForUser(session.userId, safeLocale),
       ])
-    : [listUserSubscriptions(session.userId), getAdminSettings(), []];
+    : [
+        listUserSubscriptions(session.userId),
+        getAdminSettings(),
+        demoChanges(safeLocale),
+      ];
 
+  const browser = z.uuid().safeParse((await cookies()).get("sd_bya")?.value);
+  const preferences = config.flags.enableBeforeYouAgree
+    ? await readingProfiles(config, browser.data).get(session.userId)
+    : undefined;
+  const view = !tab
+    ? await personalBrief(
+        company,
+        subscriptions,
+        repository,
+        preferences?.country ?? "",
+        safeLocale,
+      )
+    : undefined;
+  const selected = view?.domain;
+  const brief = view?.brief;
+  const archive = savedAnswers(config, session.userId, browser.data);
+  const savedId =
+    tab === "before-you-agree" ? z.uuid().safeParse(saved).data : undefined;
   return (
     <WorkspaceClient
+      savedAnswers={
+        config.flags.enableBeforeYouAgree ? (
+          <SavedAnswers
+            items={await archive.list()}
+            answer={savedId ? await archive.load(savedId) : null}
+            locale={safeLocale}
+          />
+        ) : null
+      }
+      countryOptions={
+        config.flags.enableBeforeYouAgree ? countryOptions(safeLocale) : []
+      }
+      preferences={preferences}
+      suggestedQuestion={
+        tab === "before-you-agree" ? tipQuestion(safeLocale, tip) : undefined
+      }
+      companyBrief={
+        brief && selected ? (
+          <CompanyBrief
+            brief={brief}
+            ai={config.flags.enableReadingAi && !settings.killSwitchActive}
+            concerns={preferences?.concerns}
+            locale={safeLocale}
+            domain={selected}
+            demo={config.demoMode}
+            readingEnabled={config.flags.enableBeforeYouAgree}
+          />
+        ) : undefined
+      }
+      urlLimit={MAX_URL_LENGTH}
+      recent={
+        config.flags.enableBeforeYouAgree && browser.success
+          ? recentReadings(config, browser.data, session.userId)
+          : []
+      }
       locale={safeLocale}
       initialProfile={profile}
       initialSubscriptions={subscriptions}
@@ -84,13 +165,13 @@ export default async function AuthenticatedWorkspacePage({
       defaultWindowDays={settings.defaultWindowDays}
       renderedAt={new Date().toISOString()}
       initialChanges={changes}
+      initialCompany={selected}
       readingEnabled={config.flags.enableBeforeYouAgree}
       initialTab={
-        config.flags.enableBeforeYouAgree && tab === "before-you-agree"
+        isWorkspaceTab(tab) &&
+        (tab !== "before-you-agree" || config.flags.enableBeforeYouAgree)
           ? tab
-          : tab === "profile" || tab === "changes"
-            ? tab
-            : "watched"
+          : "watched"
       }
       googleEnabled={Boolean(config.googleOAuth)}
       demo={config.demoMode}

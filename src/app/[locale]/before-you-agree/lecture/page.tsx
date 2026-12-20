@@ -1,3 +1,4 @@
+import { profileCopy } from "@/i18n/reading-profile";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -10,8 +11,13 @@ import { RadarLogo } from "@/components/RadarLogo";
 import { ReadingForm } from "@/components/ReadingForm";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { readingProfiles } from "@/application/reading-profile";
 import { requestSession } from "@/application/request-session";
-import { visibleReading } from "@/application/supplied-reading";
+import { SaveAnswer } from "@/components/SavedAnswers";
+import {
+  hasSourcedAnswer,
+  visibleReading,
+} from "@/application/supplied-reading";
 import { loadConfig } from "@/config";
 import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
 import { sheetCopy } from "@/i18n/before-you-agree-sheet";
@@ -50,6 +56,13 @@ export default async function SuppliedLecturePage({
   const copy = beforeYouAgreeCopy(locale);
   const labels = sheetCopy(locale);
   const session = await requestSession(config);
+  const preferences =
+    session?.role === "user"
+      ? await readingProfiles(
+          config,
+          (await cookies()).get("sd_bya")?.value,
+        ).get(session.userId)
+      : undefined;
   const other = locale === "fr" ? "en" : "fr";
   const query = await searchParams;
   const browser = z.uuid().safeParse((await cookies()).get("sd_bya")?.value);
@@ -66,15 +79,19 @@ export default async function SuppliedLecturePage({
   const notice =
     query.reading !== undefined && !reading
       ? labels.expired
-      : query.status === "limited"
-        ? copy.readLimited
-        : query.status === "unavailable"
-          ? labels.unavailable
-          : query.status === "invalid_question"
-            ? labels.invalidQuestion
-            : query.status === "invalid_url"
-              ? labels.invalidLink
-              : null;
+      : query.status === "profile_changed"
+        ? profileCopy[locale].stale
+        : query.status === "limited"
+          ? copy.readLimited
+          : query.status === "unavailable"
+            ? labels.unavailable
+            : query.status === "clarify_topic"
+              ? labels.needTopic
+              : query.status === "invalid_question"
+                ? labels.invalidQuestion
+                : query.status === "invalid_url"
+                  ? labels.invalidLink
+                  : null;
 
   return (
     <div lang={locale} className="bya-page">
@@ -106,7 +123,31 @@ export default async function SuppliedLecturePage({
       </header>
       <main className="container public-inner-page bya-sheet">
         {reading ? (
-          <SuppliedReading locale={locale} reading={reading} />
+          <>
+            {session?.role === "user" && (
+              <Link
+                className="bya-back"
+                href={`/${locale}/app?tab=before-you-agree`}
+                prefetch={false}
+              >
+                {labels.workspace} · {MESSAGES[locale].nav.beforeYouAgree}
+              </Link>
+            )}
+            <SuppliedReading
+              profile={preferences}
+              locale={locale}
+              reading={reading}
+            />
+            {session?.role === "user" &&
+              !reading.precision &&
+              hasSourcedAnswer(reading) && (
+                <SaveAnswer
+                  locale={locale}
+                  id={reading.id}
+                  demo={config.demoMode}
+                />
+              )}
+          </>
         ) : (
           <div className="bya-reader">
             <header>
@@ -123,24 +164,12 @@ export default async function SuppliedLecturePage({
                   {notice}
                 </p>
               ) : null}
-              <ReadingForm locale={locale} kind="link">
-                <label className="bya-url-label" htmlFor="lecture-link">
-                  {labels.directLabel}
-                </label>
-                <input
-                  id="lecture-link"
-                  type="url"
-                  inputMode="url"
-                  name="link"
-                  className="domain-input"
-                  pattern="https://.+"
-                  placeholder="https://…"
-                  title={labels.invalidLink}
-                  spellCheck={false}
-                  autoComplete="off"
-                  required
-                />
-              </ReadingForm>
+              <ReadingForm
+                profile={preferences}
+                services={preferences?.services}
+                locale={locale}
+                kind="link"
+              />
             </section>
           </div>
         )}

@@ -11,10 +11,8 @@ import type { AppConfig } from "@/config";
 import type { PostgresRepository } from "@/db/repository";
 import { shareablePolicy } from "@/domain/reading-library";
 import { publicDomain, validateAndNormalizePublicUrl } from "@/domain/url";
-import {
-  fetchPublicDocumentSafely,
-  type FetchedDocumentSnapshot,
-} from "@/worker/run-monitors";
+import { type FetchedDocumentSnapshot } from "@/worker/run-monitors";
+import { contextSnapshot } from "./context-snapshot";
 import { readContextSignal } from "./context-check";
 import {
   activateLibraryMonitor,
@@ -154,15 +152,20 @@ export async function checkLibrary(
             },
             now,
           );
-          const snapshot = await (
-            options.read ??
-            ((link: string) =>
-              fetchPublicDocumentSafely(link, {
-                domain,
-                timeoutMs: 8000,
-                signal: AbortSignal.timeout(10000),
-              }))
-          )(url);
+          const snapshot = options.read
+            ? await options.read(url)
+            : await contextSnapshot(
+                url,
+                config.contextDevApiKey
+                  ? readingContext({
+                      apiKey: config.contextDevApiKey,
+                      ledger: locked,
+                      question: "overview",
+                      now: () => now,
+                      library: true,
+                    })
+                  : undefined,
+              );
           const ok = await syncLibraryPage(
             locked,
             url,

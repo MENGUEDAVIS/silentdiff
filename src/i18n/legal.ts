@@ -7,7 +7,7 @@ export const HOSTED_SERVICE = {
   operator: "The Web Intelligence Lab",
   contact: "davis@neftransit.net",
   domain: "silentdiff.ndjanajerry.com",
-  revision: "2026-12-16",
+  revision: "2026-12-20",
 } as const;
 
 export const LEGAL_TITLES = {

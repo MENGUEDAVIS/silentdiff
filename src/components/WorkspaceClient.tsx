@@ -7,29 +7,33 @@ import { z } from "zod";
 import { ApiError, requestApi, problemMessage } from "@/components/api";
 import type { ChangeSummary } from "@/db/changes";
 import { renewalDate, type SubscriptionAction } from "@/domain/subscription";
-import { categoryName, statusName, displayDate } from "@/i18n/workspace";
+import { displayDate } from "@/i18n/workspace";
 import type { LiveSubscription } from "@/application/runtime-state";
 import type { UserProfile } from "@/application/user-auth-store";
+import settings from "./AccountSettings.module.css";
+import { WeeklyTipsSettings } from "./WeeklyTipsSettings";
+import { SettingsGroup } from "./SettingsGroup";
 import { GoogleButton } from "@/components/GoogleButton";
 import { InstallApp } from "@/components/InstallApp";
-import { readingEntry } from "@/i18n/before-you-agree-entry";
+import desk from "./ReadingDesk.module.css";
 import { DeleteAccount } from "@/components/DeleteAccount";
 import { LegalLinks } from "@/components/LegalLinks";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { RadarLogo } from "@/components/RadarLogo";
-import { CheckSchedule } from "@/components/CheckSchedule";
-import { CompanyLogo } from "@/components/CompanyLogo";
+import { WatchGallery, ChangeFeed } from "./WatchGallery";
 import { pendingLink, savePendingLink } from "@/components/pending-link";
+import shell from "./WorkspaceShell.module.css";
+import { QuickGuide, WorkspaceIcon } from "./QuickGuide";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { RadarDiscovery } from "@/components/RadarDiscovery";
-import {
-  cataloguePath,
-  directPath,
-  DOCUMENT_CATEGORIES,
-  discoveryCategories,
-  documentLink,
-} from "@/domain/discovery";
+import { directPath, discoveryCategories } from "@/domain/discovery";
 import { MESSAGES, type Locale } from "@/i18n/messages";
+import { ReadingPreferences } from "./ReadingPreferences";
+import { emptyProfile, type ReadingProfile } from "@/domain/reading-profile";
+import { ReadingSearch } from "@/app/[locale]/before-you-agree/ReadingTools";
+import type { recentReadings } from "@/application/supplied-reading";
+import { precisionCopy } from "@/i18n/reading-precision";
+
 import { ReadingVisit } from "@/components/ReadingVisit";
 import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
 
@@ -39,13 +43,21 @@ type TabKey =
 export function WorkspaceClient(props: {
   locale: Locale;
   initialProfile: UserProfile;
+  preferences?: ReadingProfile;
+  countryOptions?: readonly { value: string; label: string }[];
+  urlLimit?: number;
+  savedAnswers?: React.ReactNode;
+  recent?: ReturnType<typeof recentReadings>;
   initialSubscriptions: readonly LiveSubscription[];
   initialKillSwitch: boolean;
   defaultWindowDays: number;
   renderedAt: string;
   initialChanges: readonly ChangeSummary[];
   readingEnabled: boolean;
-  initialTab: "before-you-agree" | "watched" | "profile" | "changes";
+  initialTab: TabKey;
+  initialCompany?: string;
+  companyBrief?: React.ReactNode;
+  suggestedQuestion?: string;
   googleEnabled: boolean;
   demo: boolean;
   verification?: "queued" | "unavailable";
@@ -53,7 +65,12 @@ export function WorkspaceClient(props: {
   initialError?: string | null;
 }) {
   const isFr = props.locale === "fr";
-  const [tab, setTab] = useState<TabKey>(props.initialTab);
+  const tab = props.initialTab;
+  function setTab(next: TabKey) {
+    router.push(
+      `/${props.locale}/app${next === "watched" ? "" : "?tab=" + next}`,
+    );
+  }
   const {
     initialProfile: profile,
     initialSubscriptions: subs,
@@ -73,8 +90,6 @@ export function WorkspaceClient(props: {
   );
   const [posting, setPosting] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
-  const [filterQuery, setFilterQuery] = useState("");
-  const [filterCategory, setFilterCategory] = useState<string>("all");
 
   // Untouched preferences follow the server, including opt-outs from another tab.
   const [displayNameInput, setDisplayNameInput] = useState<string>();
@@ -251,39 +266,46 @@ export function WorkspaceClient(props: {
     });
   }
 
-  function saveProfile() {
+  function saveProfile(section: "account" | "alerts" | "security") {
     return perform(async () => {
-      if (newPassword && (newPassword.length < 8 || newPassword.length > 128))
+      if (
+        section === "security" &&
+        (newPassword.length < 8 || newPassword.length > 128)
+      )
         throw new ApiError("PASSWORD_TOO_SHORT");
       await requestApi(
         "/api/app/profile",
         z.object({ profile: z.object({ id: z.string() }) }),
         "PATCH",
         {
-          ...(displayNameInput !== undefined &&
+          ...(section === "account" &&
+          displayNameInput !== undefined &&
           displayNameInput.trim() !== profile.displayName
             ? { displayName: displayNameInput }
             : {}),
-          ...(alertLang && alertLang !== profile.alertLanguage
+          ...(section === "alerts" &&
+          alertLang &&
+          alertLang !== profile.alertLanguage
             ? { alertLanguage: alertLang }
             : {}),
-          ...(emailAlerts !== undefined &&
+          ...(section === "alerts" &&
+          emailAlerts !== undefined &&
           emailAlerts !== profile.emailAlertsEnabled
             ? { emailAlertsEnabled: emailAlerts }
             : {}),
-          ...(newPassword ? { currentPassword, newPassword } : {}),
+          ...(section === "security" ? { currentPassword, newPassword } : {}),
         },
       );
-      setDisplayNameInput(undefined);
-      setAlertLang(undefined);
-      setEmailAlerts(undefined);
-      setCurrentPassword("");
-      setNewPassword("");
-      setFeedback(
-        isFr
-          ? "Profil et préférences enregistrés."
-          : "Profile and preferences saved.",
-      );
+      if (section === "account") setDisplayNameInput(undefined);
+      if (section === "alerts") {
+        setAlertLang(undefined);
+        setEmailAlerts(undefined);
+      }
+      if (section === "security") {
+        setCurrentPassword("");
+        setNewPassword("");
+      }
+      setFeedback(isFr ? "Modifications enregistrées." : "Changes saved.");
     });
   }
 
@@ -291,7 +313,7 @@ export function WorkspaceClient(props: {
     { key: "watched", label: isFr ? "Mes suivis" : "My Watched Pages" },
     {
       key: "follow",
-      label: isFr ? "+ Suivre une entreprise" : "+ Follow a company",
+      label: isFr ? "Suivre une entreprise" : "Follow a company",
     },
     {
       key: "changes",
@@ -315,22 +337,30 @@ export function WorkspaceClient(props: {
   useEffect(() => {
     const active = navItems.find((i) => i.key === tab);
     if (active) {
-      const cleanLabel = active.label.replace(/^\+\s*/, "");
-      document.title = `${cleanLabel} | SilentDiff`;
+      document.title = `${active.label} | SilentDiff`;
     }
   }, [tab, isFr]);
 
-  const selectedSub = subs.find((s) => s.id === selectedSubId) ?? null;
-  const homepage =
-    selectedSub &&
-    !documentLink(selectedSub.sourceUrl) &&
-    URL.canParse(selectedSub.sourceUrl)
-      ? new URL(selectedSub.sourceUrl).hostname
-      : null;
-
+  const readingCopy = beforeYouAgreeCopy(props.locale);
+  const [preferences, setPreferences] = useState(
+    props.preferences ?? emptyProfile,
+  );
+  const preferencePanel = props.readingEnabled ? (
+    <ReadingPreferences
+      options={props.countryOptions ?? []}
+      profile={preferences}
+      save={setPreferences}
+      demo={props.demo}
+      locale={props.locale}
+    />
+  ) : null;
+  const details = precisionCopy[props.locale];
   return (
-    <div className="app-shell" lang={props.locale}>
-      <aside className="app-sidebar" aria-label="Workspace navigation">
+    <div className={`app-shell ${shell.shell}`} lang={props.locale}>
+      <aside
+        className="app-sidebar"
+        aria-label={isFr ? "Espace personnel" : "Workspace navigation"}
+      >
         <Link
           href={`/${props.locale}`}
           className="brand"
@@ -352,21 +382,9 @@ export function WorkspaceClient(props: {
                   setErrorMsg(null);
                 }}
                 aria-current={tab === item.key ? "page" : undefined}
-                style={{
-                  textAlign: "left",
-                  border: 0,
-                  background:
-                    tab === item.key ? "var(--accent-soft)" : "transparent",
-                  color:
-                    tab === item.key
-                      ? "var(--accent-text)"
-                      : "var(--text-secondary)",
-                  fontWeight: tab === item.key ? 600 : 500,
-                  padding: "9px 12px",
-                  borderRadius: 10,
-                  cursor: "pointer",
-                }}
+                className={shell.item}
               >
+                <WorkspaceIcon name={item.key} />
                 {item.label}
               </button>
             ))}
@@ -406,15 +424,7 @@ export function WorkspaceClient(props: {
       <div>
         <header className="app-topbar">
           <strong>{navItems.find((i) => i.key === tab)?.label}</strong>
-          <div
-            className="workspace-topbar-actions"
-            style={{
-              display: "flex",
-              gap: 8,
-              alignItems: "center",
-              flexWrap: "wrap",
-            }}
-          >
+          <div className={`workspace-topbar-actions ${shell.actions}`}>
             <ThemeToggle locale={props.locale} />
             <button
               type="button"
@@ -423,10 +433,11 @@ export function WorkspaceClient(props: {
                 setFeedback(null);
                 setErrorMsg(null);
               }}
-              className="btn-pill btn-accent"
-              style={{ padding: "7px 14px", fontSize: "0.8125rem" }}
+              className={`btn-pill btn-accent ${shell.add}`}
+              aria-label={isFr ? "Suivre une entreprise" : "Follow a company"}
             >
-              {isFr ? "+ Suivre une entreprise" : "+ Follow a company"}
+              <WorkspaceIcon name="follow" />
+              <span>{isFr ? "Suivre une entreprise" : "Follow a company"}</span>
             </button>
           </div>
         </header>
@@ -536,557 +547,99 @@ export function WorkspaceClient(props: {
           )}
 
           {props.readingEnabled && tab === "before-you-agree" && (
-            <section className="workspace-reading">
+            <section className={`workspace-reading ${desk.container}`}>
               <ReadingVisit />
               <h1>
                 {isFr
-                  ? "Que voulez-vous savoir avant d’accepter ?"
-                  : "What would you like to know before you agree?"}
+                  ? "Que voulez-vous vérifier avant d’accepter ?"
+                  : "What would you like to check before you agree?"}
               </h1>
-              <p>
-                {isFr
-                  ? "Cherchez un service ou collez un lien public. Vous pourrez choisir les documents et poser votre question sans activer de suivi."
-                  : "Find a service or paste a public link. Choose the documents and ask your question without starting a watch."}
-              </p>
-              <form
-                role="search"
-                method="get"
-                action={`/${props.locale}/before-you-agree`}
-              >
-                <label htmlFor="workspace-reading">
-                  {beforeYouAgreeCopy(props.locale).searchLabel}
-                </label>
-                <input
-                  className="domain-input"
-                  id="workspace-reading"
-                  required
-                  name="q"
-                  placeholder="Salesforce, WhatsApp, https://…"
-                  autoComplete="off"
-                />
-                <button type="submit" className="btn-pill btn-accent">
-                  {beforeYouAgreeCopy(props.locale).searchSubmit}
-                </button>
-              </form>
-              <Link href={`/${props.locale}/before-you-agree/salesforce`}>
-                {readingEntry[props.locale].merchant} →
-              </Link>
-              <Link href={`/${props.locale}/before-you-agree/whatsapp.com`}>
-                {isFr
-                  ? "Que fait WhatsApp de mes discussions ?"
-                  : "What does WhatsApp do with my chats?"}{" "}
-                →
-              </Link>
+              <ReadingSearch
+                workspace
+                profile={preferences}
+                locale={props.locale}
+                key={props.suggestedQuestion}
+                query={props.suggestedQuestion ?? ""}
+                limit={props.urlLimit}
+                label={readingCopy.searchLabel}
+                placeholder={readingCopy.searchPlaceholder}
+                submit={readingCopy.searchSubmit}
+                services={[
+                  ...new Set(
+                    subs
+                      .filter(
+                        (s) => s.status === "active" || s.status === "expiring",
+                      )
+                      .map((s) => s.domain),
+                  ),
+                ]}
+              />
+              {preferencePanel}
+              {props.savedAnswers}
+              {props.recent?.length ? (
+                <section className="bya-recents">
+                  <h2>{details.recent}</h2>
+                  <small>{details.temporary}</small>
+                  {props.recent.map((item) => (
+                    <Link
+                      className="bya-service-choice"
+                      key={item.id}
+                      href={`/${props.locale}/before-you-agree/lecture?reading=${item.id}`}
+                    >
+                      <strong>{item.domain}</strong>
+                      <span>
+                        {item.pending ? details.pending : date(item.createdAt)}
+                      </span>
+                      {item.asked ??
+                        (item.question
+                          ? readingCopy.questions[item.question]
+                          : undefined)}
+                    </Link>
+                  ))}
+                </section>
+              ) : null}
             </section>
           )}
           {tab === "watched" && (
-            <div className="step-anim">
-              <div className="kpi-strip">
-                <div className="kpi-cell">
-                  <div
-                    style={{
-                      fontSize: "0.8125rem",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    {isFr ? "Pages suivies" : "Watched pages"}
-                  </div>
-                  <div
-                    className="mono"
-                    style={{ fontSize: "1.5rem", fontWeight: 700 }}
-                  >
-                    {subs.length}
-                  </div>
-                </div>
-                <div className="kpi-cell">
-                  <div
-                    style={{
-                      fontSize: "0.8125rem",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    {isFr ? "Actives" : "Active"}
-                  </div>
-                  <div
-                    className="mono"
-                    style={{
-                      fontSize: "1.5rem",
-                      fontWeight: 700,
-                      color: "var(--accent-text)",
-                    }}
-                  >
-                    {
-                      subs.filter(
-                        (s) =>
-                          !killSwitch &&
-                          (s.status === "active" || s.status === "expiring") &&
-                          s.monitoringStatus !== "paused",
-                      ).length
-                    }
-                  </div>
-                </div>
-                <div className="kpi-cell">
-                  <div
-                    style={{
-                      fontSize: "0.8125rem",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    {isFr ? "En pause" : "Paused"}
-                  </div>
-                  <div
-                    className="mono"
-                    style={{ fontSize: "1.5rem", fontWeight: 700 }}
-                  >
-                    {
-                      subs.filter(
-                        (s) =>
-                          killSwitch ||
-                          s.status === "paused" ||
-                          s.monitoringStatus === "paused",
-                      ).length
-                    }
-                  </div>
-                </div>
-                <div className="kpi-cell">
-                  <div
-                    style={{
-                      fontSize: "0.8125rem",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    {isFr ? "Alertes email" : "Email alerts"}
-                  </div>
-                  <div style={{ fontSize: "1rem", fontWeight: 700 }}>
-                    {props.demo
+            <WatchGallery
+              key={props.initialCompany}
+              company={props.initialCompany}
+              companyBrief={props.companyBrief}
+              readingEnabled={props.readingEnabled}
+              locale={props.locale}
+              watches={subs}
+              changes={changes}
+              country={preferences.country}
+              demo={props.demo}
+              alerts={
+                props.demo
+                  ? isFr
+                    ? "Simulation"
+                    : "Simulated"
+                  : needsVerification
+                    ? isFr
+                      ? "À confirmer"
+                      : "Unverified"
+                    : profile.emailAlertsEnabled
                       ? isFr
-                        ? "Simulation"
-                        : "Simulated"
-                      : needsVerification
-                        ? isFr
-                          ? "À confirmer"
-                          : "Unverified"
-                        : profile.emailAlertsEnabled
-                          ? isFr
-                            ? "Activées"
-                            : "Enabled"
-                          : isFr
-                            ? "Désactivées"
-                            : "Paused"}
-                  </div>
-                </div>
-              </div>
-
-              {subs.length === 0 ? (
-                <div
-                  style={{
-                    background: "var(--bg-surface)",
-                    border: "1px dashed var(--border-strong)",
-                    borderRadius: 16,
-                    padding: "36px 28px",
-                    textAlign: "center",
-                  }}
-                >
-                  <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
-                    {isFr
-                      ? "Vous ne suivez encore aucune entreprise"
-                      : "You are not following any companies yet"}
-                  </h2>
-                  <p
-                    style={{
-                      margin: "0 auto 20px",
-                      maxWidth: 480,
-                      color: "var(--text-secondary)",
-                      fontSize: "0.9375rem",
-                    }}
-                  >
-                    {isFr
-                      ? "Entrez le domaine d’une entreprise pour retrouver ses CGU, sa politique de confidentialité ou ses tarifs. Vous pourrez choisir les pages à suivre."
-                      : "Enter a company’s domain to find its terms, privacy policy or pricing. You can choose which pages to monitor."}
-                  </p>
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 10,
-                      justifyContent: "center",
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setTab("follow")}
-                      className="btn-pill btn-accent"
-                    >
-                      {isFr
-                        ? "+ Suivre ma première entreprise"
-                        : "+ Follow my first company"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTab("guide")}
-                      className="btn-pill btn-outline"
-                    >
-                      {isFr ? "Voir le guide rapide" : "Read quick guide"}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 12,
-                      flexWrap: "wrap",
-                      marginBottom: 12,
-                    }}
-                  >
-                    <h2 style={{ fontSize: "1.125rem", margin: 0 }}>
-                      {isFr
-                        ? "Entreprises et pages que vous suivez"
-                        : "Companies & pages you follow"}
-                    </h2>
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: 8,
-                        flexWrap: "wrap",
-                        flex: "1 1 260px",
-                        justifyContent: "flex-end",
-                      }}
-                    >
-                      <input
-                        type="search"
-                        aria-label={
-                          isFr
-                            ? "Filtrer par nom ou URL"
-                            : "Filter by name or URL"
-                        }
-                        value={filterQuery}
-                        onChange={(e) => setFilterQuery(e.target.value)}
-                        placeholder={
-                          isFr
-                            ? "Filtrer par nom ou URL..."
-                            : "Filter by name or URL..."
-                        }
-                        className="domain-input"
-                        style={{
-                          maxWidth: 220,
-                          padding: "7px 12px",
-                          fontSize: "0.8125rem",
-                        }}
-                      />
-                      <select
-                        aria-label={
-                          isFr ? "Filtrer par catégorie" : "Filter by category"
-                        }
-                        value={filterCategory}
-                        onChange={(e) => setFilterCategory(e.target.value)}
-                        className="domain-input"
-                        style={{
-                          maxWidth: 150,
-                          padding: "7px 10px",
-                          fontSize: "0.8125rem",
-                        }}
-                      >
-                        <option value="all">
-                          {isFr ? "Toutes catégories" : "All categories"}
-                        </option>
-                        {DOCUMENT_CATEGORIES.map((value) => (
-                          <option key={value} value={value}>
-                            {categoryName(value, props.locale)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div style={{ borderTop: "1px solid var(--border-default)" }}>
-                    {subs
-                      .filter((s) => {
-                        const q = filterQuery.trim().toLowerCase();
-                        const matchQ =
-                          !q ||
-                          s.companyName.toLowerCase().includes(q) ||
-                          s.documentTitle.toLowerCase().includes(q) ||
-                          s.sourceUrl.toLowerCase().includes(q);
-                        const matchCat =
-                          filterCategory === "all" ||
-                          s.category === filterCategory;
-                        return matchQ && matchCat;
-                      })
-                      .map((s) => (
-                        <div
-                          key={s.id}
-                          style={{
-                            padding: "16px 0",
-                            borderBottom: "1px solid var(--border-hairline)",
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 12,
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: 12,
-                            }}
-                          >
-                            <CompanyLogo icon={s} name={s.companyName} />
-                            <div className="watch-info">
-                              <strong>
-                                {s.companyName} · {s.documentTitle}
-                              </strong>{" "}
-                              <span className="badge badge-blue">
-                                {categoryName(s.category, props.locale)}
-                              </span>{" "}
-                              <span
-                                className={`badge ${s.status === "active" ? "badge-ok" : "badge-warn"}`}
-                              >
-                                {statusName(s.status, props.locale)}
-                              </span>
-                              {s.monitoringStatus === "paused" &&
-                              s.status !== "paused" ? (
-                                <span className="badge badge-warn">
-                                  {isFr
-                                    ? "Veille en pause"
-                                    : "Monitoring paused"}
-                                </span>
-                              ) : null}
-                              <div
-                                className="mono"
-                                style={{
-                                  fontSize: "0.75rem",
-                                  color: "var(--text-muted)",
-                                  marginTop: 2,
-                                }}
-                              >
-                                {s.sourceUrl} · {isFr ? "Fin" : "Ends"}{" "}
-                                {date(s.expiresAt)}
-                                {!props.demo && (
-                                  <CheckSchedule
-                                    watch={s}
-                                    locale={props.locale}
-                                    renderedAt={props.renderedAt}
-                                    disabled={killSwitch || needsVerification}
-                                  />
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <div
-                            style={{
-                              display: "flex",
-                              gap: 8,
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            <button
-                              type="button"
-                              disabled={
-                                blocked ||
-                                s.monitoringStatus === "paused" ||
-                                !["active", "expiring"].includes(s.status)
-                              }
-                              onClick={() => checkNow(s.id)}
-                              className="btn-pill btn-outline"
-                              style={{
-                                padding: "6px 12px",
-                                fontSize: "0.8125rem",
-                              }}
-                            >
-                              {checkingId === s.id
-                                ? isFr
-                                  ? "Vérification..."
-                                  : "Checking..."
-                                : isFr
-                                  ? "Vérifier maintenant"
-                                  : "Check now"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSelectedSubId(
-                                  selectedSubId === s.id ? null : s.id,
-                                )
-                              }
-                              className="btn-pill btn-outline"
-                              style={{
-                                padding: "6px 12px",
-                                fontSize: "0.8125rem",
-                              }}
-                            >
-                              {selectedSubId === s.id
-                                ? isFr
-                                  ? "Fermer détails"
-                                  : "Hide details"
-                                : isFr
-                                  ? "Inspecter"
-                                  : "Inspect"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={blocked}
-                              onClick={() => mutateSub(s.id, "renew")}
-                              className="btn-pill btn-accent"
-                              style={{
-                                padding: "6px 12px",
-                                fontSize: "0.8125rem",
-                              }}
-                            >
-                              {isFr
-                                ? `Renouveler jusqu’au ${renewal(s)}`
-                                : `Renew until ${renewal(s)}`}
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-
-                  {selectedSub ? (
-                    <div
-                      style={{
-                        marginTop: 20,
-                        background: "var(--bg-surface)",
-                        border: "1px solid var(--border-default)",
-                        borderRadius: 14,
-                        padding: 20,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 12,
-                          flexWrap: "wrap",
-                          marginBottom: 12,
-                        }}
-                      >
-                        <div>
-                          <h3 style={{ margin: 0, fontSize: "1.0625rem" }}>
-                            {selectedSub.companyName} ·{" "}
-                            {selectedSub.documentTitle}
-                          </h3>
-                          <div
-                            className="mono"
-                            style={{
-                              fontSize: "0.75rem",
-                              color: "var(--text-muted)",
-                            }}
-                          >
-                            {selectedSub.sourceUrl}
-                          </div>
-                        </div>
-                        <div
-                          style={{ display: "flex", gap: 6, flexWrap: "wrap" }}
-                        >
-                          <span
-                            className={`badge ${selectedSub.status === "active" ? "badge-ok" : "badge-warn"}`}
-                          >
-                            {statusName(selectedSub.status, props.locale)}
-                          </span>
-                          {selectedSub.monitoringStatus === "paused" ? (
-                            <span className="badge badge-warn">
-                              {isFr ? "Veille en pause" : "Monitoring paused"}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <div
-                        style={{
-                          fontSize: "0.875rem",
-                          color: "var(--text-secondary)",
-                          marginBottom: 16,
-                        }}
-                      >
-                        {isFr ? "Fin du suivi" : "Monitoring ends"} ·{" "}
-                        {date(selectedSub.expiresAt)}
-                        {!props.demo && (
-                          <CheckSchedule
-                            watch={selectedSub}
-                            locale={props.locale}
-                            renderedAt={props.renderedAt}
-                            disabled={killSwitch || needsVerification}
-                          />
-                        )}
-                      </div>
-                      {homepage && (
-                        <p className="notice-inline">
-                          {isFr
-                            ? "Ce suivi vérifie uniquement la page d’accueil. Si les CGU sont sur une autre page, ajoutez un suivi pour cette page."
-                            : "This monitor checks the homepage only. If the terms are on a separate page, add a monitor for that page."}{" "}
-                          <Link
-                            href={cataloguePath(props.locale, homepage, [
-                              "tos",
-                            ])}
-                            prefetch={false}
-                            style={{ textDecoration: "underline" }}
-                          >
-                            {isFr ? "Rechercher les CGU" : "Find the terms"}
-                          </Link>
-                        </p>
-                      )}
-
-                      <div
-                        style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
-                      >
-                        <a
-                          href={selectedSub.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-pill btn-outline"
-                          style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
-                        >
-                          {isFr
-                            ? "Ouvrir la page officielle ↗"
-                            : "Open official page ↗"}
-                        </a>
-                        <button
-                          type="button"
-                          disabled={
-                            busy ||
-                            selectedSub.status === "expired" ||
-                            (selectedSub.status === "paused" && blocked)
-                          }
-                          onClick={() =>
-                            mutateSub(
-                              selectedSub.id,
-                              selectedSub.status === "paused"
-                                ? "resume"
-                                : "pause",
-                            )
-                          }
-                          className="btn-pill btn-outline"
-                          style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
-                        >
-                          {selectedSub.status === "paused"
-                            ? isFr
-                              ? "Reprendre la veille"
-                              : "Resume"
-                            : isFr
-                              ? "Mettre en pause"
-                              : "Pause"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => mutateSub(selectedSub.id, "cancel")}
-                          className="btn-pill btn-outline"
-                          style={{ padding: "6px 12px", fontSize: "0.8125rem" }}
-                        >
-                          {isFr ? "Arrêter de suivre" : "Unfollow"}
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-                </>
-              )}
-            </div>
+                        ? "Activées"
+                        : "Enabled"
+                      : isFr
+                        ? "Désactivées"
+                        : "Paused"
+              }
+              renderedAt={props.renderedAt}
+              disabled={killSwitch || needsVerification}
+              busy={busy}
+              checkingId={checkingId}
+              selectedId={selectedSubId}
+              inspect={setSelectedSubId}
+              check={checkNow}
+              mutate={mutateSub}
+              renewal={renewal}
+              follow={() => setTab("follow")}
+              guide={() => setTab("guide")}
+            />
           )}
 
           <div hidden={tab !== "follow"} className="step-anim">
@@ -1125,409 +678,321 @@ export function WorkspaceClient(props: {
           </div>
 
           {tab === "changes" && (
-            <div className="step-anim">
-              <h2 style={{ margin: "0 0 8px", fontSize: "1.125rem" }}>
-                {isFr ? "Changements détectés" : "Detected changes"}
-              </h2>
-              <p
-                style={{
-                  margin: "0 0 18px",
-                  color: "var(--text-secondary)",
-                  fontSize: "0.875rem",
-                }}
-              >
-                {isFr
-                  ? "Les modifications détectées sur vos pages suivies apparaissent ici avec un comparateur ligne par ligne."
-                  : "Changes detected on your watched pages appear here with a line-by-line diff viewer."}
-              </p>
-
-              {props.demo ? (
-                <Link
-                  href={`/${props.locale}/app/changes/northstar-pricing-v2`}
-                  className="btn-pill btn-outline"
-                >
-                  {isFr
-                    ? "Voir un exemple simulé · Northstar Cloud →"
-                    : "View sample change · Northstar Cloud →"}
-                </Link>
-              ) : changes.length === 0 ? (
-                <p className="notice-inline">
-                  {isFr
-                    ? "Aucun changement détecté pour vos suivis."
-                    : "No changes detected for your monitored pages."}
-                </p>
-              ) : (
-                changes.map((change) => (
-                  <article
-                    key={change.id}
-                    style={{
-                      padding: "16px 0",
-                      borderTop: "1px solid var(--border-default)",
-                      overflowWrap: "anywhere",
-                    }}
-                  >
-                    <h3 style={{ fontSize: "1rem", margin: "0 0 6px" }}>
-                      <Link href={`/${props.locale}/app/changes/${change.id}`}>
-                        {change.companyName} · {change.documentTitle} →
-                      </Link>
-                    </h3>
-                    {change.summary && (
-                      <p className="change-brief">{change.summary}</p>
-                    )}
-                    <time dateTime={change.detectedAt}>
-                      {date(change.detectedAt)}
-                    </time>{" "}
-                    ·{" "}
-                    <strong>
-                      +{change.addedCount} / −{change.removedCount}
-                    </strong>
-                    <div
-                      style={{
-                        fontSize: "0.875rem",
-                        color: "var(--text-secondary)",
-                        marginTop: 4,
-                      }}
-                    >
-                      {change.sourceUrl}
-                    </div>
-                  </article>
-                ))
-              )}
-            </div>
+            <ChangeFeed
+              locale={props.locale}
+              country={preferences.country}
+              changes={changes}
+              demo={props.demo}
+            />
           )}
 
           {tab === "guide" && (
-            <div className="step-anim" style={{ maxWidth: 640 }}>
-              <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
-                {isFr ? "Guide rapide d'utilisation" : "Quick User Guide"}
-              </h2>
-
-              <div style={{ display: "grid", gap: 14 }}>
-                {[
-                  {
-                    step: "1",
-                    title: isFr
-                      ? "Trouvez les documents du site"
-                      : "Find the site’s documents",
-                    body: isFr
-                      ? "Dans « Suivre une entreprise », saisissez le domaine et choisissez jusqu’à deux thèmes. Vérifiez les pages proposées avant de confirmer. Si vous connaissez déjà le lien exact, vous pouvez aussi le coller."
-                      : "Under Follow a company, enter a domain and pick up to two topics. Review the suggested pages before confirming. You can also paste an exact document link.",
-                  },
-                  {
-                    step: "2",
-                    title: isFr ? "Vérifications quotidiennes" : "Daily checks",
-                    body: isFr
-                      ? `Chaque suivi dure ${props.defaultWindowDays} jours. Renouvelez-le dans « Mes suivis » pour prolonger sa durée.`
-                      : `Each monitor runs for ${props.defaultWindowDays} days. Renew it under My Watched Pages to extend it.`,
-                  },
-                  {
-                    step: "3",
-                    title: isFr
-                      ? "Consultez les changements"
-                      : "Review changes",
-                    body: isFr
-                      ? "Comparez les versions dans « Changements détectés ». Activez les alertes par e-mail dans votre profil pour recevoir les passages modifiés."
-                      : "Compare versions under Detected Changes. Enable email alerts in your profile to receive the changed excerpts.",
-                  },
-                ].map((item) => (
-                  <div
-                    key={item.step}
-                    style={{
-                      background: "var(--bg-surface)",
-                      border: "1px solid var(--border-default)",
-                      borderRadius: 12,
-                      padding: 18,
-                      display: "flex",
-                      gap: 14,
-                    }}
-                  >
-                    <div
-                      className="mono"
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: "50%",
-                        background: "var(--accent-soft)",
-                        color: "var(--accent-text)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        fontWeight: 700,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {item.step}
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                        {item.title}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: "0.875rem",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {item.body}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <QuickGuide
+              locale={props.locale}
+              days={props.defaultWindowDays}
+              readingEnabled={props.readingEnabled}
+              visit={(next) => {
+                setTab(next);
+                setFeedback(null);
+                setErrorMsg(null);
+              }}
+            />
           )}
 
           {tab === "profile" && (
-            <div className="step-anim workspace-profile">
-              <h2 style={{ margin: "0 0 8px", fontSize: "1.125rem" }}>
-                {isFr ? "Profil et alertes" : "Profile and alerts"}
-              </h2>
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  fontSize: "0.875rem",
-                  margin: "0 0 18px",
-                }}
-              >
-                {isFr
-                  ? "Gérez votre identité, votre langue d'alerte et votre mot de passe."
-                  : "Manage your display name, alert language, and password."}
-              </p>
-
-              <div className="profile-fields">
-                {props.googleEnabled && (
-                  <div style={{ display: "grid", gap: 10 }}>
-                    {profile.googleLinked ? (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 10,
-                        }}
-                      >
-                        {profile.googlePictureUrl && (
-                          <img
-                            src={profile.googlePictureUrl}
-                            width={36}
-                            height={36}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            style={{ borderRadius: "50%" }}
-                          />
-                        )}
-                        <strong>
-                          {isFr
-                            ? "Compte Google associé"
-                            : "Google account linked"}
-                        </strong>
-                      </div>
+            <div className={`step-anim ${settings.settings}`}>
+              <header className={settings.identity}>
+                <span className={settings.avatar} aria-hidden="true">
+                  {profile.googleLinked && profile.googlePictureUrl ? (
+                    <img
+                      src={profile.googlePictureUrl}
+                      width={72}
+                      height={72}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    (profile.displayName || profile.email)
+                      .trim()
+                      .split(/\s+/u)
+                      .slice(0, 2)
+                      .map((word) => Array.from(word)[0])
+                      .join("")
+                      .toLocaleUpperCase(props.locale)
+                  )}
+                </span>
+                <div>
+                  <h1>
+                    {profile.displayName ||
+                      (isFr ? "Mon compte" : "My account")}
+                  </h1>
+                  <p>{profile.email}</p>
+                </div>
+              </header>
+              <div className={settings.groups}>
+                <SettingsGroup
+                  kind="account"
+                  title={isFr ? "Mon compte" : "My account"}
+                >
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveProfile("account");
+                    }}
+                  >
+                    <div className={settings.pair}>
+                      <label>
+                        {isFr ? "Nom affiché" : "Display name"}
+                        <input
+                          id="usr-name"
+                          required
+                          type="text"
+                          autoComplete="nickname"
+                          maxLength={80}
+                          value={displayNameInput ?? profile.displayName}
+                          onChange={(e) => setDisplayNameInput(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        {isFr ? "Adresse e-mail" : "Email address"}
+                        <input
+                          id="usr-email-ro"
+                          type="email"
+                          value={profile.email}
+                          readOnly
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="submit"
+                      className="btn-pill btn-accent"
+                      disabled={
+                        busy ||
+                        !displayNameInput?.trim() ||
+                        displayNameInput.trim() === profile.displayName
+                      }
+                    >
+                      {isFr ? "Enregistrer mon nom" : "Save name"}
+                    </button>
+                  </form>
+                  {props.googleEnabled &&
+                    (profile.googleLinked ? (
+                      <strong>
+                        {isFr
+                          ? "Compte Google associé"
+                          : "Google account linked"}
+                      </strong>
                     ) : needsVerification ? (
-                      <p className="notice-inline">
+                      <p>
                         {isFr
                           ? "Confirmez votre adresse e-mail avant d’associer Google."
                           : "Verify your email before linking Google."}
                       </p>
                     ) : (
                       <>
-                        <p className="notice-inline">
+                        <p>
                           {isFr
-                            ? "Pour associer Google à ce profil, choisissez le compte qui utilise la même adresse e-mail."
-                            : "To link Google to this profile, choose the account with the same email address."}
+                            ? "Pour associer Google, choisissez le compte qui utilise la même adresse e-mail."
+                            : "To link Google, choose the account with the same email address."}
                         </p>
                         <GoogleButton locale={props.locale} mode="link" />
                       </>
-                    )}
-                  </div>
+                    ))}
+                </SettingsGroup>
+                {props.readingEnabled && (
+                  <ReadingPreferences
+                    settings
+                    options={props.countryOptions ?? []}
+                    profile={preferences}
+                    save={setPreferences}
+                    demo={props.demo}
+                    locale={props.locale}
+                  />
                 )}
-                <div>
-                  <label
-                    htmlFor="usr-email-ro"
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      fontSize: "0.875rem",
-                      marginBottom: 4,
-                    }}
-                  >
-                    Email
-                  </label>
-                  <input
-                    id="usr-email-ro"
-                    type="email"
-                    value={profile.email}
-                    disabled
-                    className="domain-input"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="usr-name"
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      fontSize: "0.875rem",
-                      marginBottom: 4,
-                    }}
-                  >
-                    {isFr ? "Nom d'affichage" : "Display name"}
-                  </label>
-                  <input
-                    id="usr-name"
-                    type="text"
-                    maxLength={80}
-                    value={displayNameInput ?? profile.displayName}
-                    onChange={(e) => setDisplayNameInput(e.target.value)}
-                    className="domain-input"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="usr-lang"
-                    style={{
-                      display: "block",
-                      fontWeight: 600,
-                      fontSize: "0.875rem",
-                      marginBottom: 4,
-                    }}
-                  >
-                    {isFr ? "Langue des alertes email" : "Email alert language"}
-                  </label>
-                  <select
-                    id="usr-lang"
-                    value={alertLang ?? profile.alertLanguage}
-                    onChange={(e) =>
-                      setAlertLang(e.target.value === "fr" ? "fr" : "en")
-                    }
-                    className="domain-input"
-                  >
-                    <option value="fr">Français</option>
-                    <option value="en">English</option>
-                  </select>
-                </div>
-
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    fontSize: "0.9375rem",
-                    cursor: "pointer",
-                  }}
+                <SettingsGroup
+                  kind="alerts"
+                  title={isFr ? "Alertes par e-mail" : "Email alerts"}
+                  value={
+                    profile.emailAlertsEnabled
+                      ? props.demo
+                        ? isFr
+                          ? "Simulation"
+                          : "Simulated"
+                        : isFr
+                          ? "Activées"
+                          : "On"
+                      : isFr
+                        ? "Désactivées"
+                        : "Off"
+                  }
                 >
-                  <input
-                    type="checkbox"
-                    checked={emailAlerts ?? profile.emailAlertsEnabled}
-                    onChange={(e) => setEmailAlerts(e.target.checked)}
-                  />
-                  <span>
-                    {isFr
-                      ? "Recevoir les changements et les échecs répétés de vérification par e-mail"
-                      : "Email me about changes and repeated check failures"}
-                  </span>
-                </label>
-
-                {!props.demo && !needsVerification && (
-                  <div className="email-test">
-                    <button
-                      className="btn-pill btn-outline"
-                      type="button"
-                      disabled={busy}
-                      onClick={testAlert}
-                    >
-                      {isFr ? "Envoyer un e-mail de test" : "Send a test email"}
-                    </button>
-                    <p>
-                      {isFr
-                        ? "Un message à votre adresse vérifiée, sans modifier vos préférences. Un test toutes les dix minutes."
-                        : "One message to your verified address, with no change to your preferences. One test every ten minutes."}
-                    </p>
-                  </div>
-                )}
-                {profile.hasPassword === false ? (
-                  <Link href={`/${props.locale}/forgot-password`}>
-                    {isFr
-                      ? "Définir un mot de passe par e-mail"
-                      : "Set a password by email"}
-                  </Link>
-                ) : (
-                  <div
-                    style={{
-                      borderTop: "1px solid var(--border-hairline)",
-                      paddingTop: 14,
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void saveProfile("alerts");
                     }}
                   >
-                    <div
-                      style={{
-                        fontWeight: 600,
-                        fontSize: "0.9375rem",
-                        marginBottom: 10,
+                    <label className="bya-check">
+                      <input
+                        type="checkbox"
+                        checked={emailAlerts ?? profile.emailAlertsEnabled}
+                        onChange={(e) => setEmailAlerts(e.target.checked)}
+                      />
+                      {isFr
+                        ? "Me prévenir en cas de changement ou d’échecs répétés des vérifications"
+                        : "Email me about changes and repeated check failures"}
+                    </label>
+                    {preferences.country && (
+                      <p>
+                        {isFr
+                          ? "Les changements réservés à un autre territoire restent dans votre historique, sans alerte par e-mail."
+                          : "Changes limited to another territory stay in your history without an email alert."}
+                      </p>
+                    )}
+                    <label>
+                      {isFr ? "Langue des alertes" : "Alert language"}
+                      <select
+                        id="usr-lang"
+                        value={alertLang ?? profile.alertLanguage}
+                        onChange={(e) =>
+                          setAlertLang(e.target.value === "fr" ? "fr" : "en")
+                        }
+                      >
+                        <option value="fr">Français</option>
+                        <option value="en">English</option>
+                      </select>
+                    </label>
+                    <button
+                      className="btn-pill btn-accent"
+                      type="submit"
+                      disabled={
+                        busy ||
+                        ((emailAlerts ?? profile.emailAlertsEnabled) ===
+                          profile.emailAlertsEnabled &&
+                          (alertLang ?? profile.alertLanguage) ===
+                            profile.alertLanguage)
+                      }
+                    >
+                      {isFr ? "Enregistrer les alertes" : "Save alerts"}
+                    </button>
+                  </form>
+                  {!props.demo && !needsVerification && (
+                    <>
+                      <p>
+                        {isFr
+                          ? "Vous pouvez envoyer un test à votre adresse vérifiée toutes les dix minutes."
+                          : "You can send a test to your verified address every ten minutes."}
+                      </p>
+                      <button
+                        className="btn-pill btn-outline"
+                        type="button"
+                        disabled={busy}
+                        onClick={testAlert}
+                      >
+                        {isFr
+                          ? "Envoyer un e-mail de test"
+                          : "Send a test email"}
+                      </button>
+                    </>
+                  )}
+                </SettingsGroup>
+                <WeeklyTipsSettings locale={props.locale} />
+                <SettingsGroup
+                  kind="security"
+                  title={isFr ? "Sécurité" : "Security"}
+                >
+                  {profile.hasPassword === false ? (
+                    <Link
+                      className="btn-pill btn-outline"
+                      href={`/${props.locale}/forgot-password`}
+                    >
+                      {isFr
+                        ? "Définir un mot de passe par e-mail"
+                        : "Set a password by email"}
+                    </Link>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void saveProfile("security");
                       }}
                     >
-                      {isFr ? "Changer mon mot de passe" : "Change password"}
-                    </div>
-                    <small>
-                      {isFr
-                        ? "Le nouveau mot de passe doit comporter au moins 8 caractères."
-                        : "Use at least 8 characters for your new password."}
-                    </small>
-                    <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
-                      <input
-                        type="password"
-                        placeholder={
-                          isFr ? "Mot de passe actuel" : "Current password"
-                        }
-                        autoComplete="current-password"
-                        maxLength={128}
-                        aria-label={
-                          isFr ? "Mot de passe actuel" : "Current password"
-                        }
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        className="domain-input"
-                      />
-                      <input
-                        type="password"
-                        placeholder={
-                          isFr
-                            ? "Nouveau mot de passe"
-                            : "New password (min. 8 chars)"
-                        }
-                        autoComplete="new-password"
-                        minLength={8}
-                        maxLength={128}
-                        aria-label={
-                          isFr ? "Nouveau mot de passe" : "New password"
-                        }
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="domain-input"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={saveProfile}
-                  className="btn-pill btn-accent"
-                  style={{ width: "fit-content" }}
+                      <div className={settings.pair}>
+                        <label>
+                          {isFr ? "Mot de passe actuel" : "Current password"}
+                          <input
+                            type="password"
+                            autoComplete="current-password"
+                            required
+                            maxLength={128}
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          {isFr ? "Nouveau mot de passe" : "New password"}
+                          <input
+                            type="password"
+                            required
+                            autoComplete="new-password"
+                            minLength={8}
+                            maxLength={128}
+                            aria-describedby="password-hint"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <p id="password-hint">
+                        {isFr
+                          ? "Choisissez au moins 8 caractères."
+                          : "Choose at least 8 characters."}
+                      </p>
+                      <button
+                        className="btn-pill btn-accent"
+                        type="submit"
+                        disabled={busy}
+                      >
+                        {isFr ? "Changer mon mot de passe" : "Change password"}
+                      </button>
+                    </form>
+                  )}
+                </SettingsGroup>
+                <SettingsGroup
+                  kind="privacy"
+                  title={
+                    isFr ? "Données et confidentialité" : "Data and privacy"
+                  }
                 >
-                  {isFr ? "Enregistrer mon profil" : "Save profile"}
-                </button>
-                <InstallApp locale={props.locale} />
-                {!props.demo && (
-                  <DeleteAccount
-                    key={profile.id}
-                    locale={props.locale}
-                    email={profile.email}
-                    disabled={busy}
-                  />
-                )}
-                <LegalLinks locale={props.locale} />
+                  <p>
+                    {isFr
+                      ? "Gardez une copie de vos données de compte au format JSON."
+                      : "Keep a copy of your account data in JSON format."}
+                  </p>
+                  <a
+                    href="/api/app/account/export"
+                    download
+                    className="btn-pill btn-outline"
+                  >
+                    {isFr ? "Télécharger mes données" : "Download my data"}
+                  </a>
+                  {!props.demo && (
+                    <DeleteAccount
+                      key={profile.id}
+                      locale={props.locale}
+                      email={profile.email}
+                      disabled={busy}
+                    />
+                  )}
+                </SettingsGroup>
+                <SettingsGroup
+                  kind="install"
+                  title={isFr ? "Installer SilentDiff" : "Install SilentDiff"}
+                >
+                  <InstallApp locale={props.locale} />
+                </SettingsGroup>
               </div>
+              <LegalLinks locale={props.locale} />
             </div>
           )}
         </main>

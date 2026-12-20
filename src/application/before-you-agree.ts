@@ -357,3 +357,54 @@ export function reviewFeedback(input: {
 export function resetFeedbackLimits(): void {
   feedbackBuckets.clear();
 }
+
+export function serviceName(value: string) {
+  return (
+    value.length <= 50 &&
+    /^(?=.*\p{L})(?!.*\d{7})[\p{L}\d][\p{L}\d&+-]*(?: [\p{L}\d&+-]+){0,3}$/u.test(
+      value,
+    )
+  );
+}
+export function exactService(raw: string) {
+  const result = resolveReadingQuery(raw);
+  if (result.kind !== "choices" || result.choices.length !== 1) return;
+  const choice = result.choices[0];
+  if (
+    choice &&
+    [choice.name.toLowerCase(), choice.slug, choice.domain].includes(
+      raw.toLowerCase(),
+    )
+  )
+    return "https://" + choice.domain + "/";
+}
+export function matchServiceDomain(
+  name: string,
+  rows: readonly { url: string; title: string }[],
+) {
+  if (!serviceName(name)) return;
+  const compact = (s: string) => s.toLowerCase().replace(/[- &+]/gu, "");
+  const domains = new Set<string>();
+  for (const row of rows) {
+    const link = readingUrl(row.url);
+    if (!link) continue;
+    const url = new URL(link);
+    const domain = url.hostname.replace(/^www\./u, "");
+    if (
+      url.protocol !== "https:" ||
+      url.port ||
+      url.search ||
+      url.pathname !== "/" ||
+      !/^[a-z0-9-]+\.(?:(?:co|com|org|net)\.[a-z]{2}|[a-z]{2,})$/u.test(domain)
+    )
+      continue;
+    if (
+      compact(domain.split(".")[0] ?? "") === compact(name) &&
+      row.title
+        .split(/[|:–—]| - /u)
+        .some((part) => compact(part) === compact(name))
+    )
+      domains.add(domain);
+  }
+  if (domains.size === 1) return "https://" + [...domains][0] + "/";
+}

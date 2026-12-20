@@ -1,6 +1,9 @@
 import { catalogueRegion } from "@/application/before-you-agree";
 import { validateAndNormalizePublicUrl } from "@/domain/url";
-import { shareablePolicy } from "@/domain/reading-library";
+import {
+  shareablePolicy,
+  isCatalogueTranslation,
+} from "@/domain/reading-library";
 import { createHash } from "node:crypto";
 import type { StoredReadingPage } from "@/application/supplied-reading";
 import type { DbQueryClient } from "@/db/pool";
@@ -33,6 +36,7 @@ export async function writeAiUsage(db: DbQueryClient, input: AiUsage) {
 }
 
 export interface ReadingUsage {
+  continuation?: boolean;
   readerHash: string;
   question: string;
   pages: readonly StoredReadingPage[];
@@ -45,7 +49,15 @@ export interface ReadingUsage {
 export async function writeReadingUsage(
   tx: DbQueryClient,
   input: ReadingUsage,
+  archived = false,
 ) {
+  if (input.continuation) {
+    await tx.query(
+      "UPDATE reading_totals SET bedrock_attempts=bedrock_attempts+$2,bedrock_successes=bedrock_successes+$3 WHERE question=$1",
+      [input.question, input.bedrockAttempts, input.bedrockSuccesses],
+    );
+    return;
+  }
   if (input.question !== "overview")
     await tx.query(
       "INSERT INTO reading_browsers VALUES ($1) ON CONFLICT DO NOTHING",
@@ -69,6 +81,13 @@ export async function writeReadingUsage(
       input.pages.some((page) => page.quality === "complete_capture") ? 1 : 0,
     ],
   );
+  if (!archived) await archiveReadingPages(tx, input, false);
+}
+export async function archiveReadingPages(
+  tx: DbQueryClient,
+  input: Pick<ReadingUsage, "pages" | "createdAt">,
+  verify = true,
+) {
   // Acquire row locks in the same order even for reversed document selections.
   const pages = new Map(input.pages.map((page) => [page.canonicalUrl, page]));
   for (const canonicalUrl of [...pages.keys()].sort()) {
@@ -81,8 +100,18 @@ export async function writeReadingUsage(
       );
       continue;
     }
-    await writeReadingPage(tx, page, input.createdAt, true);
+    const row = await writeReadingPage(tx, page, input.createdAt, true);
+    if (verify && page.quality === "complete_capture") {
+      if (
+        !row ||
+        row.sha256 !== page.sha256 ||
+        row.normalized_text !== page.normalizedText
+      )
+        throw new Error("Reading version changed during capture.");
+      pages.set(canonicalUrl, { ...page, normalizedText: row.normalized_text });
+    }
   }
+  return input.pages.map((page) => pages.get(page.canonicalUrl) ?? page);
 }
 export async function writeReadingPage(
   tx: DbQueryClient,
@@ -93,7 +122,10 @@ export async function writeReadingPage(
   const { canonicalUrl } = page;
   const url = new URL(canonicalUrl);
   const complete = page.quality === "complete_capture";
-  await tx.query(
+  const saved = await tx.query<{
+    normalized_text: string | null;
+    sha256: string | null;
+  }>(
     `INSERT INTO reading_pages AS p
         (url_hash, display_url, attempts, captures, captured_at, sha256, normalized_text)
        VALUES ($1, $2, 1, $3, $4, $5, $6)
@@ -103,7 +135,7 @@ export async function writeReadingPage(
          sha256 = CASE WHEN p.captured_at IS NULL OR excluded.captured_at > p.captured_at
                        THEN excluded.sha256 ELSE p.sha256 END,
          normalized_text = CASE WHEN p.captured_at IS NULL OR excluded.captured_at > p.captured_at
-                                THEN excluded.normalized_text ELSE p.normalized_text END`,
+                                THEN excluded.normalized_text ELSE p.normalized_text END RETURNING sha256,normalized_text`,
     [
       pageKey(canonicalUrl),
       url.origin + url.pathname,
@@ -116,7 +148,9 @@ export async function writeReadingPage(
   if (
     complete &&
     shareablePolicy(canonicalUrl) &&
-    (!page.requestedUrl || page.requestedUrl === canonicalUrl)
+    (!page.requestedUrl ||
+      page.requestedUrl === canonicalUrl ||
+      isCatalogueTranslation(canonicalUrl, page.requestedUrl))
   ) {
     const version = await tx.query(
       `INSERT INTO reading_versions AS v
@@ -173,6 +207,7 @@ export async function writeReadingPage(
       ],
     );
   }
+  return saved.rows[0];
 }
 function pageKey(url: string) {
   return createHash("sha256").update(url).digest("hex");

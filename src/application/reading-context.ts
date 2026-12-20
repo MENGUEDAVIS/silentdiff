@@ -1,3 +1,4 @@
+import { catalogueRegion } from "./before-you-agree";
 import {
   researchTopics,
   legalResearchTopic,
@@ -18,6 +19,10 @@ import { assessCaptureQuality } from "@/domain/capture-quality";
 import { publicDomain, validateAndNormalizePublicUrl } from "@/domain/url";
 import type { LiveQuestion } from "@/domain/reading-questions";
 
+export function permittedReadingUrl(url: string) {
+  return !new URL(url).search || !!catalogueRegion(url);
+}
+
 type Ledger = Pick<
   PostgresRepository,
   "reserveReadingCredits" | "settleWebCredits"
@@ -33,6 +38,7 @@ export interface ReadingContext {
 type Settings = {
   apiKey: string;
   library?: boolean;
+  onExtract?: () => void;
   ledger: Ledger;
   maps?: PostgresRepository["researchMaps"];
   question: LiveQuestion | "overview";
@@ -84,7 +90,7 @@ export function discoveryBlocked(error: unknown) {
       [401, 402, 403, 429].includes(error.status ?? 0))
   );
 }
-export function readingContext(input: Settings): ReadingContext {
+export function readingContext(input: Settings) {
   let stopped = false;
   const provider = readingProvider(input);
   function map(domain: string, host: string) {
@@ -98,7 +104,7 @@ export function readingContext(input: Settings): ReadingContext {
       : load();
   }
   async function available(url: string) {
-    if (stopped || new URL(url).search) return false;
+    if (stopped || !permittedReadingUrl(url)) return false;
 
     await resolvePublicDocument(url, AbortSignal.timeout(4000));
     return true;
@@ -112,7 +118,7 @@ export function readingContext(input: Settings): ReadingContext {
     console.warn(
       denied
         ? "Reading provider budget reached."
-        : "Reading provider unavailable. Keeping direct results.",
+        : "Reading provider unavailable. Keeping verified results.",
     );
   }
   const category: DocumentCategory =
@@ -125,7 +131,28 @@ export function readingContext(input: Settings): ReadingContext {
         : "privacy";
   return {
     question: input.question,
-    async discover(url, topic) {
+    async findService(name: string) {
+      if (stopped) return [];
+      try {
+        return await provider("https://api.context.dev/").findService(name);
+      } catch (error) {
+        failure(error);
+        return [];
+      }
+    },
+    async links(url: string, topic?: ResearchTopic) {
+      try {
+        if (!(await available(url))) return [];
+        const domain = publicDomain(url);
+        return topic
+          ? await provider(url).research(domain, topic)
+          : await map(domain, domain);
+      } catch (error) {
+        failure(error);
+        return [];
+      }
+    },
+    async discover(url: string, topic?: ResearchTopic) {
       try {
         if (!(await available(url))) return [];
         const domain = publicDomain(url);
@@ -210,10 +237,11 @@ export function readingContext(input: Settings): ReadingContext {
         return [];
       }
     },
-    async extract(url) {
+    async extract(url: string) {
       try {
         const canonical = validateAndNormalizePublicUrl(url).canonicalUrl;
         if (!(await available(canonical))) return null;
+        input.onExtract?.();
         const text = await provider(canonical).readMarkdown(canonical);
         if (
           !text ||

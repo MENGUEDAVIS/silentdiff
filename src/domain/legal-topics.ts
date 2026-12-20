@@ -26,7 +26,7 @@ export type LegalIntent = keyof typeof legalTopics;
 const sale =
   /\b(?:resell(?:ing|s)?|sell(?:ing|s)?|(?:re)?sales?|reventes?|revend\p{L}*|vendre|ventes?|commercialis\p{L}*)\b/iu;
 const artwork =
-  /\b(?:designs?|créations?|modèles?|templates?|visuels?|illustrations?|artworks?|graphiques?)\b/iu;
+  /\b(?:designs?|photos?|photographs?|images?|créations?|modèles?|templates?|visuels?|illustrations?|artworks?|graphiques?)\b/iu;
 export function discussesResale(text: string) {
   return (
     artwork.test(text) && (sale.test(text) || /\bfor a fee\b/iu.test(text))

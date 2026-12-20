@@ -6,11 +6,16 @@ import { PublicFooter } from "@/components/LegalLinks";
 import { RadarLogo } from "@/components/RadarLogo";
 import { ResponsiveNavigation } from "@/components/ResponsiveNavigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import type { ReadingProfile } from "@/domain/reading-profile";
+import { cookies } from "next/headers";
+import { readingProfiles } from "@/application/reading-profile";
 import { requestSession } from "@/application/request-session";
 import {
   knownPublisher,
   readingChoicePath,
   readingUrl,
+  exactService,
+  serviceName,
   resolveReadingQuery,
   type ReadingQuery,
 } from "@/application/before-you-agree";
@@ -114,7 +119,9 @@ function SearchResult({
   result,
   raw,
   invalid,
+  profile,
 }: {
+  profile?: ReadingProfile;
   locale: Locale;
   result: ReadingQuery;
   raw: string;
@@ -123,7 +130,7 @@ function SearchResult({
   const copy = beforeYouAgreeCopy(locale);
   const labels = sheetCopy(locale);
   const entry = readingEntry[locale];
-  if (invalid || result.kind === "unknown_name")
+  if (invalid || (result.kind === "unknown_name" && !serviceName(raw)))
     return (
       <p className={styles.result} role="status">
         {invalid ? (
@@ -135,8 +142,14 @@ function SearchResult({
         )}
       </p>
     );
-  if (result.kind === "unknown_url") {
-    const url = readingUrl(raw);
+  if (
+    result.kind === "unknown_url" ||
+    result.kind === "unknown_name" ||
+    exactService(raw) ||
+    readingUrl(raw)
+  ) {
+    const url =
+      readingUrl(raw) ?? exactService(raw) ?? (serviceName(raw) ? raw : null);
     if (!url)
       return (
         <p className={styles.result} role="status">
@@ -145,14 +158,14 @@ function SearchResult({
       );
     return (
       <section className={styles.result} aria-labelledby="read-offer">
-        <h2 id="read-offer">{copy.unknownUrl}</h2>
-        <p className="mono" dir="ltr">
-          {url}
-        </p>
+        <h2 id="read-offer">{labels.directTitle}</h2>
         <p>{labels.limits}</p>
-        <ReadingForm locale={locale} kind="link">
-          <input type="hidden" name="link" value={url} />
-        </ReadingForm>
+        <ReadingForm
+          profile={profile}
+          locale={locale}
+          kind="link"
+          initialService={url}
+        />
       </section>
     );
   }
@@ -187,6 +200,13 @@ export default async function BeforeYouAgreeIndex({
   const copy = beforeYouAgreeCopy(locale);
   const msg = MESSAGES[locale];
   const session = await requestSession(config);
+  const preferences =
+    session?.role === "user"
+      ? await readingProfiles(
+          config,
+          (await cookies()).get("sd_bya")?.value,
+        ).get(session.userId)
+      : undefined;
   const other = locale === "fr" ? "en" : "fr";
   const entry = readingEntry[locale];
   const query = (await searchParams).q;
@@ -200,7 +220,9 @@ export default async function BeforeYouAgreeIndex({
   if (
     result.kind === "choices" &&
     result.choices.length === 1 &&
-    result.choices[0]
+    result.choices[0] &&
+    (result.choices[0].slug === "atelier-lumen" ||
+      (!exactService(raw) && !readingUrl(raw)))
   ) {
     redirect(readingChoicePath(locale, result.choices[0]));
   }
@@ -261,6 +283,7 @@ export default async function BeforeYouAgreeIndex({
           </h1>
           <p className={styles.intro}>{copy.intro}</p>
           <ReadingSearch
+            profile={preferences}
             locale={locale}
             query={raw}
             key={raw}
@@ -270,6 +293,7 @@ export default async function BeforeYouAgreeIndex({
             submit={copy.searchSubmit}
           >
             <SearchResult
+              profile={preferences}
               locale={locale}
               raw={raw}
               invalid={invalid}
