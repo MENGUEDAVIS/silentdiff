@@ -1,4 +1,8 @@
-import { readingContext } from "./reading-context";
+import {
+  readingContext,
+  refreshResearchMap,
+  discoveryBlocked,
+} from "./reading-context";
 import { createHmac } from "node:crypto";
 import { resolvePublicDocument } from "@/adapters/public-document";
 import { inferCategory } from "@/adapters/discovery-context-dev";
@@ -178,6 +182,29 @@ export async function checkLibrary(
       console.error(
         "Library check failed. The last verified copy was retained.",
       );
+    }
+  }
+  if (config.contextDevApiKey) {
+    for (const { domain, host } of await repository.researchMaps.due(now)) {
+      if ((await repository.getInstanceSettings()).killSwitchActive) break;
+      try {
+        await refreshResearchMap(
+          {
+            apiKey: config.contextDevApiKey,
+            ledger: repository,
+            maps: repository.researchMaps,
+            question: "overview",
+            library: true,
+            now: () => now,
+          },
+          domain,
+          host,
+        );
+      } catch (error) {
+        report.failed++;
+        console.error("Map refresh failed. Retaining the previous links.");
+        if (discoveryBlocked(error)) break;
+      }
     }
   }
   return report;

@@ -1,11 +1,16 @@
+import { prepareReading } from "@/domain/reading-retrieval";
+import { questionTopic } from "@/domain/reading-questions";
+import { evidenceMatches } from "@/domain/before-you-agree";
 import { it, expect, vi } from "vitest";
 import {
   matchesCountry,
   mentionedAreas,
+  requestedScope,
   countries,
 } from "@/domain/reading-scope";
 import {
   particularClauses,
+  regionalExcerpts,
   analyzeSuppliedPages,
   readingExcerpts,
 } from "@/domain/supplied-reading";
@@ -153,4 +158,166 @@ it("moves a refund exception between countries without changing the general evid
       ).toEqual(target === code ? [national] : []);
     }
   }
+});
+
+it.each(["fr", "en"])(
+  "isolates each territory's refund rule in %s",
+  (language) => {
+    const names = new Intl.DisplayNames(language, { type: "region" });
+    for (const country of countries) {
+      const name = names.of(country);
+      const prompt =
+        language === "fr"
+          ? "Quel remboursement pour " + name + " ?"
+          : "Can I get a refund in " + name + "?";
+      expect(requestedScope(prompt).areas, prompt).toEqual([country]);
+      const rule =
+        language === "fr"
+          ? "Vous pouvez demander un remboursement dans les 14 jours suivant le paiement."
+          : "You can request a refund within 14 days of purchase.";
+      const doc = page(
+        [
+          name,
+          rule,
+          names.of(country === "CA" ? "FR" : "CA"),
+          "You can request a refund within 30 days of purchase.",
+        ].join("\n"),
+      );
+      expect(
+        regionalExcerpts([doc], "refund", prompt, country).passages.map(
+          (e) => e.excerpt,
+        ),
+        prompt,
+      ).toEqual([rule]);
+    }
+  },
+);
+it("distinguishes a transfer destination from a geographic exclusion", () => {
+  const prompt = "Do you store my personal data outside France?";
+  const result = (line: string) =>
+    regionalExcerpts([page("France\n" + line)], "data-collected", prompt, "FR")
+      .passages;
+  expect(result("We store your personal data outside France.")).toHaveLength(1);
+  expect(
+    result("We store your personal data only for users outside France."),
+  ).toEqual([]);
+});
+it("requires both the type of data and evidence of a recipient", () => {
+  const doc = page(
+    "We use location data to display nearby stores.\nOur payment processors receive your personal data for billing.\nDelivery providers receive your location data for delivery.",
+  );
+  expect(
+    readingExcerpts([doc], "recipients", "Who receives my location data?").map(
+      (e) => e.excerpt,
+    ),
+  ).toEqual(["Delivery providers receive your location data for delivery."]);
+});
+it("does not infer a wallet freeze policy from a general security promise", () => {
+  expect(
+    readingExcerpts(
+      [
+        page(
+          "Your wallet is safe and cannot be accessed without authorization.",
+        ),
+      ],
+      "custom",
+      "Can you freeze my wallet without warning?",
+    ),
+  ).toEqual([]);
+});
+
+it("keeps province-only rules out of semantic retrieval for the country", () => {
+  const pages = [
+    {
+      ...page("We use your personal data to provide the service."),
+      region: "US",
+    },
+    {
+      ...page("We use your personal data to select advertisements."),
+      region: "US-CA",
+      versionId: "sub",
+    },
+  ];
+  const result = prepareReading(
+    pages,
+    "data-collected",
+    "How do you use my personal data in the United States?",
+    "US",
+  );
+  expect(result.passages.map((p) => p.versionId)).toEqual(["v"]);
+});
+
+it("preserves the original offsets of a clause wrapped across two lines", () => {
+  const text =
+    "Our company uses personal data in order to provide and continually improve\nour services, and for sales and marketing purposes.";
+  const doc = page("Privacy notice\n\n" + text);
+  const result = prepareReading(
+    [doc],
+    "data-collected",
+    "Comment utilisez-vous mes données personnelles ?",
+  );
+  expect(
+    result.passages.some((p) => p.excerpt === text && evidenceMatches(doc, p)),
+  ).toBe(true);
+});
+
+it.each([
+  ["Who receives my location data?", "We share payment data with banks."],
+  [
+    "Who receives my transaction data?",
+    "We receive transaction data from third parties.",
+  ],
+  [
+    "How long do you retain my location data?",
+    "We use your location data to provide relevant offers.",
+  ],
+  [
+    "Are my messages used to train Meta AI?",
+    "We use public images sent to Meta to train AI models.",
+  ],
+  [
+    "Does Meta AI use my messages?",
+    "We use your messages to provide our services.",
+  ],
+  [
+    "Who owns my uploaded content?",
+    "The license does not give you ownership of any content on this platform.",
+  ],
+  [
+    "Quels frais après la période gratuite ?",
+    "Carrier fees may apply to text messaging and your data plan.",
+  ],
+  ["Who pays return shipping?", "Returns and refunds are not available."],
+  [
+    "Can you freeze my wallet?",
+    "The Partner Portal may suspend access for abuse.",
+  ],
+])("rejects an unrelated operation for %s", (prompt, text) => {
+  expect(
+    prepareReading([page(text)], questionTopic(prompt), prompt).passages,
+  ).toEqual([]);
+});
+
+it("accepts a documented recipient of the requested data", () => {
+  const prompt = "Who receives my location data?";
+  const result = prepareReading(
+    [
+      page(
+        "We share payment data with banks.\nWe provide location data to your carrier.",
+      ),
+    ],
+    questionTopic(prompt),
+    prompt,
+  );
+  expect(result.passages.map((x) => x.excerpt)).toEqual([
+    "We provide location data to your carrier.",
+  ]);
+});
+
+it("adds the official Standard Bank statement without admitting arbitrary nested URLs", () => {
+  const url =
+    "https://www.standardbank.co.za/southafrica/personal/about-us/legal/privacy-statement";
+  expect(shareablePolicy(url)).toBe(true);
+  expect(shareablePolicy(url + "?private=1")).toBe(false);
+  expect(shareablePolicy(url.replace("standardbank", "other"))).toBe(false);
 });

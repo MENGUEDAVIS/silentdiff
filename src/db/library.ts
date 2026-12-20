@@ -1,3 +1,4 @@
+import { publicDomain } from "@/domain/url";
 import { selectChangeExcerpts } from "@/domain/change-highlights";
 import { changeSummaries } from "@/domain/change-summary";
 import { computeDeterministicDiff } from "@/domain/diff";
@@ -91,6 +92,12 @@ export class LibraryStore {
       const old = state.rows[0];
       if (!old || page.quality !== "complete_capture") return;
       await writeReadingPage(tx, page, page.observedAt, false);
+      if (old.content_hash !== page.sha256)
+        await tx.query(
+          `UPDATE research_maps SET refresh_at=least(refresh_at,$2)
+        WHERE (domain=$1 OR host=$1) AND checked_at<$2`,
+          [publicDomain(page.canonicalUrl), page.observedAt],
+        );
       await tx.query(
         `UPDATE library_watches SET refresh_requested=false,last_signal=coalesce($2,last_signal),
     retry_at=CASE WHEN $2='changed' AND $3 THEN checked_at+interval '5 minutes' ELSE NULL END

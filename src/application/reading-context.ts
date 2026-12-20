@@ -1,3 +1,13 @@
+import {
+  researchTopics,
+  legalResearchTopic,
+  documentRank,
+  distinctArticles,
+  mappedHelpHost,
+  researchLink,
+  type ResearchTopic,
+} from "@/domain/reading-research";
+import { ContextWebUnavailable } from "@/adapters/web-context-dev";
 import { ContextDevDiscoveryProvider } from "@/adapters/discovery-context-dev";
 import { compatibleReadingLink } from "@/adapters/public-html";
 import { resolvePublicDocument } from "@/adapters/public-document";
@@ -14,26 +24,27 @@ type Ledger = Pick<
 >;
 export interface ReadingContext {
   readonly question: LiveQuestion | "overview";
-  discover(url: string): Promise<readonly string[]>;
+  discover(url: string, topic?: ResearchTopic): Promise<readonly string[]>;
   extract(url: string): Promise<string | null>;
 }
 
 // One provider per confirmed reading. Search terms come from the category
 // registry, never the visitor's question. Each request owns its reservation.
-export function readingContext(input: {
+type Settings = {
   apiKey: string;
   library?: boolean;
   ledger: Ledger;
+  maps?: PostgresRepository["researchMaps"];
   question: LiveQuestion | "overview";
   now: () => Date;
   fetchImpl?: ContextWebOptions["fetchImpl"];
-}): ReadingContext {
-  let stopped = false;
-  const provider = (url: string) =>
+};
+function readingProvider(input: Settings) {
+  return (url: string, timeoutMs = 10000) =>
     new ContextDevDiscoveryProvider({
       apiKey: input.apiKey,
       fetchImpl: input.fetchImpl,
-      timeoutMs: 10000,
+      timeoutMs,
       reserveRequest: async () => {
         const ledger = input.ledger;
         const { reservationId } = await ledger.reserveReadingCredits(
@@ -44,6 +55,48 @@ export function readingContext(input: {
         return (used) => ledger.settleWebCredits(reservationId, used);
       },
     });
+}
+export async function refreshResearchMap(
+  input: Settings & { maps: PostgresRepository["researchMaps"] },
+  domain: string,
+  host: string,
+) {
+  const url = "https://" + host + "/";
+  await input.maps.load(
+    domain,
+    host,
+    input.now(),
+    async () => {
+      await resolvePublicDocument(url, AbortSignal.timeout(4000));
+      return readingProvider(input)(url, 45000).researchMap(host);
+    },
+    true,
+  );
+}
+export function discoveryBlocked(error: unknown) {
+  return (
+    (error instanceof Error &&
+      "code" in error &&
+      ["BUDGET_EXCEEDED", "KILL_SWITCH_ACTIVE", "RATE_LIMITED"].includes(
+        String(error.code),
+      )) ||
+    (error instanceof ContextWebUnavailable &&
+      [401, 402, 403, 429].includes(error.status ?? 0))
+  );
+}
+export function readingContext(input: Settings): ReadingContext {
+  let stopped = false;
+  const provider = readingProvider(input);
+  function map(domain: string, host: string) {
+    const load = () =>
+      provider(
+        "https://" + host + "/",
+        host === domain ? 45000 : 10000,
+      ).researchMap(host);
+    return input.maps
+      ? input.maps.load(domain, host, input.now(), load)
+      : load();
+  }
   async function available(url: string) {
     if (stopped || new URL(url).search) return false;
 
@@ -55,7 +108,7 @@ export function readingContext(input: {
       error instanceof Error &&
       "code" in error &&
       error.code === "BUDGET_EXCEEDED";
-    if (denied) stopped = true;
+    if (discoveryBlocked(error)) stopped = true;
     console.warn(
       denied
         ? "Reading provider budget reached."
@@ -72,10 +125,62 @@ export function readingContext(input: {
         : "privacy";
   return {
     question: input.question,
-    async discover(url) {
+    async discover(url, topic) {
       try {
         if (!(await available(url))) return [];
         const domain = publicDomain(url);
+        if (topic) {
+          const source = new URL(url);
+          const client = provider(url);
+          const ranked = new Map<string, number>();
+          const add = (rows: readonly { url: string; title: string }[]) => {
+            for (const { url: raw, title } of rows) {
+              const link = researchLink(source, raw, legalResearchTopic(topic));
+              if (!link) continue;
+              const target = new URL(link);
+              if (!compatibleReadingLink(source, target)) continue;
+              const score = legalResearchTopic(topic)
+                ? documentRank(topic, target, title)
+                : Number(
+                    researchTopics[topic][1].test(
+                      title + " " + target.pathname,
+                    ),
+                  );
+              if (score > (ranked.get(link) ?? 0)) ranked.set(link, score);
+            }
+          };
+          const specific = () =>
+            [...ranked.values()].some((score) => score >= 4);
+          if (legalResearchTopic(topic)) {
+            try {
+              // Cold domain maps can take longer than individual article reads.
+              const rows = await map(domain, domain);
+              add(rows);
+              const host = mappedHelpHost(domain, rows);
+              if (
+                !specific() &&
+                host &&
+                (await available("https://" + host + "/"))
+              )
+                add(await map(domain, host));
+            } catch (error) {
+              failure(error);
+              if (!(error instanceof ContextWebUnavailable) || stopped)
+                return [];
+            }
+          }
+          if (!specific()) {
+            try {
+              add(await client.research(domain, topic));
+            } catch (error) {
+              failure(error);
+              if (stopped) return [];
+            }
+          }
+          return distinctArticles(
+            [...ranked].sort((a, b) => b[1] - a[1]).map(([link]) => link),
+          );
+        }
         const { candidates } = await provider(url).discover({
           domain,
           categories: [category],

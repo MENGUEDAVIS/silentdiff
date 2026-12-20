@@ -138,6 +138,12 @@ function ReadingMetrics({ locale, usage }: { locale: Locale; usage: Usage }) {
   const labels = beforeYouAgreeCopy(locale).questions;
   const format = new Intl.NumberFormat(locale);
   const metrics = [
+    [
+      fr
+        ? "Réponse sourcée jugée utile · navigateurs distincts sur 7 jours"
+        : "Sourced answer rated helpful · distinct browsers in 7 days",
+      usage.usefulBrowsersWeek,
+    ],
     [fr ? "Visites" : "Visits", usage.visits],
     [fr ? "Tests lancés" : "Tests run", usage.requests],
     [

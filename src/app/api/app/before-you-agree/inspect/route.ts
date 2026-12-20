@@ -1,3 +1,5 @@
+import { followUp } from "@/application/reading-follow-up";
+import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
 import { asksAboutMetaAI, WHATSAPP_AI_HELP } from "@/domain/reading-privacy";
 import { createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
@@ -81,7 +83,6 @@ export async function POST(request: Request) {
       : null;
   if (free && (!free.success || form.getAll("prompt").length !== 1))
     return back("?status=invalid_question");
-  const prompt = free?.data;
 
   const invalid = () => back("?status=invalid_url");
   const stored = z
@@ -96,6 +97,7 @@ export async function POST(request: Request) {
       : undefined;
   if (ref !== null && (!previous || form.has("link") || form.has("publisher")))
     return invalid();
+  const prompt = followUp(previous, free?.data, locale);
   const topic = prompt ? questionTopic(prompt) : selected.data;
   const question =
     topic === "custom" &&
@@ -192,6 +194,7 @@ export async function POST(request: Request) {
           ? readingContext({
               apiKey: config.contextDevApiKey,
               ledger: repository,
+              maps: repository.researchMaps,
               question,
               now: () => new Date(),
             })
@@ -202,15 +205,17 @@ export async function POST(request: Request) {
       ownerKey: browserReadingOwner(config, browserId, session?.userId),
       ipHash: networkHash(request, config.sessionSecret),
       rawUrl: link,
-      extraUrls: publisher ? extra : related?.length ? related : undefined,
+      extraUrls: publisher ? extra : undefined,
+      suggestedUrls: !publisher && related?.length ? related : undefined,
       regions,
       now: new Date(),
-      read: (url) =>
+      read: (url, allowRedirect) =>
         fetchPublicDocumentSafely(url, {
           domain: new URL(url).hostname.replace(/^www\./u, ""),
           timeoutMs: 8000,
           signal: AbortSignal.timeout(10000),
           allowUrl: async (target) => {
+            if (allowRedirect && !allowRedirect(target)) return false;
             if ((await unavailableReadingUrls(repository, [target])).size)
               return false;
             fetches++;
@@ -220,6 +225,7 @@ export async function POST(request: Request) {
       store: {
         load: store.load,
         async save(reading) {
+          const socket = config.readingEmbeddingSocket;
           const result =
             repository && question !== "overview"
               ? await answerReading(
@@ -231,6 +237,10 @@ export async function POST(request: Request) {
                   fetch,
                   (usage) =>
                     repository.recordAiUsage({ ...usage, scope: "reading" }),
+                  socket
+                    ? (query, texts) =>
+                        repository.rankReadingVectors(socket, query, texts)
+                    : undefined,
                 )
               : { attempts: 0, explanation: undefined };
           if (repository)
@@ -242,7 +252,9 @@ export async function POST(request: Request) {
               fetches,
               bedrockAttempts: result.attempts,
               bedrockSuccesses:
-                result.regionalAnswers?.length ?? (result.explanation ? 1 : 0),
+                result.decisions?.filter((item) => item.answer).length ??
+                result.regionalAnswers?.length ??
+                (result.explanation ? 1 : 0),
             });
           await store.save({
             ...reading,
@@ -257,6 +269,21 @@ export async function POST(request: Request) {
             question: question === "overview" ? undefined : question,
             explanation: result.explanation,
             regionalAnswers: result.regionalAnswers,
+            decisions: result.decisions,
+            asked: free?.data,
+            history: previous?.question
+              ? [
+                  ...(previous.history ?? []),
+                  {
+                    id: previous.id,
+                    prompt:
+                      previous.asked ??
+                      previous.prompt ??
+                      beforeYouAgreeCopy(locale).questions[previous.question] ??
+                      previous.question,
+                  },
+                ].slice(-4)
+              : undefined,
           });
         },
       },

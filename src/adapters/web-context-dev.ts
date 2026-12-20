@@ -12,6 +12,7 @@ export class ContextWebUnavailable extends Error {
   constructor(
     message: string,
     readonly creditsUsed = 0,
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -95,6 +96,7 @@ export class ContextDevWebClient {
         throw new ContextWebUnavailable(
           `Context.dev web request failed with HTTP ${response.status}.`,
           reported ?? 0,
+          response.status,
         );
       }
       const raw = await readBoundedBody(response, 4 * 1024 * 1024);

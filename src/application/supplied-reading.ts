@@ -1,3 +1,11 @@
+import { legalSource, suggestedLegalSource } from "@/domain/legal-sources";
+import { legalIntent, legalTopics } from "@/domain/legal-topics";
+import { legalPassages } from "@/domain/legal-research";
+import type { LegalDecision } from "./legal-agent";
+import { missingEvidence } from "@/domain/reading-claims";
+import { documentAreas, prepareReading } from "@/domain/reading-retrieval";
+
+import { researchTopic, researchLink } from "@/domain/reading-research";
 import { catalogueRegion } from "./before-you-agree";
 import { shareablePolicy, searchTerms } from "@/domain/reading-library";
 import type { ReadingContext } from "./reading-context";
@@ -53,6 +61,10 @@ export interface RegionalAnswer {
   answer: NonNullable<StoredReading["explanation"]>;
 }
 export interface StoredReading {
+  readonly asked?: string;
+  readonly rated?: boolean;
+  readonly decisions?: readonly LegalDecision[];
+  readonly history?: readonly { id: string; prompt: string }[];
   readonly regionalAnswers?: readonly RegionalAnswer[];
   readonly question?: LiveQuestion;
   readonly prompt?: string;
@@ -68,6 +80,17 @@ export interface StoredReading {
   readonly findings: readonly SuppliedFinding[];
 }
 
+export function hasSourcedAnswer(reading: StoredReading) {
+  if (reading.decisions) return reading.decisions.some((d) => d.answer);
+  return !!(
+    reading.explanation?.evidence.length ||
+    reading.regionalAnswers?.some((r) => r.answer.evidence.length) ||
+    reading.findings.some(
+      (f) =>
+        f.questionId === reading.question && f.summary && f.evidence.length,
+    )
+  );
+}
 export interface ReadingStore {
   save(reading: StoredReading): Promise<void>;
   load(ownerUserId: string, id: string): Promise<StoredReading | null>;
@@ -284,6 +307,8 @@ function titleFrom(text: string, url: string, heading?: string): string {
       return "X · Terms of Service";
   }
   if (heading) return heading.slice(0, 512);
+  const source = legalSource(url);
+  if (source) return source.product;
   const line = text
     .split("\n")
     .map((item) => item.trim())
@@ -337,7 +362,11 @@ export async function collectSuppliedReading(input: {
   readonly ipHash: string;
   readonly rawUrl: string;
   readonly now: Date;
-  readonly read: (url: string) => Promise<FetchedDocumentSnapshot>;
+  readonly read: (
+    url: string,
+    allowRedirect?: (url: string) => boolean,
+  ) => Promise<FetchedDocumentSnapshot>;
+  readonly suggestedUrls?: readonly string[];
   readonly store: ReadingStore;
   readonly extraUrls?: readonly string[];
   readonly reserve?: (
@@ -350,7 +379,10 @@ export async function collectSuppliedReading(input: {
 > {
   let queue: string[];
   try {
-    const urls = [input.rawUrl, ...(input.extraUrls ?? [])];
+    const urls = [
+      input.rawUrl,
+      ...(input.extraUrls ?? input.suggestedUrls ?? []),
+    ];
     if (urls.length > 3) return { ok: false, error: "invalid_url" };
     queue = [
       ...new Set(
@@ -375,32 +407,164 @@ export async function collectSuppliedReading(input: {
     queue = [];
   }
   const seen = new Set<string>();
+  const question = input.question ?? "overview";
+  const intent = legalIntent(input.prompt ?? "");
+  const focus =
+    (input.context || (intent && input.search && input.lookup)) &&
+    !input.extraUrls &&
+    !input.previous &&
+    queue[0] &&
+    !new URL(queue[0]).search
+      ? researchTopic(question, input.prompt)
+      : undefined;
+  const inheritedRegion = () => (intent ? undefined : stored[0]?.region);
+  const terms = intent
+    ? legalTopics[intent][0].split(" ").join(" OR ")
+    : searchTerms(question);
+  function missing(pages: StoredReadingPage[]) {
+    if (!focus || question === "overview") return false;
+    const usable = pages.filter((p) => p.quality === "complete_capture");
+    const areas = documentAreas(pages, input.prompt ?? "");
+    if (intent)
+      return (areas.length ? areas : [undefined]).some(
+        (area) =>
+          !legalPassages(usable, question, input.prompt ?? "", area).passages
+            .length,
+      );
+    return (areas.length ? areas : [undefined]).some((area) =>
+      missingEvidence(
+        question,
+        input.prompt ?? "",
+        prepareReading(usable, question, input.prompt ?? "", area).passages.map(
+          (p) => p.excerpt,
+        ),
+      ),
+    );
+  }
+  // Keep one slot for a targeted article. An automatic suggestion can still
+  // fill it when discovery fails or a search is unnecessary.
+  const deferred =
+    focus && input.suggestedUrls && queue.length === 3
+      ? queue.pop()
+      : undefined;
+  let fallback: readonly string[] = [];
+  let sourceForResearch: URL | undefined;
+  const focused = new Set<string>();
+  const priority =
+    focus && queue[0]
+      ? suggestedLegalSource(queue[0], input.prompt ?? "")
+      : undefined;
+  if (priority) {
+    queue = [
+      ...new Set([queue[0] ?? input.rawUrl, priority.url, ...queue.slice(1)]),
+    ].slice(0, 3);
+    focused.add(priority.url);
+  }
+  function restoreSuggestion() {
+    if (deferred && queue.length < 3 && !queue.includes(deferred))
+      queue.push(deferred);
+  }
+  async function extend() {
+    if (!sourceForResearch || !focus || queue.length >= 3 || !missing(stored)) {
+      restoreSuggestion();
+      return;
+    }
+    const source = sourceForResearch;
+    sourceForResearch = undefined;
+    if (input.lookup && input.search) {
+      const cached = await input.search(source.href, terms, input.now);
+      for (const raw of cached.slice(0, 3)) {
+        const link = researchLink(source, raw, !!intent);
+        if (
+          !link ||
+          !shareablePolicy(link) ||
+          new URL(link).origin !== source.origin ||
+          !compatibleReadingLink(source, new URL(link)) ||
+          seen.has(link)
+        )
+          continue;
+        const page = verifiedPolicy(
+          link,
+          await input.lookup(link, input.now),
+          catalogueRegion(link) ?? inheritedRegion(),
+        );
+        if (page && !missing([...stored, page])) {
+          stored.push(page);
+          return;
+        }
+      }
+    }
+    const results = (await input.context?.discover(source.href, focus)) ?? [];
+    // Only remove a short, public navigation tag from links in the publisher's own HTML.
+    // Never forward parameters or alter a URL supplied by the visitor.
+    const publisherLinks = fallback.map((raw) => {
+      const target = new URL(raw);
+      if (
+        target.origin === source.origin &&
+        /^\?ref=[a-z_-]{1,32}$/iu.test(target.search)
+      )
+        target.search = "";
+      return target.href;
+    });
+    for (const raw of [...results, ...publisherLinks]) {
+      const link = researchLink(source, raw, !!intent);
+      if (
+        !link ||
+        !compatibleReadingLink(source, new URL(link)) ||
+        seen.has(link) ||
+        queue.includes(link)
+      )
+        continue;
+      focused.add(link);
+      queue.push(link);
+      if (queue.length === 3) break;
+    }
+    restoreSuggestion();
+  }
   for (const target of queue) {
+    if (
+      (focused.has(target) ||
+        (priority &&
+          stored.some((page) => page.canonicalUrl === priority.url))) &&
+      !missing(stored)
+    )
+      break;
     if (seen.has(target)) continue;
     seen.add(target);
     if (input.lookup && shareablePolicy(target)) {
       const page = verifiedPolicy(
         target,
         await input.lookup(target, input.now),
-        input.regions?.get(target) ?? catalogueRegion(target),
+        legalSource(target)?.region ??
+          input.regions?.get(target) ??
+          catalogueRegion(target) ??
+          (focused.has(target) ? inheritedRegion() : undefined),
       );
       if (
         page &&
         (input.extraUrls ||
           stored.length > 0 ||
-          (input.question &&
-            input.question !== "overview" &&
-            analyzeSuppliedPages([page], input.prompt).some(
-              (f) => f.questionId === input.question && f.evidence.length,
-            )))
+          (focus
+            ? !missing([page])
+            : input.question &&
+              input.question !== "overview" &&
+              analyzeSuppliedPages([page], input.prompt).some(
+                (f) => f.questionId === input.question && f.evidence.length,
+              )))
       ) {
         stored.push(page);
+        if (target === queue.at(-1)) await extend();
         continue;
       }
     }
     let snapshot: FetchedDocumentSnapshot;
     try {
-      snapshot = await input.read(target);
+      if (focused.has(target)) {
+        const allow = (candidate: string) =>
+          validateAndNormalizePublicUrl(candidate).canonicalUrl === target;
+        snapshot = await input.read(target, allow);
+        if (snapshot.finalUrl && !allow(snapshot.finalUrl)) continue;
+      } else snapshot = await input.read(target);
     } catch (error) {
       // An unsafe redirect cannot authorize a second fetch. Other selected
       // documents can still be assessed independently.
@@ -424,26 +588,62 @@ export async function collectSuppliedReading(input: {
       observedAt,
       input,
     );
-    stored.push(page);
+    stored.push(
+      focused.has(target) && !page.region
+        ? { ...page, region: inheritedRegion() }
+        : page,
+    );
+    if (focus && stored.length === 1 && eligible && !new URL(url).search) {
+      sourceForResearch = new URL(url);
+      fallback = html?.links ?? [];
+    }
+    if (focus && target === queue.at(-1)) await extend();
+    if (
+      intent &&
+      focused.has(target) &&
+      !priority &&
+      eligible &&
+      html &&
+      queue.length < 3 &&
+      missing(stored)
+    ) {
+      // A directory may point to the actual contract. Use the remaining slot only.
+      for (const candidate of html.links) {
+        const source = new URL(url);
+        const linked = researchLink(source, candidate);
+        if (
+          !linked ||
+          seen.has(linked) ||
+          queue.includes(linked) ||
+          !compatibleReadingLink(source, new URL(linked))
+        )
+          continue;
+        focused.add(linked);
+        queue.push(linked);
+        break;
+      }
+    }
     // Checked catalogue pages never authorize adjacent documents.
-    if (!input.extraUrls && stored.length === 1 && eligible) {
+    if (
+      !focus &&
+      !input.extraUrls &&
+      !input.suggestedUrls &&
+      stored.length === 1 &&
+      eligible
+    ) {
       const source = new URL(url);
       const canSearch = !new URL(target).search && !source.search;
       const archived = canSearch
-        ? (
-            (await input.search?.(
-              url,
-              searchTerms(input.question ?? "overview"),
-              input.now,
-            )) ?? []
-          ).filter((candidate) => {
-            const page = new URL(candidate);
-            return (
-              page.origin === source.origin &&
-              shareablePolicy(candidate) &&
-              compatibleReadingLink(source, page)
-            );
-          })
+        ? ((await input.search?.(url, terms, input.now)) ?? []).filter(
+            (candidate) => {
+              const page = new URL(candidate);
+              return (
+                page.origin === source.origin &&
+                shareablePolicy(candidate) &&
+                compatibleReadingLink(source, page)
+              );
+            },
+          )
         : [];
       const found =
         !canSearch || archived.length >= 2
@@ -508,6 +708,7 @@ export async function extractReadingPage(
   const useRendered =
     !!rendered &&
     (input.preferRendered ||
+      !!legalSource(url) ||
       local.quality !== "complete_capture" ||
       preferRenderedText(
         direct,
@@ -526,6 +727,7 @@ export async function extractReadingPage(
     requestedUrl: target,
     canonicalUrl: url,
     region:
+      legalSource(target)?.region ??
       input.regions?.get(target) ??
       catalogueRegion(url) ??
       catalogueRegion(target),

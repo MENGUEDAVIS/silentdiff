@@ -222,6 +222,7 @@ export async function latestPublicPolicy(
 
 export async function readReadingUsage(db: DbQueryClient) {
   const totals = await db.query<{
+    usefulBrowsersWeek: number;
     visits: number;
     measured: number;
     successful: number;
@@ -235,6 +236,7 @@ export async function readReadingUsage(db: DbQueryClient) {
     pages: number;
     archived: number;
   }>(`SELECT coalesce((SELECT visits FROM reading_visits),0)::int AS visits,
+ (SELECT count(DISTINCT reader_hash)::int FROM reading_feedback WHERE useful AND created_at>=now()-interval '168 hours') AS "usefulBrowsersWeek",
              coalesce(sum(measured),0)::int AS measured,
              coalesce(sum(successful),0)::int AS successful,
              coalesce((SELECT reserved FROM reading_model_budget WHERE utc_day=(now() AT TIME ZONE 'UTC')::date),0) AS "reservedToday",

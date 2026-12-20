@@ -1,3 +1,5 @@
+import { ResearchMaps } from "./research-maps";
+import { rankReadingVectors } from "./reading-vectors";
 import { LibraryStore } from "./library";
 import {
   writeReadingUsage,
@@ -901,6 +903,7 @@ export class PostgresRepository {
     private readonly limits?: AppConfig["enforcedLimits"],
     private readonly db: Pick<DbPool, "query" | "withTransaction"> = pool,
   ) {
+    this.researchMaps = new ResearchMaps(db);
     this.library = new LibraryStore(db);
     this.changes = new ChangeStore(db);
     this.contextChecks = new ContextCheckStore(db);
@@ -911,6 +914,7 @@ export class PostgresRepository {
     this.sessions = new UserSessionStore(db);
   }
 
+  public readonly researchMaps: ResearchMaps;
   public readonly library: LibraryStore;
   public readonly changes: ChangeStore;
   public readonly contextChecks: ContextCheckStore;
@@ -3117,6 +3121,13 @@ export class PostgresRepository {
     return writeAiUsage(this.db, input);
   }
 
+  rankReadingVectors(
+    socket: string,
+    query: string,
+    passages: readonly string[],
+  ) {
+    return rankReadingVectors(this.db, socket, query, passages);
+  }
   searchPublicPolicies(url: string, terms: string, now: Date) {
     return searchPublicPolicies(this.db, url, terms, now);
   }
@@ -3125,6 +3136,13 @@ export class PostgresRepository {
     return latestPublicPolicy(this.db, url, now);
   }
 
+  async recordReadingFeedback(id: string, readerHash: string, useful: boolean) {
+    await this.db.query(
+      `INSERT INTO reading_feedback(reading_id,reader_hash,useful)
+ VALUES ($1,$2,$3) ON CONFLICT (reading_id) DO NOTHING`,
+      [id, readerHash, useful],
+    );
+  }
   async recordReadingUsage(input: ReadingUsage): Promise<void> {
     await this.db.withTransaction((tx) => writeReadingUsage(tx, input));
   }

@@ -1,3 +1,4 @@
+import { suppliedLead } from "@/i18n/before-you-agree";
 import { describe, expect, it } from "vitest";
 import {
   collectSuppliedReading,
@@ -54,6 +55,7 @@ describe("a page the visitor brought", () => {
     expect(refund?.summary).toEqual({
       kind: "refund_window",
       days: 14,
+      from: "payment",
       onlyIfUnused: true,
     });
     expect(refund?.evidence.some((item) => item.excerpt === "Refund")).toBe(
@@ -180,6 +182,18 @@ describe("evidence before interpretation", () => {
     [
       "renewal",
       "The subscription renews automatically. This does not apply if you live in the EU.",
+    ],
+    [
+      "refund",
+      "No refunds. However, defective goods are always eligible for a full refund.",
+    ],
+    [
+      "refund",
+      "You can request a refund within 21 days of purchase. A valid receipt is required.",
+    ],
+    [
+      "refund",
+      "Vous pouvez demander un remboursement dans les 14 jours après le paiement. Un justificatif est obligatoire.",
     ],
     ["refund", "No refunds. Except for users on the Premium plan."],
     [
@@ -455,5 +469,31 @@ it("ranks concrete purposes above a landing slogan and preserves the exact X wor
     analyzeSuppliedPages([page(training)]).find(
       (f) => f.questionId === "data-collected",
     )?.summary,
+  ).toBeNull();
+});
+
+it.each([
+  [
+    "Vous pouvez demander un remboursement dans les 3 jours après le paiement.",
+    "after payment",
+    "après le paiement",
+  ],
+  [
+    "You can request a refund within 14 days of purchase.",
+    "after purchase",
+    "après l’achat",
+  ],
+])("preserves the starting event in both languages for %s", (body, en, fr) => {
+  const item = analyzeSuppliedPages([page(body)]).find(
+    (f) => f.questionId === "refund",
+  );
+  if (!item) throw Error("Missing refund finding");
+  expect(suppliedLead(item, "fr")).toContain(fr);
+  expect(suppliedLead(item, "en")).toContain(en);
+  expect(
+    analyzeSuppliedPages(
+      [page(body)],
+      "Can I get a refund without a receipt?",
+    ).find((f) => f.questionId === "refund")?.summary,
   ).toBeNull();
 });

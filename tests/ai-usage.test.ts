@@ -123,3 +123,44 @@ describe("provider usage accounting", () => {
     });
   });
 });
+
+it.each([
+  "us.anthropic.claude-sonnet-5-5",
+  "us.openai.gpt-6.3-astra",
+  "amazon.nova-lite-v1:0",
+])(
+  "requests structured legal reviews only on tested profiles (%s)",
+  async (model) => {
+    const keys = ["clause0", "clause1"];
+    await converseBedrock({
+      model,
+      legalReviewKeys: keys,
+      bearer: "mock",
+      system: "review",
+      userPrompt: "sample",
+      signal: AbortSignal.timeout(1000),
+      fetchFn: async (_, options) => {
+        const body = JSON.parse(String(options?.body));
+        if (model.startsWith("amazon."))
+          expect(body.outputConfig).toBeUndefined();
+        else {
+          const schema = JSON.parse(
+            body.outputConfig.textFormat.structure.jsonSchema.schema,
+          );
+          expect(schema).toEqual({
+            type: "object",
+            properties: {
+              clause0: { type: "boolean" },
+              clause1: { type: "boolean" },
+            },
+            required: keys,
+            additionalProperties: false,
+          });
+        }
+        return Response.json({
+          output: { message: { content: [{ text: "{}" }] } },
+        });
+      },
+    });
+  },
+);

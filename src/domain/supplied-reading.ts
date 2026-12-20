@@ -1,5 +1,7 @@
+import { missingEvidence } from "./reading-claims";
+import { researchTopic } from "./reading-research";
 import {
-  matchesCountry,
+  appliesToCountry,
   requestedScope,
   scopeSections,
   type Particular,
@@ -22,6 +24,7 @@ import {
   CHAT_TOPIC,
   MODEL_TRAINING,
   LIVE_QUESTIONS,
+  questionTopic,
   type LiveQuestion as QuestionId,
 } from "./reading-questions";
 export const READING_LIMIT = 4;
@@ -55,6 +58,7 @@ export type SuppliedSummary =
       readonly kind: "refund_window";
       readonly days: number;
       readonly onlyIfUnused: boolean;
+      readonly from: "purchase" | "payment";
     }
   | { readonly kind: "no_refund" };
 
@@ -72,11 +76,11 @@ const STRONG: Record<Exclude<QuestionId, "custom">, RegExp> = {
   renewal:
     /automatically renew|renews? (?:not )?automatically|auto(?:matic)?[ -]renew|se renouvelle (?:pas |jamais )?automatiquement|renouvellement automatique|reconduction tacite/i,
   refund:
-    /no refunds?|non-refundable|aucun remboursement|pas remboursables?|non remboursable|(?:refund|rembours|money back).{0,100}\d{1,3}\s*(?:days?|jours?)|\d{1,3}\s*(?:days?|jours?).{0,80}(?:refund|rembours)/i,
+    /(?:refund|rembours|money back).{0,100}\d{1,3}\s*(?:business |working |calendar )?(?:hours?|heures?|weeks?|semaines?|days?|jours?)|no refunds?|non-refundable|aucun remboursement|pas remboursables?|non remboursable|\d{1,3}\s*(?:days?|jours?).{0,80}(?:refund|rembours)/i,
   "data-collected":
     /we (?:(?:also|may|never|do not|don['’]t) )?(?:use|process|collect|sell|share|retain|store|keep) (?:your |the |this |personal |your contact |that )?(?:data|information)|how we use|we collect|nous (?:ne )?(?:utilisons|traitons|collect|partageons|vendons|conservons|stockons)|nous n[’']utilisons|collect(?:e|ed|ons).{0,50}(?:data|donn[eé]e|email|information)|personal data|donn[eé]es (?:personnelles|à caractère personnel)|pour le compte de nos clients|on behalf of our customers/i,
   recipients:
-    /third part|sous-traitant|(?:share|sell|disclose) (?:your |personal )?(?:data|information)|(?:partage|vend|transmet)\w{0,8} (?:(?:pas|jamais) )?vos (?:donn|informations)/i,
+    /(?:share|disclose|send|transmet|communiqu|partag).{0,60}(?:e-?mail|courriel|phone|téléphone|address|adresse|location|localisation)|receives? (?:your |their )?(?:personal |location |transaction )?(?:data|information)|reçoivent vos données|third part|sous-traitant|(?:share|sell|disclose) (?:your |personal )?(?:data|information)|(?:partage|vend|transmet)\w{0,8} (?:(?:pas|jamais) )?vos (?:donn|informations)/i,
   "ai-training": MODEL_TRAINING,
   messages: CHAT_TOPIC,
   "message-training": MODEL_TRAINING,
@@ -86,7 +90,7 @@ const STRONG: Record<Exclude<QuestionId, "custom">, RegExp> = {
   "content-rights":
     /you retain|vous conservez|intellectual property|licence to use your content|licence sur vos/i,
   "close-account":
-    /delete your account|suppression du compte|close your account|fermer votre compte|cancel your subscription|r[eé]silier/i,
+    /(?:delet|clos|supprim|clôtur|ferm).{0,30}(?:account|compte)|suppression du compte|close your account|fermer votre compte|cancel your subscription|r[eé]silier/i,
   contact:
     /support@|contact@|help cent(?:er|re)|centre d.aide|customer support/i,
 };
@@ -98,9 +102,9 @@ const RENEWS =
 const NO_REFUND =
   /^(?:all sales are non-refundable|no refunds?(?: (?:are|will be) (?:issued|given|provided))?|aucun remboursement(?: n['’]est (?:possible|accordé))?|les achats ne sont pas remboursables)[.!]?$/iu;
 const REFUND_EN =
-  /^(?:you (?:may|can) request a refund|(?:a refund is|refunds are) available) within (\d{1,3}) days? of (?:payment|purchase)(?: (only if (?:the )?service has not been used|if unused))?[.!]?$/iu;
+  /^(?:you (?:may|can) request a refund|(?:a refund is|refunds are) available) within (\d{1,3}) days? of (payment|purchase)(?: (only if (?:the )?service has not been used|if unused))?[.!]?$/iu;
 const REFUND_FR =
-  /^(?:vous pouvez demander un remboursement|un remboursement est possible) dans les (\d{1,3}) jours? (?:suivant|après) (?:le paiement|l['’]achat)(?: ((?:seulement|uniquement) si le service n['’]a pas été utilisé))?[.!]?$/iu;
+  /^(?:vous pouvez demander un remboursement|un remboursement est possible) dans les (\d{1,3}) jours? (?:suivant|après) (le paiement|l['’]achat)(?: ((?:seulement|uniquement) si le service n['’]a pas été utilisé))?[.!]?$/iu;
 
 function refundStatement(text: string): SuppliedSummary | null {
   if (NO_REFUND.test(text)) return { kind: "no_refund" };
@@ -108,7 +112,14 @@ function refundStatement(text: string): SuppliedSummary | null {
   if (!match) return null;
   const days = Number(match[1]);
   return days >= 1 && days <= 365
-    ? { kind: "refund_window", days, onlyIfUnused: !!match[2] }
+    ? {
+        kind: "refund_window",
+        days,
+        from: /payment|paiement/iu.test(match[2] ?? "")
+          ? "payment"
+          : "purchase",
+        onlyIfUnused: !!match[3],
+      }
     : null;
 }
 
@@ -151,15 +162,22 @@ function* splitSentences(text: string) {
   }
 }
 
-const limitation =
-  /^(?:except|unless|only (?:if|for)|this (?:does not|only) appl|billed|subject to|sauf|uniquement|facturation|sous réserve|cette (?:offre|règle) ne)/iu;
+export const limitation =
+  /^(?:however\b|nevertheless\b|but\b|toutefois\b|cependant\b|en revanche\b|except|unless|only (?:if|for)|this (?:does not|only) appl|billed|subject to|sauf|uniquement|facturation|sous réserve|cette (?:offre|règle) ne)/iu;
 
-function* sentences(text: string) {
+const refundCondition =
+  /(?:receipt|proof of purchase|reçu|justificatif|preuve d.achat|defect|défect|non.rembours|excluded|exclu|is required|obligatoire|must be|doit être)/iu;
+export function* sentences(text: string) {
   let pending: { text: string; start: number } | undefined;
   for (const current of splitSentences(text)) {
     if (
       pending &&
-      (limitation.test(current.text) || limitation.test(pending.text)) &&
+      (limitation.test(current.text) ||
+        limitation.test(pending.text) ||
+        (STRONG.refund.test(pending.text) &&
+          refundCondition.test(current.text)) ||
+        (STRONG.refund.test(current.text) &&
+          refundCondition.test(pending.text))) &&
       current.start - pending.start - pending.text.length <= 3
     ) {
       yield {
@@ -175,8 +193,69 @@ function* sentences(text: string) {
   if (pending) yield pending;
 }
 
+// Look for the requested operation, not a generic word such as "account".
+const operations = [
+  [
+    /géolocalisation|localisation|location data/iu,
+    /géolocalisation|localisation|location (?:data|information)|precise location|\bGPS\b/iu,
+  ],
+  [
+    /frais|fees?\b/iu,
+    /(?:\bfees?\b|charges?\b|frais|tarif|commission|cost of).{0,90}(?:transfer|transaction|convert|withdraw|retrait|compte|devises|currency|account|cash|taux|rate|mensuel)|(?:convert|exchange|withdraw|transaction|transfert|retrait|compte|devise|account).{0,90}(?:fees?|charges?|frais|commission|tarif)/iu,
+  ],
+  [/carte sim|ma sim|sim card/iu, /\bsim(?: card)?\b|carte sim/iu],
+  [
+    /mauvais numéro|wrong number/iu,
+    /wrong (?:recipient|number)|erroneous|mistaken transfer|mauvais (?:destinataire|numéro)|erreur de transfert|annuler (?:un|le) transfert|transaction reversal/iu,
+  ],
+  [
+    /débit.{0,25}non autorisé|unauthori[sz]ed (?:debit|payment)/iu,
+    /unauthori[sz]ed (?:transaction|debit|payment|charge)|(?:débit|paiement|transaction).{0,25}non autorisé/iu,
+  ],
+  [/héberg|hosted/iu, /héberg|hosted|hosting|data cent(?:er|re)/iu],
+  [
+    /targeted advertising|publicité ciblée/iu,
+    /targeted (?:advertising|ads)|personalized ads|publicité ciblée|interest.based (?:advertising|ads)/iu,
+  ],
+  [
+    /merchant payouts?|freeze my wallet/iu,
+    /payouts?|freeze|frozen|suspend.{0,35}(?:wallet|account)|gel du compte/iu,
+  ],
+  [
+    /keep my number|portabilité/iu,
+    /portability|porting|portabilité|conserver (?:mon|votre) numéro/iu,
+  ],
+  [/export my|exporter mes/iu, /export|download (?:a copy|your)|portabilité/iu],
+] as const;
+function serviceTopic(prompt: string) {
+  return operations.find(([query]) => query.test(prompt))?.[1];
+}
+function relevance(text: string, question: QuestionId, prompt?: string) {
+  if (question !== "data-collected") return 0;
+  if (asksAboutMetaAI(prompt)) return privacyScore(text, true);
+  if (dataUse(text)) return 9;
+  if (!privacyScore(text, false)) return 0;
+  if (
+    /conserv|retain|how long|combien de temps/iu.test(prompt ?? "") &&
+    /conserv|retain|keep|storage|durée/iu.test(text)
+  )
+    return 8;
+  if (
+    /(?:we (?:also |may )?(?:use|process)|nous (?:utilisons|traitons)|traitent (?:également )?vos données|utilis(?:e|ons|ent) vos données|use your personal data).{0,110}(?:to |pour |afin |for )/iu.test(
+      text,
+    )
+  )
+    return 6;
+  return privacyScore(text, false);
+}
 function topicMatcher(question: QuestionId, prompt?: string) {
   const meta = asksAboutMetaAI(prompt);
+  const sector =
+    prompt &&
+    questionTopic(prompt) === question &&
+    ["custom", "data-collected", "price", "recipients"].includes(question)
+      ? serviceTopic(prompt)
+      : undefined;
   const retention =
     question === "data-collected" &&
     /how long|retain|keep my|combien de temps|durée|conserv/iu.test(
@@ -214,6 +293,11 @@ function topicMatcher(question: QuestionId, prompt?: string) {
       !/retain|keep|stor(?:e|age)|conserv|stock|durée/iu.test(text)
     )
       return null;
+    if (sector && !meta) {
+      if (question === "recipients" && !STRONG.recipients.test(text))
+        return null;
+      return sector.exec(text);
+    }
     if (question === "message-training" && !CHAT_TOPIC.test(text)) return null;
     if (meta && question === "data-collected")
       return privacyScore(text, true) ? { index: 0 } : null;
@@ -241,7 +325,12 @@ export function preferRenderedText(
       let best = 0;
       for (const sentence of sentences(text))
         if (matches(sentence.text)) {
-          if (question !== "data-collected") return 1;
+          if (question !== "data-collected") {
+            if (!missingEvidence(question, prompt ?? "", [sentence.text]))
+              return 2;
+            best = 1;
+            continue;
+          }
           best = Math.max(
             best,
             privacyScore(sentence.text, asksAboutMetaAI(prompt)),
@@ -289,16 +378,20 @@ export function particularClauses(
         });
     }
     for (const section of sections) {
-      const text = section.heading + " " + section.text;
+      const text = section.text;
       const topics = LIVE_QUESTIONS.filter((q) =>
         topicMatcher(q, prompt)(text),
       );
       if (
         question &&
-        question !== "custom" &&
-        !topics.includes(question) &&
+        !(question === "custom"
+          ? topicMatcher(question, prompt)(text)
+          : topics.includes(question)) &&
         !(
           question === "data-collected" &&
+          !serviceTopic(prompt ?? "") &&
+          !asksAboutMetaAI(prompt) &&
+          !/conserv|retain|how long|combien de temps/iu.test(prompt ?? "") &&
           /privacy|données|information|data|confidentialité|opt out|object to|opposer|consent/iu.test(
             text,
           )
@@ -356,24 +449,29 @@ export function regionalExcerpts(
   area: string,
 ) {
   const profiles = requestedScope(prompt).profiles;
-  const applies = (code: string) =>
-    code === area || (!code.includes("-") && matchesCountry([code], area));
+  const applies = (code: string) => appliesToCountry(code, area);
   const eligible = pages.filter(
     (page) => !page.region || page.region === "Global" || applies(page.region),
   );
   const clauses = particularClauses(eligible, question, prompt);
   const excluded =
-    /(?:\boutside|\bexcept(?: for)?|\bexcluding|\bnot applicable|\bhors (?:de|du)|\bsauf |à l.exception de|ne s.applique pas)/iu;
-  if (
-    clauses.some(
-      (item) =>
-        item.areas.some(applies) &&
-        excluded.test(item.heading + " " + item.excerpt),
-    )
-  )
+    /(?:\boutside|\bexcept\b(?: for)?|exception of (?:residents|users|customers|people)|\bexcluding|\bnot applicable|\bhors (?:de|du)|\bsauf |à l.exception de|ne s.applique pas)/iu;
+  const isExcluded = (item: Particular) => {
+    // A storage destination is distinct from a restriction on eligible users.
+    const text =
+      question === "data-collected"
+        ? item.excerpt.replace(
+            /\b(?:transfers?|transferred|store[ds]?|processed) (?:your |the |certain )?(?:personal )?(?:data |information )?outside\b|(?:traitées?|transférées?|stockées?) hors (?:du|de)\b/giu,
+            "",
+          )
+        : item.excerpt;
+    return excluded.test(item.heading + " " + text);
+  };
+  if (clauses.some((item) => item.areas.some(applies) && isExcluded(item)))
     return { passages: [], general: false };
   const specific = clauses.flatMap((item) => {
     if (
+      isExcluded(item) ||
       !item.areas.length ||
       !item.areas.every(applies) ||
       item.profiles.some((profile) =>
@@ -406,8 +504,15 @@ export function regionalExcerpts(
           other.versionId === row.versionId && other.start === row.start,
       ) === i,
   );
-  if (selected.length)
-    return { passages: selected.slice(0, 12), general: false };
+  if (selected.length) {
+    const ranked = selected
+      .map((row) => ({ row, score: relevance(row.excerpt, question, prompt) }))
+      .sort((a, b) => b.score - a.score);
+    return {
+      passages: ranked.slice(0, 12).map((entry) => entry.row),
+      general: false,
+    };
+  }
   // Do not override a relevant conditional clause with the general rule.
   if (clauses.some((item) => item.areas.some(applies)))
     return { passages: [], general: false };
@@ -441,7 +546,6 @@ function rankExcerpts(
     question === "data-collected" &&
     /(?:clients?|customers?|contacts?|coordonnées)/iu.test(prompt ?? "");
   if (question === "data-collected") {
-    const meta = asksAboutMetaAI(prompt);
     const ranked: { score: number; evidence: Evidence }[] = [];
     for (const page of pages) {
       const best: typeof ranked = [];
@@ -455,7 +559,7 @@ function rankExcerpts(
             sentence.text,
           )
             ? 7
-            : privacyScore(sentence.text, meta);
+            : relevance(sentence.text, question, prompt);
         if (
           !score ||
           (best.length === 12 && score <= (best[11]?.score ?? 0)) ||
@@ -507,7 +611,7 @@ function rankExcerpts(
   return [...preferred, ...other];
 }
 
-function cite(
+export function cite(
   page: SuppliedPage,
   questionId: QuestionId,
   sentence: { text: string; start: number },
@@ -700,7 +804,12 @@ export function analyzeSuppliedPages(
           if (questionId === "price") summary = priceStatement(text);
           if (questionId === "renewal" && RENEWS.test(text))
             summary = { kind: "renews" };
-          if (questionId === "refund") summary = refundStatement(text);
+          if (
+            questionId === "refund" &&
+            !refundCondition.test(prompt ?? "") &&
+            researchTopic("refund", prompt) !== "refundPayment"
+          )
+            summary = refundStatement(text);
         }
         if (!summary) {
           candidates.unclear = true;

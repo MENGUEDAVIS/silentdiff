@@ -1,8 +1,14 @@
+import { legalSource } from "./legal-sources";
 import { WHATSAPP_AI_HELP } from "./reading-privacy";
 import type { LiveQuestion } from "./reading-questions";
 // A submitted URL with a query string never enters the shared library.
 export function shareablePolicy(url: string) {
-  if (url === WHATSAPP_AI_HELP) return true;
+  if (
+    url ===
+    "https://www.standardbank.co.za/southafrica/personal/about-us/legal/privacy-statement"
+  )
+    return true;
+  if (legalSource(url) || url === WHATSAPP_AI_HELP) return true;
   const u = new URL(url);
   return (
     u.protocol === "https:" &&
