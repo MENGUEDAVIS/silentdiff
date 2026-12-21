@@ -75,21 +75,25 @@ export function EditorialShowcase({ locale }: { locale: Locale }) {
               ? "Section 4.2, Facturation et crédits non utilisés"
               : "Section 4.2, Plan Billing and Unused Credits"}
           </h3>
+          {/* Translators can replace text nodes. Keep the inline elements mounted
+              so changing versions never inserts against a detached sibling. */}
           <p>
             All paid workspaces are billed monthly in USD unless a written
             annual order applies. The Starter plan is priced at{" "}
-            {mode !== "after" && <span className="inline-del">$9</span>}{" "}
-            {mode !== "before" && <span className="inline-add">$19</span>} per
-            seat per month and includes 10,000 monthly requests. Unused monthly
-            request credits{" "}
-            {mode !== "after" && (
-              <span className="inline-del">roll over for 30 days</span>
-            )}{" "}
-            {mode !== "before" && (
-              <span className="inline-add">
-                expire at the end of each billing cycle
-              </span>
-            )}
+            <span className="inline-del" hidden={mode === "after"}>
+              $9
+            </span>{" "}
+            <span className="inline-add" hidden={mode === "before"}>
+              $19
+            </span>{" "}
+            per seat per month and includes 10,000 monthly requests. Unused
+            monthly request credits{" "}
+            <span className="inline-del" hidden={mode === "after"}>
+              roll over for 30 days
+            </span>{" "}
+            <span className="inline-add" hidden={mode === "before"}>
+              expire at the end of each billing cycle
+            </span>
             .
           </p>
         </div>
