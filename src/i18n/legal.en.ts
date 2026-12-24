@@ -142,7 +142,7 @@ export const legalEN: LegalDocuments = {
           ],
           [
             "Operations",
-            "Our server and hosting providers process connection information such as IP address, browser, requested page and time. Logs can contain errors and URLs. We also record notification attempts, their status and technical identifiers to avoid duplicates.",
+            "Our server and hosting providers process connection information such as IP address, browser, requested page and time. When your profile has no country, SilentDiff may estimate the connection country from your IP address to show local monitoring. This lookup runs on our server without saving the result to your profile. A VPN can affect the estimate. Logs can contain errors and URLs. We also record notification attempts, their status and technical identifiers to avoid duplicates.",
           ],
         ],
       },

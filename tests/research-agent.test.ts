@@ -55,7 +55,9 @@ it("restricts the model to offered public pages and keeps private text out of to
     [root, "pricing"],
     [root, undefined],
   ]);
-  expect(job.context.extract.mock.calls).toEqual([[terms]]);
+  expect(job.context.extract.mock.calls).toEqual([
+    [terms, expect.any(Function)],
+  ]);
   expect(pages[0]?.extraction).toBe("context_dev_scrape");
   expect(JSON.stringify(job.plan.mock.calls)).not.toMatch(
     /foreign|secret|foo=bar|example@/u,
@@ -160,3 +162,111 @@ it("shares a public catalogue translation only for the exact matching source", (
   expect(shareablePolicy(en + "?preview=private")).toBe(false);
   expect(shareablePolicy(en.replace("docs.", "other."))).toBe(false);
 });
+
+it("finds complaints late in a dated policy PDF without exposing the visitor's words to search", async () => {
+  const job = setup(
+    { action: "search", topic: "dispute" },
+    { action: "read", id: 0 },
+  );
+  const url = root + "docs/Conditions%20Generales%202026.pdf";
+  job.context.links.mockResolvedValue([
+    { url: root + "archive/terms.pdf", title: "Archive" },
+    { url: root + "private/file.pdf", title: "File" },
+    { url: url + "?token=secret", title: "Signed" },
+    { url, title: "Conditions" },
+  ]);
+  job.context.extract.mockResolvedValue(
+    "Account rules and prices. ".repeat(330) +
+      "\nRéclamations en agence après un débit inconnu.\nContact support at help@example.org.",
+  );
+  const pages = await researchPages({
+    ...job,
+    prompt: "Mon argent a disparu, qui contacter ?",
+    context: { ...job.context, question: "custom" },
+  });
+  expect(job.context.links.mock.calls).toEqual([[root, "dispute"]]);
+  expect(job.context.extract.mock.calls).toEqual([[url, expect.any(Function)]]);
+  expect(pages[0]?.extraction).toBe("context_dev_scrape");
+  const last = job.plan.mock.calls.at(-1)?.[1];
+  expect(last).toContain("Réclamations en agence");
+  expect(last).not.toContain("help@example.org");
+});
+it("offers only the requested local market and retains its scope on captured evidence", async () => {
+  const job = setup(
+    { action: "search", topic: "reversal" },
+    { action: "read", id: 0 },
+  );
+  job.context.links.mockResolvedValue(
+    ["gh", "cm"].map((code) => ({
+      url: root + "en/" + code + "/legal",
+      title: "Terms",
+    })),
+  );
+  const pages = await researchPages({
+    ...job,
+    prompt: "Mon argent a disparu au Cameroun",
+    context: { ...job.context, question: "custom" },
+  });
+  expect(job.context.links.mock.calls).toEqual([[root, "dispute"]]);
+  expect(pages[0]?.canonicalUrl).toBe(root + "en/cm/legal");
+  expect(pages[0]?.region).toBe("CM");
+});
+it("recognises named Cameroon payment services without claiming every country", () => {
+  for (const name of ["Orange Money Cameroun", "MTN MoMo Cameroun"]) {
+    const url = exactService(name);
+    expect(url).toBeDefined();
+    expect(shareablePolicy(url ?? "https://example.org")).toBe(true);
+    expect(shareablePolicy(url + "?token=private")).toBe(false);
+  }
+});
+
+it("resumes once on missing evidence with the same candidate list and remaining budget", async () => {
+  const job = setup(
+    { action: "search", topic: "pricing" },
+    { action: "read", id: 0 },
+    { action: "finish" },
+    { action: "read", id: 1 },
+  );
+  const resume = vi.fn();
+  const initial = await researchPages({ ...job, onResume: resume });
+  const next = resume.mock.calls[0]?.[0];
+  expect(initial).toHaveLength(1);
+  expect(await next()).toMatchObject([{ canonicalUrl: root + "pricing" }]);
+  expect(await next()).toEqual([]);
+  expect(initial).toHaveLength(1);
+  expect(job.context.links).toHaveBeenCalledTimes(1);
+});
+it("looks for program eligibility after the privacy document did not answer the question", async () => {
+  const job = setup(
+    { action: "finish" },
+    { action: "finish" },
+    { action: "read", id: 0 },
+  );
+  const resume = vi.fn();
+  await researchPages({
+    ...job,
+    seeds: [root + "privacy"],
+    prompt: "Puis-je bénéficier de la monétisation au Cameroun ?",
+    onResume: resume,
+  });
+  await resume.mock.calls[0]?.[0]();
+  expect(job.context.links).toHaveBeenCalledWith(
+    root + "privacy",
+    "monetization",
+  );
+});
+it("reports a malformed planner decision as an interruption", async () => {
+  const onUnavailable = vi.fn();
+  await researchPages({ ...setup({ action: "unknown" }), onUnavailable });
+  expect(onUnavailable).toHaveBeenCalledTimes(1);
+});
+it.each(["monétisation", "pays-éligibles"])(
+  "accepts French program path %s",
+  async (path) => {
+    const { researchLink } = await import("@/domain/reading-research");
+    const target = new URL("/fr/" + path, root);
+    expect(researchLink(new URL(root), target.href, true, { area: "CM" })).toBe(
+      target.href,
+    );
+  },
+);

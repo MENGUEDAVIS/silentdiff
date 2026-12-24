@@ -94,6 +94,7 @@ export interface AppConfig {
   readonly databaseUrl: string;
   readonly sessionSecret: string;
   readonly adminAccessKey: string;
+  readonly enableCountryHint?: boolean;
   readonly demoMode: boolean;
   readonly contextDevApiKey: string | undefined;
   readonly contextDevWebhookSecret: string | undefined;
@@ -280,6 +281,11 @@ export function loadConfig(
     sessionSecret: parsed.data.SESSION_SECRET,
     adminAccessKey: parsed.data.ADMIN_ACCESS_KEY,
     demoMode,
+    enableCountryHint: literalFlag(
+      "ENABLE_COUNTRY_HINT",
+      env.ENABLE_COUNTRY_HINT,
+      false,
+    ),
     contextDevApiKey: parsed.data.CONTEXT_DEV_API_KEY || undefined,
     contextDevWebhookSecret:
       parsed.data.CONTEXT_DEV_WEBHOOK_SECRET || undefined,

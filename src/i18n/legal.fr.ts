@@ -144,7 +144,7 @@ export const legalFR: LegalDocuments = {
           ],
           [
             "Fonctionnement",
-            "Le serveur et ses hébergeurs traitent des données de connexion comme l’adresse IP, le navigateur, la page demandée et l’heure. Les journaux peuvent contenir des erreurs et des URL. Nous enregistrons aussi les tentatives de notification, leur état et des identifiants techniques pour éviter les doublons.",
+            "Le serveur et ses hébergeurs traitent des données de connexion comme l’adresse IP, le navigateur, la page demandée et l’heure. Si votre profil ne précise aucun pays, SilentDiff peut estimer le pays de connexion à partir de l’adresse IP pour afficher les suivis locaux. Cette recherche se fait sur notre serveur, sans enregistrer le résultat dans votre profil. Une connexion via un VPN peut fausser cette estimation. Les journaux peuvent contenir des erreurs et des URL. Nous enregistrons aussi les tentatives de notification, leur état et des identifiants techniques pour éviter les doublons.",
           ],
         ],
       },

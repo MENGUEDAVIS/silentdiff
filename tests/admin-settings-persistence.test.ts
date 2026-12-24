@@ -1,3 +1,7 @@
+import {
+  PATCH as regional,
+  POST as regulations,
+} from "@/app/api/admin/regional/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashPassword } from "@/application/passwords";
 import { POST as login } from "@/app/api/auth/admin-login/route";
@@ -29,7 +33,7 @@ vi.mock("@/db/runtime", () => ({
     findAdminByEmail: mocks.findAdminByEmail,
     recordAiUsage: mocks.recordAiUsage,
     getAdminOverview: mocks.getAdminOverview,
-    library: { list: async () => [] },
+    library: { list: async () => [], regional: async () => [] },
     unconfirmedCreationCount: async () => 0,
     listMonitorTargets: async () => [],
     getInstanceSettings: mocks.getInstanceSettings,
@@ -219,6 +223,20 @@ describe("production operator access and settings", () => {
       }),
     );
     expect(response.status).toBe(403);
+  });
+  it("bounds regional operations to the console and curated choices", async () => {
+    for (const handler of [regional, regulations]) {
+      const invoke = (origin: string) =>
+        handler(
+          operatorRequest(undefined, {
+            method: "POST",
+            headers: { origin },
+            body: JSON.stringify({ id: "unknown", enabled: true }),
+          }),
+        );
+      expect((await invoke("https://example.org")).status).toBe(403);
+      expect((await invoke("http://localhost:3000")).status).toBe(400);
+    }
   });
   it("reads the persisted public-signup switch for the admin panel", async () => {
     const response = await getAdminSettings(operatorRequest());

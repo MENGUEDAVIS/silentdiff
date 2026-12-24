@@ -1,5 +1,5 @@
 import { simInactivity } from "./reading-claims";
-import { researchTopic } from "./reading-research";
+import { researchTopic, incidentPattern } from "./reading-research";
 import { evidenceMatches, type Evidence } from "./before-you-agree";
 import { asksAboutMetaAI, privacyScore } from "./reading-privacy";
 import {
@@ -168,8 +168,8 @@ function expansion(
   if (asksAboutMetaAI(prompt)) return undefined;
   if (focus === "portability")
     return /portabilité|keep (?:your|the) number|porting|conservant (?:son|votre) numéro/iu;
-  if (focus === "dispute")
-    return /dispute (?:a |the )?charge|transactions? can be disputed|contester un débit/iu;
+  if (focus === "dispute" || focus === "undelivered")
+    return incidentPattern(focus);
   if (focus === "cancel")
     return /cancel.{0,50}subscription|résili.{0,50}abonnement|désabonner/iu;
   if (focus === "export")

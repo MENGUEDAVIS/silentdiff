@@ -1,5 +1,6 @@
+import { paymentIncident } from "@/domain/payment-incident";
 import { missingEvidence } from "./reading-claims";
-import { researchTopic } from "./reading-research";
+import { researchTopic, incidentPattern } from "./reading-research";
 import {
   appliesToCountry,
   requestedScope,
@@ -208,10 +209,6 @@ const operations = [
     /mauvais numéro|wrong number/iu,
     /wrong (?:recipient|number)|erroneous|mistaken transfer|mauvais (?:destinataire|numéro)|erreur de transfert|annuler (?:un|le) transfert|transaction reversal/iu,
   ],
-  [
-    /débit.{0,25}non autorisé|unauthori[sz]ed (?:debit|payment)/iu,
-    /unauthori[sz]ed (?:transaction|debit|payment|charge)|(?:débit|paiement|transaction).{0,25}non autorisé/iu,
-  ],
   [/héberg|hosted/iu, /héberg|hosted|hosting|data cent(?:er|re)/iu],
   [
     /targeted advertising|publicité ciblée/iu,
@@ -228,6 +225,8 @@ const operations = [
   [/export my|exporter mes/iu, /export|download (?:a copy|your)|portabilité/iu],
 ] as const;
 function serviceTopic(prompt: string) {
+  const incident = paymentIncident(prompt);
+  if (incident) return incidentPattern(incident);
   return operations.find(([query]) => query.test(prompt))?.[1];
 }
 function relevance(text: string, question: QuestionId, prompt?: string) {

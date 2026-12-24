@@ -1,3 +1,4 @@
+import { locateRegulation, type Regulation } from "@/domain/cemac";
 import { catalogueRegion } from "./before-you-agree";
 import {
   researchTopics,
@@ -36,6 +37,7 @@ export interface ReadingContext {
 // One provider per confirmed reading. Search terms come from the category
 // registry, never the visitor's question. Each request owns its reservation.
 type Settings = {
+  onUnavailable?: () => void;
   apiKey: string;
   library?: boolean;
   onExtract?: () => void;
@@ -110,6 +112,7 @@ export function readingContext(input: Settings) {
     return true;
   }
   function failure(error: unknown) {
+    input.onUnavailable?.();
     const denied =
       error instanceof Error &&
       "code" in error &&
@@ -237,12 +240,22 @@ export function readingContext(input: Settings) {
         return [];
       }
     },
-    async extract(url: string) {
+    async extract(
+      url: string,
+      confirmDestination?: (target: string) => Promise<boolean>,
+    ) {
       try {
         const canonical = validateAndNormalizePublicUrl(url).canonicalUrl;
         if (!(await available(canonical))) return null;
         input.onExtract?.();
-        const text = await provider(canonical).readMarkdown(canonical);
+        const text = await provider(canonical, 25000).readMarkdown(
+          canonical,
+          false,
+          confirmDestination
+            ? async (target) =>
+                (await confirmDestination(target)) && (await available(target))
+            : undefined,
+        );
         if (
           !text ||
           assessCaptureQuality({
@@ -260,4 +273,24 @@ export function readingContext(input: Settings) {
       }
     },
   };
+}
+
+// Separate from provider contracts. Only an operator can start this review.
+export async function reviewRegulation(input: Settings, ref: Regulation) {
+  const provider = readingProvider(input);
+  return locateRegulation(
+    ref,
+    async (url) => {
+      await resolvePublicDocument(url, AbortSignal.timeout(4000));
+      try {
+        return await provider(url, 45000).readMarkdown(url, true);
+      } catch (error) {
+        if (error instanceof ContextWebUnavailable && error.status === 404)
+          return null;
+        throw error;
+      }
+    },
+    async (terms) =>
+      provider("https://api.context.dev/").regulationLinks(terms),
+  );
 }

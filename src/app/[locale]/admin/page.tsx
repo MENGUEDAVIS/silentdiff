@@ -37,6 +37,8 @@ export default async function InstanceAdminPage({ params }: AdminPageProps) {
       initialProfile={profile}
       initialSettings={settings}
       initialSharedSources={sharedSources}
+      regional={"regional" in panel ? panel.regional : []}
+      regionalEnabled={config.flags.enableBeforeYouAgree}
       library={"library" in panel ? panel.library : []}
       initialAnalytics={analytics}
       readingOverview={

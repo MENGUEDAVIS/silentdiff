@@ -1,0 +1,75 @@
+.panel {
+  margin: auto;
+  width: min(90vw, 440px);
+  max-height: 90dvh;
+  overflow: auto;
+  padding: clamp(16px, 5vw, 26px);
+  box-sizing: border-box;
+  border-radius: 22px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: 0 24px 90px #06153330;
+  text-align: left;
+  line-height: 1.5;
+}
+.panel::backdrop {
+  background: #08152773;
+  backdrop-filter: blur(4px);
+}
+.panel progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  accent-color: var(--accent);
+  margin: 16px 0 22px;
+}
+.panel .header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.panel .header button {
+  border: none;
+  background: none;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--accent-text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.panel .header button:hover {
+  text-decoration: underline;
+}
+.panel .card {
+  padding: 16px;
+  background: var(--accent-soft);
+  border-radius: 14px;
+}
+.card small {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.card h3 {
+  font-size: 1.13rem;
+  line-height: 1.25;
+  margin: 12px 0 6px;
+  letter-spacing: -0.02em;
+}
+.panel p {
+  font-size: 0.96rem;
+  margin: 8px 0 12px;
+  color: var(--text-secondary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel progress {
+    opacity: 0;
+    height: 0;
+  }
+  .card {
+    border-top: 3px solid var(--accent);
+  }
+}

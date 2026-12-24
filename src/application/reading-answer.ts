@@ -1,3 +1,4 @@
+import { paymentIncident } from "@/domain/payment-incident";
 import { readDocuments } from "./document-agent";
 import { legalIntent } from "@/domain/legal-topics";
 import { researchDecision } from "./legal-agent";
@@ -92,30 +93,55 @@ export async function answerReading(
   );
   const prompt =
     reading.prompt ?? beforeYouAgreeCopy(language).questions[question] ?? "";
-  if (config.readingDocumentModel || legalIntent(prompt)) {
+  const incident = paymentIncident(prompt);
+  if (config.readingDocumentModel || legalIntent(prompt) || incident) {
     let attempts = 0;
-    const invoke = (
+    let retried = false;
+    const invoke = async (
       system: string,
       userPrompt: string,
       reviewKeys?: string[],
-    ) =>
-      converseBedrock({
-        bearer,
-        onUsage,
-        region: config.awsRegion,
-        model: config.readingDocumentModel ?? config.aiModel,
-        system,
-        userPrompt,
-        legalReviewKeys: reviewKeys,
-        signal: AbortSignal.timeout(12000),
-        fetchFn: (url, options) => {
-          attempts++;
-          return fetchFn(url, options);
-        },
-      });
-    const decide = config.readingDocumentModel
-      ? readDocuments
-      : researchDecision;
+    ) => {
+      const send = () =>
+        converseBedrock({
+          bearer,
+          onUsage,
+          region: config.awsRegion,
+          model: config.readingDocumentModel ?? config.aiModel,
+          system,
+          userPrompt,
+          legalReviewKeys: reviewKeys,
+          signal: AbortSignal.timeout(25000),
+          fetchFn: (url, options) => {
+            attempts++;
+            return fetchFn(url, options);
+          },
+        });
+      try {
+        return await send();
+      } catch (error) {
+        // A new network attempt always needs a separate model reservation.
+        const cause = error instanceof TypeError ? error.cause : undefined;
+        const transport =
+          (error instanceof Error && error.name === "TimeoutError") ||
+          (cause instanceof Error &&
+            "code" in cause &&
+            [
+              "UND_ERR_CONNECT_TIMEOUT",
+              "ECONNRESET",
+              "ETIMEDOUT",
+              "UND_ERR_SOCKET",
+            ].includes(String(cause.code)));
+        if (!transport || retried) throw error;
+        retried = true;
+        if (!(await reserve(config.readingModelDailyCap))) throw error;
+        return send();
+      }
+    };
+    const decide =
+      config.readingDocumentModel || incident
+        ? readDocuments
+        : researchDecision;
     const decisions = await Promise.all(
       (areas.length ? areas : [undefined]).map((area) =>
         decide(

@@ -1,3 +1,4 @@
+import { paymentPublishers, mobileMoneySources } from "@/data/mobile-money";
 import { WHATSAPP_AI_HELP } from "@/domain/reading-privacy";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import {
@@ -100,6 +101,29 @@ function readingCatalogue() {
     );
   }
   // A reading shortcut does not enroll the company in the monitor import.
+  for (const { name, domain, slug, documents } of paymentPublishers) {
+    for (const doc of documents)
+      add(
+        { name, domain, slug },
+        {
+          ...doc,
+          category:
+            doc.url.endsWith(".pdf") || doc.url === mobileMoneySources.momo
+              ? "tos"
+              : "other",
+          region: "CM",
+        },
+      );
+  }
+  const orange = publishers.get("orange.cm");
+  if (orange)
+    add(orange, {
+      url: mobileMoneySources.maxIt,
+      category: "privacy",
+      title: "Max it · Données personnelles",
+      region: "CM",
+      locale: "fr",
+    });
   const salesforce = {
     name: "Salesforce",
     domain: "salesforce.com",
@@ -367,6 +391,10 @@ export function serviceName(value: string) {
   );
 }
 export function exactService(raw: string) {
+  const named = paymentPublishers.find(
+    (provider) => provider.name.toLowerCase() === raw.toLowerCase(),
+  );
+  if (named) return named.documents[0].url;
   const result = resolveReadingQuery(raw);
   if (result.kind !== "choices" || result.choices.length !== 1) return;
   const choice = result.choices[0];

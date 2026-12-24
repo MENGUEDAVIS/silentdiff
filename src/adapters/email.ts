@@ -627,3 +627,47 @@ export function renderWeeklyTip(
     }),
   };
 }
+
+// Preview only. This renderer has no recipient, delivery or subscription side effects.
+export function cameroonAnnouncementPreview(locale: Locale, origin: string) {
+  const fr = locale === "fr";
+  const root = new URL("/" + locale + "/", origin);
+  if (root.protocol !== "https:") throw new Error("HTTPS required");
+  const guide = escapeHtml(new URL("before-you-agree/compare", root).href);
+  const subject = fr
+    ? "Au Cameroun, vos services du quotidien passent sous suivi gratuit"
+    : "Free monitoring for everyday services in Cameroon";
+  const intro = fr
+    ? "Si votre solde Orange Money a baissé sans que votre Mastercard soit créditée, gardez le SMS et la référence de la recharge. Notre guide vous indique qui contacter et quoi demander."
+    : "If your Orange Money balance dropped but your Mastercard was never credited, keep the text message and transaction reference. Our guide explains who to contact and what to ask for.";
+  const link = fr
+    ? "Consulter le guide et le modèle de réclamation"
+    : "Read the guide and see a sample complaint";
+  const monitoring = fr
+    ? "SilentDiff suit gratuitement une sélection de pages d’Orange, Orange Money, MTN, MoMo et CAMTEL. Retrouvez les passages modifiés dans <strong>Mes suivis</strong>, sans utiliser votre quota personnel."
+    : "SilentDiff monitors selected Orange, Orange Money, MTN, MoMo and CAMTEL pages for free. Read changed passages in <strong>My Watched Pages</strong> without using your personal quota.";
+  const profile = fr
+    ? "Si la sélection n’apparaît pas, choisissez <strong>Cameroun</strong> dans votre profil."
+    : "If the selection is missing, choose <strong>Cameroon</strong> in your profile.";
+  const privacy = fr
+    ? "Nous suivons uniquement les pages publiques des opérateurs. Nous n’avons accès ni à vos soldes ni à vos transactions. Ne communiquez jamais votre code secret."
+    : "We only track public provider pages. We cannot see your balances or transactions. Never share your PIN.";
+  return {
+    subject,
+    html: renderEmailShell({
+      locale,
+      preheader: intro,
+      title: fr
+        ? "Une recharge débitée, une carte toujours vide ?"
+        : "Charged for a top-up that never arrived?",
+      bodyHtml: `<div style="font-size:15px;line-height:1.6;color:#334155"><p style="margin:0 0 12px">${intro}</p>
+<a style="color:#144fe0;font-weight:600" href="${guide}">${link} →</a>
+<div style="margin:26px 0 0;padding:18px 20px;background:#eff5ff;border-radius:12px">
+<strong style="font-size:12px;letter-spacing:1px;color:#174bc2">${fr ? "CAMEROUN · SUIVI GRATUIT" : "CAMEROON · FREE MONITORING"}</strong>
+<p style="margin:8px 0 12px">${monitoring}</p><p style="margin:0">${profile}</p></div></div>`,
+      ctaLabel: fr ? "Ouvrir mes suivis" : "View my watches",
+      ctaUrl: new URL("app", root).href,
+      footerHtml: privacy,
+    }),
+  };
+}

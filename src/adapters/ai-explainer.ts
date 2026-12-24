@@ -553,15 +553,25 @@ export async function converseBedrock({
     signal,
   });
 
-  return (
-    z
-      .object({
-        output: z.object({
-          message: z.object({
-            content: z.array(z.object({ text: z.string() })),
-          }),
+  // Converse can put a non-text block before the answer. Only final text is usable.
+  const content = z
+    .object({
+      stopReason: z.enum(["end_turn", "stop_sequence"]).optional(),
+      output: z.object({
+        message: z.object({
+          content: z.array(
+            z.union([
+              z.strictObject({ text: z.string() }),
+              z.strictObject({ reasoningContent: z.object({}) }),
+            ]),
+          ),
         }),
-      })
-      .parse(data).output.message.content[0]?.text ?? ""
-  );
+      }),
+    })
+    .parse(data).output.message.content;
+  const text = content
+    .flatMap((block) => ("text" in block ? [block.text] : []))
+    .join("");
+  if (!text.trim()) throw new Error("Missing final Bedrock text");
+  return text;
 }

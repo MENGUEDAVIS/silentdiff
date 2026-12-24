@@ -761,3 +761,15 @@ it("deduplicates translated articles without admitting unrelated regional polici
   );
   expect(await context.discover(url, "appeal")).toEqual([article, second]);
 });
+
+it("resolves a public destination for research only and keeps strict reads pinned", async () => {
+  const target = "https://example.org/privacy-policy/";
+  const request = vi.fn(async () =>
+    json({ url, finalUrl: target, markdown: { success: true, data: clause } }),
+  );
+  const { context } = setup(request);
+  expect(await context.extract(url)).toBeNull();
+  expect(await context.extract(url, async (next) => next === target)).toBe(
+    clause,
+  );
+});

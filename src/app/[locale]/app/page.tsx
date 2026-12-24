@@ -1,3 +1,5 @@
+import { inCameroon } from "@/data/cameroon";
+import { countryHint } from "@/application/country-hint";
 import { CompanyBrief } from "@/components/CompanyBrief";
 import { personalBrief } from "@/application/personal-brief";
 import { tipQuestion } from "@/i18n/silent-tips";
@@ -8,7 +10,7 @@ import { savedAnswers } from "@/application/saved-answers";
 import { countryOptions } from "@/i18n/reading-precision";
 import { readingProfiles } from "@/application/reading-profile";
 import { MAX_URL_LENGTH } from "@/domain/url";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { z } from "zod";
 import { recentReadings } from "@/application/supplied-reading";
 import type { Metadata } from "next";
@@ -107,6 +109,22 @@ export default async function AuthenticatedWorkspacePage({
   const preferences = config.flags.enableBeforeYouAgree
     ? await readingProfiles(config, browser.data).get(session.userId)
     : undefined;
+  const showSelection =
+    !!repository &&
+    config.flags.enableBeforeYouAgree &&
+    !company &&
+    (!tab || tab === "watched");
+  const autoCM =
+    showSelection &&
+    countryHint(
+      await headers(),
+      !!config.enableCountryHint,
+      preferences?.country,
+    ) === "CM";
+  const regional =
+    showSelection && inCameroon(preferences?.country ?? "", autoCM)
+      ? await repository.library.regional(true)
+      : [];
   const view = !tab
     ? await personalBrief(
         company,
@@ -136,6 +154,8 @@ export default async function AuthenticatedWorkspacePage({
         config.flags.enableBeforeYouAgree ? countryOptions(safeLocale) : []
       }
       preferences={preferences}
+      regional={regional}
+      autoCM={autoCM}
       suggestedQuestion={
         tab === "before-you-agree" ? tipQuestion(safeLocale, tip) : undefined
       }

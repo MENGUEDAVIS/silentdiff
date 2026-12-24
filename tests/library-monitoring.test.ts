@@ -401,4 +401,46 @@ describe.skipIf(!database)("Shared library", () => {
     );
     expect(provider.pauseMonitor).toHaveBeenCalledOnce();
   });
+
+  it("shares a regional baseline once across workers and removes distribution without deleting history", async () => {
+    const url = "https://fiberconnect.camtel.cm/";
+    expect(await repo.library.regional()).toEqual([]);
+    await expect(repo.library.setRegional("unknown", true)).rejects.toThrow();
+    await repo.library.setRegional("camtel", true);
+    await repo.library.setRegional("camtel", true);
+    const read = vi.fn(async () => ({
+      ...snapshot(v1.content),
+      provenance: "context_dev_scrape" as const,
+    }));
+    await Promise.all(
+      [1, 2].map(() => checkLibrary(repo, config, { now: start, read })),
+    );
+    expect(read.mock.calls.filter((args) => args.at(0) === url)).toHaveLength(
+      1,
+    );
+    expect(await repo.library.regional()).toMatchObject([
+      { url, failed: false, changed: null },
+    ]);
+    expect(
+      (await repo.library.targets(now, false)).some((t) => t.url === url),
+    ).toBe(true);
+    await checkLibrary(repo, config, {
+      now,
+      read: async () => ({
+        ...snapshot(v2.content),
+        provenance: "context_dev_scrape",
+      }),
+    });
+    const [changed] = await repo.library.regional(true);
+    expect(Date.parse(changed?.changed ?? "")).toBe(now.getTime());
+    expect(changed?.excerpts?.length).toBeGreaterThan(0);
+    await repo.library.setRegional("camtel", false);
+    expect(await repo.library.regional()).toEqual([]);
+    expect(await repo.library.watch(url)).toBeTruthy();
+    expect(
+      (await repo.library.targets(new Date("2026-12-31"), true)).some(
+        (t) => t.url === url,
+      ),
+    ).toBe(false);
+  });
 });

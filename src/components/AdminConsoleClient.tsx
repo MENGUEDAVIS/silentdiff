@@ -1,4 +1,6 @@
 "use client";
+import { Cameroon } from "./Cameroon";
+import type { Coverage } from "@/data/cameroon";
 
 import { type ReactNode, useEffect, useState, useTransition } from "react";
 import { LibraryPanel } from "./LibraryPanel";
@@ -165,6 +167,8 @@ export function AdminConsoleClient(props: {
   initialSettings: RuntimeAdminSettings;
   initialSharedSources: readonly SharedMonitoredSource[];
   initialAnalytics: AdminAnalyticsSnapshot;
+  regional?: readonly Coverage[];
+  regionalEnabled?: boolean;
   library?: readonly LibraryDocument[];
   readingOverview?: ReactNode;
   aiProvider: string;
@@ -768,31 +772,45 @@ export function AdminConsoleClient(props: {
           )}
 
           {tab === "library" && (
-            <LibraryPanel
-              items={props.library ?? []}
-              locale={props.locale}
-              busy={busy}
-              stopped={settings.killSwitchActive || props.forcedStop}
-              change={(id, operation) =>
-                perform(async () => {
-                  await requestApi(
-                    url,
-                    z.object({ ok: z.literal(true) }),
-                    "POST",
-                    { action: "library", id, operation },
-                  );
-                  setStatusMsg(
-                    operation === "refresh"
-                      ? isFr
-                        ? "Vérification prévue au prochain cycle."
-                        : "Check queued for the next cycle."
-                      : isFr
-                        ? "Surveillance interne mise à jour."
-                        : "Library monitoring updated.",
-                  );
-                })
-              }
-            />
+            <>
+              <Cameroon
+                admin
+                locale={props.locale}
+                items={props.regional ?? []}
+                demo={props.demo}
+                stopped={
+                  !props.regionalEnabled ||
+                  !props.hasContextKey ||
+                  props.forcedStop ||
+                  settings.killSwitchActive
+                }
+              />
+              <LibraryPanel
+                items={props.library ?? []}
+                locale={props.locale}
+                busy={busy}
+                stopped={settings.killSwitchActive || props.forcedStop}
+                change={(id, operation) =>
+                  perform(async () => {
+                    await requestApi(
+                      url,
+                      z.object({ ok: z.literal(true) }),
+                      "POST",
+                      { action: "library", id, operation },
+                    );
+                    setStatusMsg(
+                      operation === "refresh"
+                        ? isFr
+                          ? "Vérification prévue au prochain cycle."
+                          : "Check queued for the next cycle."
+                        : isFr
+                          ? "Surveillance interne mise à jour."
+                          : "Library monitoring updated.",
+                    );
+                  })
+                }
+              />
+            </>
           )}
           {tab === "sources" && (
             <div className="step-anim">

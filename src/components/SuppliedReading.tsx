@@ -1,3 +1,4 @@
+import { ReadingContinuation } from "./ReadingWait";
 import { ReadingContextFields } from "./ReadingContextFields";
 import type { ReadingProfile } from "@/domain/reading-profile";
 import { precisionCopy, precisionOptions } from "@/i18n/reading-precision";
@@ -43,11 +44,7 @@ export function SuppliedReading({
                 ? beforeYouAgreeCopy(locale).questions[reading.question]
                 : undefined)}
           </p>
-          <form
-            className="bya-form"
-            method="post"
-            action="/api/app/before-you-agree/inspect"
-          >
+          <ReadingContinuation locale={locale}>
             <input type="hidden" name="reading" value={reading.id} />
             <input type="hidden" name="locale" value={locale} />
             <fieldset className="bya-questions">
@@ -87,7 +84,7 @@ export function SuppliedReading({
             <button type="submit" className="btn-pill btn-accent bya-submit">
               {copy.submit} →
             </button>
-          </form>
+          </ReadingContinuation>
           {sources.map((url) => (
             <a
               key={url}
@@ -266,7 +263,11 @@ export function SuppliedReading({
             {reading.decisions && (
               <>
                 <h2>{reading.asked ?? reading.prompt}</h2>
-                <LegalDecisions locale={locale} items={reading.decisions} />
+                <LegalDecisions
+                  prompt={reading.prompt}
+                  locale={locale}
+                  items={reading.decisions}
+                />
               </>
             )}
             {showSpecificFirst && (
@@ -437,11 +438,7 @@ export function SuppliedReading({
                 </form>
               ))}
             {!showSpecificFirst && panel}
-            <form
-              className="bya-form bya-followup"
-              method="post"
-              action="/api/app/before-you-agree/inspect"
-            >
+            <ReadingContinuation locale={locale} follow>
               <input type="hidden" name="reading" value={reading.id} />
               <input type="hidden" name="locale" value={locale} />
               <input type="hidden" name="question" value="custom" />
@@ -466,7 +463,7 @@ export function SuppliedReading({
               <button className="btn-pill btn-accent bya-submit" type="submit">
                 {scope.ask}
               </button>
-            </form>
+            </ReadingContinuation>
           </div>
         ) : null}
       </div>

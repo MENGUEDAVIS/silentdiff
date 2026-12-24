@@ -88,6 +88,53 @@ export async function checkLibrary(
     (await repository.getInstanceSettings()).killSwitchActive
   )
     return report;
+  if (config.contextDevApiKey || options.read) {
+    for (const {
+      url,
+      checked,
+      paused,
+    } of await repository.library.regional()) {
+      if (checked || paused) continue;
+      try {
+        await repository.withContextMonitorLocks([url], async (locked) => {
+          if (
+            (await locked.getInstanceSettings()).killSwitchActive ||
+            !(await locked.library.claimRegional(now, url))
+          )
+            return;
+          const snapshot = options.read
+            ? await options.read(url)
+            : await contextSnapshot(
+                url,
+                config.contextDevApiKey
+                  ? readingContext({
+                      apiKey: config.contextDevApiKey,
+                      ledger: locked,
+                      question: "overview",
+                      now: () => now,
+                      library: true,
+                    })
+                  : undefined,
+              );
+          if (snapshot.finalUrl && snapshot.finalUrl !== url) {
+            report.failed++;
+            return;
+          }
+          const { page } = await extractReadingPage(
+            snapshot,
+            url,
+            url,
+            now.toISOString(),
+            {},
+          );
+          if (await locked.library.seedRegional(page)) report.checked++;
+          else report.failed++;
+        });
+      } catch {
+        report.failed++;
+      }
+    }
+  }
   const provider = options.provider ?? monitorProvider(config);
   const candidates = await repository.library.targets(now, !!provider);
   for (const candidate of candidates) {

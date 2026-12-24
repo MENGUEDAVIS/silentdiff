@@ -1,4 +1,5 @@
 "use client";
+import { ReadingWait } from "./ReadingWait";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { profileCopy } from "@/i18n/reading-profile";
@@ -394,6 +395,7 @@ export function ReadingForm({
         </label>
       )}
       {status}
+      {pending && !watch && <ReadingWait locale={locale} />}
       <button
         className="btn-pill btn-accent bya-submit"
         type="submit"

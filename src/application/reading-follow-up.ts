@@ -1,3 +1,4 @@
+import { paymentIncident } from "@/domain/payment-incident";
 import { followUpProduct } from "@/domain/legal-sources";
 import { legalIntent, type LegalIntent } from "@/domain/legal-topics";
 import { questionTopic } from "@/domain/reading-questions";
@@ -62,11 +63,26 @@ export function followUp(
   )
     return prompt;
   const prior = previous.originalPrompt ?? previous.prompt ?? "";
+  const priorIncident = paymentIncident(prior);
   const intent = legalIntent(prior);
   const old = requestedScope(prior),
     current = requestedScope(prompt);
   const parts = [prompt];
-  if (questionTopic(prompt) === "custom" && !legalIntent(prompt)) {
+  if (
+    questionTopic(prompt) === "custom" &&
+    !legalIntent(prompt) &&
+    !paymentIncident(prompt)
+  ) {
+    if (priorIncident)
+      parts.push(
+        priorIncident === "dispute"
+          ? locale === "fr"
+            ? "Débit inconnu"
+            : "Unknown charge"
+          : locale === "fr"
+            ? "Paiement débité, service non reçu"
+            : "Charged but not received",
+      );
     const subject =
       intent === "exitExport"
         ? exportSubject(prior, locale)
