@@ -316,7 +316,7 @@ export function readingFromRow(
   };
 }
 
-function singleRegionFindings(
+export function singleRegionFindings(
   pages: readonly StoredReadingPage[],
   prompt?: string,
 ) {

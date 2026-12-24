@@ -1,3 +1,8 @@
+import {
+  paymentIncident,
+  incidentEvidence,
+  complaintClause,
+} from "@/domain/payment-incident";
 import { legalIntent, legalTopics, type LegalIntent } from "./legal-topics";
 import { countries } from "./reading-scope";
 import type { LiveQuestion } from "./reading-questions";
@@ -12,6 +17,14 @@ import {
 // the visitor's prompt, a snippet, an account identifier or a page title.
 export const researchTopics = {
   ...legalTopics,
+  monetization: [
+    "creator monetization program eligibility available countries regions",
+    /mon[eé]ti[sz]|creator (?:program|rewards)|pays [eé]ligibles/iu,
+  ],
+  monetizationFr: [
+    "monétisation créateurs pays éligibles programme conditions",
+    /mon[eé]ti[sz]|cr[eé]ateurs?|pays [eé]ligibles/iu,
+  ],
   privacy: ["privacy policy personal data", /privacy|confidentialit/iu],
   terms: ["terms of service", /terms|conditions/iu],
   pricing: ["pricing plans subscription", /pricing|tarif/iu],
@@ -28,8 +41,12 @@ export const researchTopics = {
     /\bsim\b|inactiv|dormant|désactiv|deactiv|validity|validité/iu,
   ],
   dispute: [
-    "report unauthorized debit card transaction",
-    /disput|unauthori[sz]ed|contester|non autoris/iu,
+    "réclamation débit non autorisé fraude unauthorized transaction complaint",
+    /fraud|disput|unauthori[sz]ed|contester|non autoris|r[eé]clamation|complaint|arnaque/iu,
+  ],
+  undelivered: [
+    "réclamation paiement débité service non reçu failed payment complaint",
+    /r[eé]clamation|complaint|failed.payment|paiement|billing|rembours|refund/iu,
   ],
   export: [
     "export download personal data",
@@ -85,6 +102,14 @@ export function researchTopic(
   prompt = "",
 ): ResearchTopic | undefined {
   if (question === "overview") return;
+  const incident = paymentIncident(prompt);
+  if (incident) return incident;
+  if (
+    /mon[eé]ti[sz]|creator (?:program|rewards|payouts)|r[eé]mun[eé]ration des cr[eé]ateurs/iu.test(
+      prompt,
+    )
+  )
+    return "monetization";
   const intent = legalIntent(prompt);
   if (intent) return intent;
   if (asksAboutMetaAI(prompt)) return;
@@ -116,10 +141,6 @@ export function researchTopic(
   if (/\bsim\b/iu.test(prompt) && /inactiv|désactiv|deactiv/iu.test(prompt))
     return "inactiveSim";
   if (/wrong number|mauvais numéro/iu.test(prompt)) return "reversal";
-  if (
-    /débit.{0,25}non autorisé|unauthori[sz]ed (?:debit|payment)/iu.test(prompt)
-  )
-    return "dispute";
   if (/export my|exporter mes/iu.test(prompt)) return "export";
   if (/cancel.{0,30}subscription|résilier.{0,30}abonnement/iu.test(prompt))
     return "cancel";
@@ -240,10 +261,24 @@ export function localizedHelpArticle(raw: string) {
     )
   );
 }
+export function incidentPattern(incident: keyof typeof incidentEvidence) {
+  return new RegExp(
+    incidentEvidence[incident].source + "|" + complaintClause.source,
+    "iu",
+  );
+}
+
+export function regionalPath(url: URL) {
+  const code = /^\/(?:fr|en)\/([a-z]{2})\//iu
+    .exec(url.pathname)?.[1]
+    ?.toUpperCase();
+  return code && countries.includes(code) ? code : undefined;
+}
 export function researchLink(
   source: URL,
   raw: string,
   allowTranslatedHelp = false,
+  context?: { area?: string },
 ): string | undefined {
   try {
     const url = new URL(validateAndNormalizePublicUrl(raw).canonicalUrl);
@@ -257,15 +292,24 @@ export function researchLink(
     )
       return;
     const path = decodeURIComponent(url.pathname);
+    // Only Context can extract these documents. Keep the usual country and path checks.
+    const policyPdf =
+      context &&
+      source.hostname === url.hostname &&
+      /(?:^|[ /_.-])(?:conditions|terms|cgu|cgv|privacy|confidentialit[ée]|tarifs?|fees)(?:[ /_.-]|$)/iu.test(
+        path.split("/").at(-1) ?? "",
+      ) &&
+      /\.pdf$/iu.test(path);
     if (
-      /[%?#\\]|(?:^|\/)(?:book|shelf|login|auth|forms?|signin|community|forums?|users?|posts?|status|archives?|history|revisions?|versions?)(?:\/|$)|\b(?:19|20)\d{2}\b|\.(?:pdf|zip|exe)$/iu.test(
+      /[%?#\\]|(?:^|\/)(?:book|shelf|login|auth|forms?|signin|community|forums?|users?|posts?|status|archives?|history|revisions?|versions?)(?:\/|$)|\.(?:zip|exe)$/iu.test(
         path,
       )
     )
       return;
-    if (!prefix || prefix === "www.") {
+    if (!policyPdf && /\b(?:19|20)\d{2}\b|\.pdf$/iu.test(path)) return;
+    if (!policyPdf && (!prefix || prefix === "www.")) {
       if (
-        !/(?:^|[/_-])(?:account\/how-to-(?:close|delete)-your-account|help\w*|assistance|support|safety|trust|licen[cs]e|policy|policies|privacy|legal|terms|conditions|tarifs?|pricing|refunds?|portabilite|portabilité|fees|billing|returns?)(?:[./_-]|$)/iu.test(
+        !/(?:^|[/_-])(?:mon[eé]ti[sz]ation|pays-[eé]ligibles|creator-program|creator-rewards|eligibility|eligible-countries|account\/how-to-(?:close|delete)-your-account|help\w*|assistance|support|fraud|complaints?|arnaque|réclamations?|safety|trust|licen[cs]e|policy|policies|privacy|legal|terms|conditions|tarifs?|pricing|refunds?|portabilite|portabilité|fees|billing|returns?)(?:[./_-]|$)/iu.test(
           path,
         )
       )
@@ -292,6 +336,11 @@ export function researchLink(
     if (
       locale &&
       locale !== market(source.pathname) &&
+      !(
+        context?.area &&
+        !market(source.pathname) &&
+        regionalPath(url) === context.area
+      ) &&
       !(
         allowTranslatedHelp &&
         helpPrefixes.includes(prefix) &&

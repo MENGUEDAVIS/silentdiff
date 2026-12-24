@@ -1,12 +1,16 @@
+import { cameroon } from "@/data/cameroon";
+import { paymentPublishers } from "@/data/mobile-money";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { legalSource } from "./legal-sources";
 import { WHATSAPP_AI_HELP } from "./reading-privacy";
 import type { LiveQuestion } from "./reading-questions";
-const officialPaths = new Set(
-  PUBLIC_CATALOGUE_COMPANIES.flatMap((c) =>
+const officialPaths = new Set([
+  ...PUBLIC_CATALOGUE_COMPANIES.flatMap((c) =>
     c.documents.map((d) => d.officialUrl),
   ),
-);
+  ...cameroon.map((c) => c.url),
+  ...paymentPublishers.flatMap((p) => p.documents.map((d) => d.url)),
+]);
 // Only an exact public catalogue path may acquire a language prefix.
 export function isCatalogueTranslation(url: string, original?: string) {
   const u = new URL(url);

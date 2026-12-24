@@ -867,3 +867,13 @@
     margin-block: 16px 22px;
   }
 }
+
+.compareLink {
+  display: inline-block;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  margin: 12px 0;
+  padding: 8px 0;
+  font-size: 0.9375rem;
+}

@@ -3,10 +3,13 @@ import { areaName } from "@/i18n/reading-scope";
 import type { Locale } from "@/i18n/messages";
 import type { LegalDecision } from "@/application/legal-agent";
 
+import { researchTopic } from "@/domain/reading-research";
 export function LegalDecisions({
+  prompt,
   locale,
   items,
 }: {
+  prompt?: string;
   locale: Locale;
   items: readonly LegalDecision[];
 }) {
@@ -17,6 +20,8 @@ export function LegalDecisions({
       language,
       area,
       general,
+      coverage,
+      incomplete,
       candidates,
       reason,
       answer,
@@ -37,7 +42,17 @@ export function LegalDecisions({
             eligibility: "Who qualifies",
           };
       const sections = [
-        { title: fr ? "Réponse de l’IA" : "AI answer", claim: answer },
+        {
+          title:
+            coverage === "partial"
+              ? fr
+                ? "Ce qui est confirmé"
+                : "What is confirmed"
+              : fr
+                ? "Réponse de l’IA"
+                : "AI answer",
+          claim: answer,
+        },
         ...(conditions ?? []).map((claim) => ({
           title: labels[claim.kind],
           claim,
@@ -56,7 +71,31 @@ export function LegalDecisions({
       return (
         <section className="bya-answer bya-decision" key={area ?? "global"}>
           {name && <h3>{name}</h3>}
-          {!answer && candidates?.length ? (
+          {incomplete && (
+            <p className="bya-notice">
+              {fr
+                ? "Recherche interrompue. Certaines sources n’ont pas pu être vérifiées."
+                : "Research interrupted. Some sources could not be verified."}
+            </p>
+          )}
+          {coverage === "not_specified" && !incomplete && !answer ? (
+            <div role="status">
+              <h4>
+                {fr
+                  ? "Non précisé dans les documents consultés"
+                  : "Not specified in the documents reviewed"}
+              </h4>
+              <p>
+                {researchTopic("custom", prompt) === "monetization"
+                  ? fr
+                    ? "Ces textes ne permettent pas de confirmer votre éligibilité. Vérifiez la liste des pays admis pour le programme de monétisation qui vous intéresse."
+                    : "These documents do not establish eligibility. Check the list of countries supported by your chosen monetization program."
+                  : fr
+                    ? "Je n’ai trouvé aucune règle sur ce point dans les textes lus. Cela ne signifie ni que c’est autorisé, ni que c’est interdit. Demandez une confirmation écrite au service."
+                    : "I found no rule on this point in the documents reviewed. This implies neither permission nor prohibition. Ask the service for written confirmation."}
+              </p>
+            </div>
+          ) : !answer && candidates?.length ? (
             <>
               <p className="bya-lead">
                 {reason === "deadline_unknown"
@@ -98,18 +137,9 @@ export function LegalDecisions({
               />
             </>
           ) : !answer ? (
-            <>
-              <p className="bya-lead">
-                {fr
-                  ? "Je n’ai pas pu confirmer la réponse dans ces pages."
-                  : "I couldn’t confirm the answer from these pages."}
-              </p>
-              <p>
-                {fr
-                  ? "Précisez le nom de votre offre ou ouvrez les conditions de votre compte pour vérifier ce point."
-                  : "Try naming your plan or check this point in your account terms."}
-              </p>
-            </>
+            <p className="bya-lead" role="status">
+              {unconfirmed(reason, fr)}
+            </p>
           ) : (
             <>
               {general && (
@@ -165,4 +195,32 @@ export function LegalDecisions({
       );
     },
   );
+}
+
+function unconfirmed(reason: LegalDecision["reason"], fr: boolean) {
+  switch (reason) {
+    case "provider_error":
+    case "format":
+      return fr
+        ? "La lecture a été interrompue. Réessayez dans quelques instants ou consultez les documents ci-dessous."
+        : "The reading was interrupted. Try again shortly or open the documents below.";
+    case "budget":
+      return fr
+        ? "La limite de lecture est atteinte. Réessayez plus tard."
+        : "The reading limit has been reached. Please try again later.";
+    case "length":
+    case "too_many":
+      return fr
+        ? "Le texte est trop long pour une vérification complète. Indiquez le lien de la rubrique qui vous intéresse."
+        : "This text is too long for a complete check. Try linking directly to the relevant section.";
+    case "review_rejected":
+    case "unsupported":
+      return fr
+        ? "La relecture n’a pas confirmé la réponse proposée. Vous pouvez consulter les textes originaux ci-dessous."
+        : "The proposed answer did not pass review. You can check the original documents below.";
+    default:
+      return fr
+        ? "Ces pages ne permettent pas de trancher. Si vous connaissez les conditions propres à votre offre ou à votre pays, ajoutez leur lien dans une nouvelle lecture."
+        : "These pages do not settle the question. If you know the terms for your plan or country, start another reading with that link.";
+  }
 }

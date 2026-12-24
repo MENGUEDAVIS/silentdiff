@@ -1,0 +1,42 @@
+.panel {
+  margin: 1.5rem 0;
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 20px;
+  overflow-wrap: anywhere;
+}
+.panel h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+.panel p {
+  font-size: 0.94rem;
+  line-height: 1.55;
+  max-width: 68ch;
+}
+.panel a {
+  color: inherit;
+  text-underline-offset: 0.22em;
+  font-weight: 600;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 0.85rem;
+  margin: 1rem 0;
+}
+.grid article {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border-radius: 14px;
+  padding: 1rem;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.grid button {
+  margin-top: auto;
+}
+.grid strong {
+  font-size: 0.87rem;
+}

@@ -1,3 +1,4 @@
+import { paymentIncident } from "@/domain/payment-incident";
 import { needsTopic, looksLikeQuestion } from "@/domain/reading-clarification";
 import { precisionOptions } from "@/i18n/reading-precision";
 import type { ReadingPrecision } from "@/application/reading-precision";
@@ -26,6 +27,7 @@ import {
   claimDetail,
   browserReadingOwner,
   collectSuppliedReading,
+  singleRegionFindings,
   memoryReadingStore,
   visibleReading,
 } from "@/application/supplied-reading";
@@ -46,7 +48,10 @@ import {
   contextSnapshot,
 } from "@/application/context-snapshot";
 import { converseBedrock } from "@/adapters/ai-explainer";
-import { researchPages } from "@/application/research-agent";
+import {
+  researchPages,
+  type ResumeResearch,
+} from "@/application/research-agent";
 
 export const dynamic = "force-dynamic";
 
@@ -144,6 +149,7 @@ export async function POST(request: Request) {
       ? previous.question
       : topic === "custom" &&
           previous?.question &&
+          !paymentIncident(prompt ?? "") &&
           /^(?:et |and |what about |qu.en est.il )/iu.test(prompt ?? "")
         ? previous.question
         : topic;
@@ -192,12 +198,17 @@ export async function POST(request: Request) {
   const repository = config.demoMode ? null : getRuntimePostgresRepository();
   const bearer = config.awsBearerTokenBedrock;
   const model = config.readingDocumentModel;
+  let resumeResearch: ResumeResearch | undefined;
+  let interrupted = false;
   let planningAttempts = 0;
   let fetches = 0;
   const now = new Date();
   const context =
     repository && config.contextDevApiKey
       ? readingContext({
+          onUnavailable: () => {
+            interrupted = true;
+          },
           apiKey: config.contextDevApiKey,
           ledger: repository,
           maps: repository.researchMaps,
@@ -353,6 +364,12 @@ export async function POST(request: Request) {
         !homeUrl.search
           ? (seeds) =>
               researchPages({
+                onUnavailable: () => {
+                  interrupted = true;
+                },
+                onResume: (resume) => {
+                  resumeResearch = resume;
+                },
                 seeds,
                 onClarify: (value) => {
                   precision = value;
@@ -369,8 +386,9 @@ export async function POST(request: Request) {
                     !(await repository.reserveReadingModelCall(
                       config.readingModelDailyCap,
                     ))
-                  )
+                  ) {
                     return null;
+                  }
                   planningAttempts++;
                   try {
                     return await converseBedrock({
@@ -407,12 +425,14 @@ export async function POST(request: Request) {
       store: {
         load: store.load,
         async save(reading) {
-          const pages = previous?.precision
+          let pages = previous?.precision
             ? reading.pages
             : ((await repository?.archiveReadingPages(reading)) ??
               reading.pages);
           const socket = config.readingEmbeddingSocket;
-          const result =
+          const generate = async (): Promise<
+            Awaited<ReturnType<typeof answerReading>>
+          > =>
             repository && !precision && question !== "overview"
               ? await answerReading(
                   { ...reading, pages },
@@ -429,6 +449,77 @@ export async function POST(request: Request) {
                     : undefined,
                 )
               : { attempts: 0, explanation: undefined };
+          let result = await generate();
+          if (
+            repository &&
+            resumeResearch &&
+            result.decisions?.length &&
+            result.decisions.every(
+              (d) =>
+                !!d.coverage ||
+                d.reason === "no_evidence" ||
+                d.reason === "abstained",
+            )
+          ) {
+            const more = await resumeResearch();
+            if (more.some((p) => p.quality !== "complete_capture"))
+              interrupted = true;
+            if (more.some((p) => p.quality === "complete_capture")) {
+              const combined = [...reading.pages, ...more];
+              reading = {
+                ...reading,
+                pages: combined,
+                findings: singleRegionFindings(combined, reading.prompt),
+              };
+              pages = [
+                ...pages,
+                ...(await repository.archiveReadingPages({
+                  pages: more,
+                  createdAt: reading.createdAt,
+                })),
+              ];
+              const next = await generate();
+              const previousDecisions = result.decisions;
+              result = {
+                ...next,
+                attempts: result.attempts + next.attempts,
+                decisions: next.decisions?.map((d) => {
+                  const first = previousDecisions.find(
+                    (item) => item.area === d.area,
+                  );
+                  if (
+                    first?.coverage === "partial" &&
+                    first.answer &&
+                    d.reason &&
+                    ["budget", "provider_error", "format", "too_many"].includes(
+                      d.reason,
+                    )
+                  )
+                    return { ...first, incomplete: true };
+                  return d;
+                }),
+              };
+            }
+          }
+          if (
+            result.decisions &&
+            (interrupted ||
+              reading.pages.some((p) => p.quality !== "complete_capture"))
+          ) {
+            result = {
+              ...result,
+              decisions: result.decisions.map((d) =>
+                d.coverage === "not_specified"
+                  ? {
+                      ...d,
+                      coverage: undefined,
+                      reason: "no_evidence" as const,
+                      incomplete: true,
+                    }
+                  : { ...d, incomplete: true },
+              ),
+            };
+          }
           if (repository)
             await repository.recordReadingUsage(
               {
@@ -440,7 +531,9 @@ export async function POST(request: Request) {
                 fetches,
                 bedrockAttempts: planningAttempts + result.attempts,
                 bedrockSuccesses:
-                  result.decisions?.filter((item) => item.answer).length ??
+                  result.decisions?.filter(
+                    (item) => item.answer || item.coverage === "not_specified",
+                  ).length ??
                   result.regionalAnswers?.length ??
                   (result.explanation ? 1 : 0),
               },

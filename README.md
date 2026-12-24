@@ -1,4 +1,4 @@
-> **Context.dev supports this work** through its ambassador program. SilentDiff uses Context.dev to read pages that change over time. New Context.dev accounts get **25% off for 6 months** with the code `DAVIS25OFF` or [this link](https://link.context.dev/davis-jerry).
+> **Context.dev supports this work** through its ambassador program. The program provides credits for document discovery and monitoring. New Context.dev accounts get **25% off for 6 months** with the code `DAVIS25OFF` or [this link](https://link.context.dev/davis-jerry).
 
 <p align="center">
   <img src="./public/logo.png" alt="SilentDiff Logo" width="260" />
@@ -7,8 +7,8 @@
 <h1 align="center">SilentDiff</h1>
 
 <p align="center">
-  <strong>The web changes. Stay ahead.</strong><br/>
-  Open-source web document monitoring and compliance-oriented transparency platform for Terms of Service, Privacy Policies, Pricing pages, and API documentation.
+  <strong>Track changes to a public document</strong><br/>
+  SilentDiff keeps the text of the pages you follow and shows the lines that were added or removed.
 </p>
 
 <p align="center">
@@ -25,17 +25,19 @@
 
 ## Overview
 
-Online services routinely revise their terms of service, privacy commitments, pricing tiers, and API limits without sending notices that users see. **SilentDiff** tracks official public documents, preserves immutable SHA-256 verified snapshots, computes deterministic text diffs first, and optionally adds evidence-cited AI explanations that link directly to the exact before and after passages.
+When a service changes its terms or the price of an API, you may need the wording that was there before. SilentDiff keeps both texts so you can review the changed lines in a private workspace.
 
-SilentDiff is designed around one principle: **make the complexity invisible, not absent.**
+Enter the company's domain, select up to two topics and confirm the pages to follow. If the right document is missing, you can supply its public HTTPS URL. The first complete reading establishes a baseline. People watching the same URL share the check. Each subscriber can choose an alert language, pause monitoring or renew a watch. The default term is 30 days.
 
-- **Company-first discovery:** Enter a company domain (for example `stripe.com` or `openai.com`), select up to two topics, and confirm verified official documents. SilentDiff never fabricates or guesses URLs.
-- **Deterministic diff first:** Every change is detected and hashed deterministically before any AI layer runs. If AI is disabled or fails, exact diffs remain intact.
-- **Evidence-cited AI explanations (optional):** SilentDiff checks quoted passages against the stored versions. Review the exact changes before relying on a summary.
-- **Full hosted & self-hosted parity:** Self-hosted operators run the exact same open-source codebase, including workspace monitoring, budget caps, kill switches, and administration controls.
-- **Bilingual & accessible:** Native English (`/en`) and French (`/fr`) server-rendered routes, intentional light and dark themes, keyboard navigation, and WCAG 2.2 AA target.
+**Watching a page but getting no email?** Check the last successful reading and the next estimated check in your workspace. The first reading establishes a baseline. If a check fails, SilentDiff keeps the last complete text and shows when it will try again. After two consecutive automated failures, subscribers who opted into email can receive a separate warning about the interruption.
 
-> **Disclaimer:** SilentDiff reports publicly observed textual changes with UTC observation timestamps. It does **not** provide legal advice, does **not** certify legal compliance, and observed timestamps are not legal effective dates.
+Email alerts are off at signup. You can enable them for all your watches when you successfully add a page or under **Profile & Settings**. Choose **Send a test email** to check delivery to your verified address. You can request one every ten minutes without changing your preferences.
+
+SilentDiff saves normalized text and SHA-256 fingerprints. You can review a diff with AI turned off. An optional summary can accompany the email. The software checks quotations against the diff, but cannot establish why a publisher made a change or guarantee an interpretation.
+
+**How far back can you look?** Monitoring starts with the first successful observation. Joining an existing watch does not grant access to previous alerts. Our [case study of X's terms](./docs/X_REAL_WORLD_CASE_STUDY.md) explains why earlier versions still require a separate investigation. Times are recorded in UTC. A contract may take effect on another date. SilentDiff does not provide legal advice.
+
+The [product audit](./docs/PRODUCT_CAPABILITIES_AUDIT.md), [history assessment](./docs/HISTORICAL_MONITORING_ASSESSMENT.md) and [technical roadmap](./docs/TECHNICAL_ROADMAP.md) cover the tests, limitations and cost assumptions. These reports are in French.
 
 ---
 
@@ -54,7 +56,7 @@ SilentDiff is designed around one principle: **make the complexity invisible, no
 ## Quickstart
 
 ### Prerequisites
-- **Node.js** 22 or 24
+- **Node.js** 22.13+ or 24
 - **pnpm** 11+
 - **Docker & Docker Compose** (for PostgreSQL 16)
 
@@ -83,24 +85,41 @@ pnpm dev
 
 Run `pnpm exec tsx --env-file=.env src/worker/cli.ts --interval-ms=300000` in a second terminal. `EMAIL_PROVIDER=local` keeps development messages in memory. Configure Resend with a verified sender to receive confirmation links and alerts. See the [deployment guide](./docs/DEPLOYMENT.md) to create an administrator.
 
----
+### 3. Enable Sign in with Google
 
-## Built for the modern web (Context.dev & Capture Quality)
+Password sign-in remains available. To offer **Continue with Google** on the English and French sign-in and registration screens, create an OAuth Web application client. Set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in your server's private configuration, then set `ENABLE_GOOGLE_OAUTH=true`. Register `http://localhost:3000/api/auth/google/callback` exactly for development. The button stays hidden in demo mode or when configuration is incomplete.
 
-Websites are no longer static documents. Pricing tables, policies, and technical documentation can depend on JavaScript, dynamic APIs, and interactive components.
+On first use, Google sign-in creates a regular account if registration is open. If you already use SilentDiff with that email address, sign in as usual and link Google under **Profile & Settings**. Your watches stay with your existing account. The [setup guide](./docs/GOOGLE_AUTH_SETUP.md) covers redirect URIs, migration 0012 and the validation procedure. A tester reached the dashboard with a real Google account both locally and on the hosted instance, then confirmed receiving the email requested through the hosted profile.
 
-SilentDiff uses [Context.dev](https://www.context.dev/) as its web intelligence infrastructure (official document discovery, rendered web extraction, scheduled shared monitoring, and OAuth 2.0 PKCE sign-in). SilentDiff remains responsible for preserving observed document versions, evaluating capture quality (`src/domain/capture-quality.ts`), computing deterministic diffs, explaining impact, and notifying users.
+### 4. Review the terms and policies before going public
 
-- **Disclosure**: Context.dev provides our API credits through its ambassador program.
+Visitors can read `/en/terms`, `/en/privacy` and `/en/cookies` without signing in. French versions are available under `/fr/`. These pages describe the service at `silentdiff.ndjanajerry.com`. If you host your own instance, set [your operator and contact details](./src/i18n/legal.ts) and adapt the [English](./src/i18n/legal.en.ts) and [French](./src/i18n/legal.fr.ts) texts to your providers, retention periods and users’ rights.
+
+### 5. Recover or delete an account
+
+If your account was transferred without a password, choose **Forgot password** and enter the address you registered with. The link lasts one hour. Setting a password confirms your address, signs out previous sessions and keeps your watches and alert settings. Check your email preferences under **My Watched Pages**. Turning off alerts cancels queued mail. Turning them back on applies to future changes.
+
+To close your account, choose **Profile & Settings → Delete my account**. Request a code, enter it in the same session and confirm permanent deletion. You have ten minutes and five attempts. Other subscribers keep their watches and shared public snapshots. This requires PostgreSQL, a current database-backed session and working account mail. Configure Resend for a public instance. The local inbox is for tests.
+
+## How each page is read
+
+SilentDiff looks through the catalogue and links published on the company's site. [Context.dev](https://www.context.dev/) can help discover additional documents and signals changes to monitored pages. SilentDiff then reads the URL over HTTPS and compares its text with the last complete reading. A rejected capture leaves that baseline intact.
+
+New monitors check daily. The worker wakes up about five minutes after each cycle to process outstanding work. Documents that require JavaScript, PDFs and country-specific variants may be missed. Menus and cookie banners can introduce noise in the comparison.
+
+**Using [Context.dev Change Detection](https://docs.context.dev/scrape/changes).** Run `pnpm db:migrate`, configure `CONTEXT_DEV_API_KEY` and set `ENABLE_CONTEXT_CHANGES=true` for the web server and worker. Keep one scheduler running. The default is `false`. New watches without a remote monitor then use `/web/scrape` with `formats.changes` and a separate history for each shared source. Existing monitors retain their webhooks with no additional paid check.
+
+The scheduler reserves at most one credit per active URL per UTC day. [Change detection is included in the scrape price](https://docs.context.dev/account/credits). Context.dev retains a copy of the page text. The admin view shows the last provider signal and line counts when available. SilentDiff always compares the publisher’s page directly. A change signal with no local difference triggers another direct check after five minutes at no extra Context.dev cost. Direct checks continue when the service is unavailable, the budget runs out or the flag is switched off for previously scheduled watches.
 
 ---
 
 ## Bring Your Own Keys (BYOK)
 
-Deploy SilentDiff on your own infrastructure at your own cost using your preferred providers:
+When you self-host SilentDiff, you manage the keys and usage limits for the services you enable.
 
 | Layer | Supported Providers | Environment Variables |
 |---|---|---|
+| **Optional Google sign-in** | Google OpenID Connect, Web client | `ENABLE_GOOGLE_OAUTH`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |
 | **Web Monitoring** | Context.dev Monitors API, Offline Fixture Mode | `CONTEXT_DEV_API_KEY`, `SILENTDIFF_DEMO_MODE`, `CONTEXT_DEV_MONTHLY_CREDIT_CAP`, `CONTEXT_DEV_MAX_ACTIVE_MONITORS` |
 | **AI Explanation (Optional)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, or `disabled` | `ENABLE_AI_EXPLAINER`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION`, `AWS_BEARER_TOKEN_BEDROCK` |
 | **Email Alerts** | **Resend** or **Local** (in-memory preview) | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` |
@@ -139,14 +158,17 @@ Set `ENABLE_BEFORE_YOU_AGREE=false` to hide the pages. Lightsail enables the rea
 
 ```mermaid
 flowchart LR
-  Visitor["Visitor / Subscriber"] --> Next["Next.js 15 App Router (EN/FR SSR + Auth /app)"]
-  Next --> Domain["Pure Domain Core (SSRF, Diff, Lifecycle, HMAC)"]
-  Next --> PG["PostgreSQL 16 (Migrations, Inbox, Budget Ledger)"]
-  Next --> Context["Context.dev Monitors API"]
-  Context -- "HMAC-SHA256 Signed Webhook" --> Next
-  PG --> Worker["Idempotent Change Worker"]
-  Worker --> AI["Optional BYOK / AWS Bedrock Explainer (Span-Verified)"]
-  Worker --> Mail["Resend Bilingual Alerts"]
+  Visitor["Visitor or subscriber"] --> Next["Next.js 15, EN and FR"]
+  Next --> Identity["Password, Context.dev or optional Google OIDC"]
+  Next --> PG["PostgreSQL 16, account and watch data"]
+  Next --> Context["Context.dev monitors"]
+  Context -- "Signed webhook" --> Next
+  Next --> Read["HTTPS reader, capture checks and text diff"]
+  Worker["Scheduled worker"] --> Read
+  Read --> PG
+  PG --> Delivery["Recipients and retries"]
+  Delivery --> AI["Optional summary per language"]
+  Delivery --> Mail["Resend alerts"]
 ```
 
 ### Repository Layout
@@ -155,7 +177,7 @@ flowchart LR
 src/
   domain/        Pure deterministic logic (URL/SSRF, LCS diff, subscription FSM, webhook HMAC, discovery)
   application/   Ports, session auth, atomic budget ledger, shared monitor coordinator, authorization store
-  adapters/      Context.dev monitor adapter, offline fixture adapter, BYOK/Bedrock AI explainer, Resend/local email
+  adapters/      HTTPS reader, Context.dev, Google OIDC, fixtures, BYOK/Bedrock AI explainer, Resend/local email
   config/        Single validated configuration module (sole reader of process.env)
   db/            Versioned PostgreSQL SQL migrations and transactional migration runner
   fixtures/      Immutable SHA-256 verified fixture registry
@@ -170,23 +192,26 @@ docs/            Architecture Decision Records (ADRs), threat model, design syst
 
 ## Security & Engineering Standards
 
-SilentDiff enforces strict quality and security invariants from day one (see [SECURITY.md](./SECURITY.md) and [AGENTS.md](./AGENTS.md)):
+See [SECURITY.md](./SECURITY.md) and [AGENTS.md](./AGENTS.md) for project rules. The [audit](./docs/PRODUCT_CAPABILITIES_AUDIT.md) describes their current coverage and outstanding risks.
 
-- **OWASP A01 (Broken Access Control):** Server-side HMAC session validation and strict `ownerUserId` authorization on all `/[locale]/app/*` and `/api/app/*` routes.
-- **OWASP A10 (SSRF):** Strict HTTPS validation rejecting userinfo, unsafe ports, localhost, RFC1918/loopback/link-local/CGNAT/cloud metadata IPs (`169.254.169.254`), and hex-normalized IPv4-mapped IPv6 (`::ffff:7f00:1`).
-- **Webhook Integrity:** Raw-body HMAC-SHA256 verification (`X-Context-Signature: t=<unix>,v1=<hex>`) with `crypto.timingSafeEqual`, 300-second replay tolerance, and unique `X-Context-Id` deduplication.
-- **LLM01 (Prompt Injection):** Monitored content is treated strictly as untrusted data; the application checks citations against the stored snapshots and falls back to the deterministic diff when validation fails.
-- **Single Config Module:** ESLint forbids raw `process.env` access outside `src/config/`, forbidding `any` and `as never` across the codebase.
+- User sessions are signed and new persistent user sessions can be revoked. Private comparisons check membership at detection time.
+- The HTTPS reader checks URLs and DNS results before each connection and redirect.
+- Context.dev webhook verification uses the raw body, HMAC-SHA256, a five-minute tolerance and delivery IDs.
+- Content received from monitored pages is treated as untrusted. A deterministic summary is available if the model output fails validation.
+- Server configuration lives under `src/config/`.
 
 ### Verification Commands
 
 ```bash
+pnpm format:check               # Prettier
 pnpm lint                       # ESLint strict + process.env boundary guard
 pnpm typecheck                  # TypeScript strict + noUncheckedIndexedAccess
 pnpm test                       # Vitest behavioral, security, and concurrency suites
 pnpm audit --audit-level=high   # Supply-chain dependency audit
 pnpm build                      # Production Next.js build
 ```
+
+To include the integration suites, use a disposable PostgreSQL database named `silentdiff_test` on `127.0.0.1` and export its connection URL as `SILENTDIFF_TEST_DATABASE_URL`. Vitest skips the PostgreSQL suites when it is unset. Google tests use local test keys.
 
 ---
 

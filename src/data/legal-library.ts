@@ -1,3 +1,4 @@
+import { mobileMoneySources } from "./mobile-money";
 import type { LegalIntent } from "../domain/legal-topics";
 const business = [
   "business",
@@ -105,6 +106,6 @@ export const sources: readonly LegalSource[] = [
     product: "MTN MoMo Cameroun",
     region: "CM",
     intent: "reversal",
-    url: "https://mtn.cm/fr/helppersonal/momo-self-reversal/",
+    url: mobileMoneySources.reverse,
   },
 ];

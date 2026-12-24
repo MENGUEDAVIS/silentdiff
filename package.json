@@ -19,8 +19,10 @@
     "worker:loop": "tsx src/worker/cli.ts --interval-ms=300000"
   },
   "dependencies": {
+    "@ip-location-db/geo-whois-asn-country-mmdb": "^2.3.2026061719",
     "htmlparser2": "^10.1.0",
     "jose": "^6.3.1",
+    "mmdb-lib": "^3.0.5",
     "next": "^15.3.0",
     "pg": "^8.14.1",
     "react": "^19.1.0",

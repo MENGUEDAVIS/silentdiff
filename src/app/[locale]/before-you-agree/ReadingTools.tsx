@@ -1,5 +1,6 @@
 "use client";
 
+import { compareLabel } from "@/i18n/mobile-money";
 import { profileCopy } from "@/i18n/reading-profile";
 import type { ReadingProfile } from "@/domain/reading-profile";
 import { precisionCopy } from "@/i18n/reading-precision";
@@ -254,6 +255,15 @@ export function ReadingSearch({
             </details>
           )}
         </>
+      )}
+      {!draft && !query && (
+        <Link
+          className={styles.compareLink}
+          prefetch={false}
+          href={`/${locale}/before-you-agree/compare`}
+        >
+          {compareLabel[locale]} →
+        </Link>
       )}
       {/* A confirmation must never apply to a link the reader has edited. */}
       {draft ? (

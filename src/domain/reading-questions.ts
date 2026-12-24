@@ -1,3 +1,4 @@
+import { paymentIncident } from "@/domain/payment-incident";
 import { legalIntent } from "./legal-topics";
 import { asksAboutMetaAI } from "./reading-privacy";
 export const QUESTION_IDS = [
@@ -27,6 +28,7 @@ export const MODEL_TRAINING =
   /(?:\btrain(?:ing|ed|s)?\b(?! (?:our |the )?(?:support |customer )?(?:staff|employees?|agents?|team))|\bentra[iî]n\p{L}*|\bfine[- ]tun\p{L}*).{0,100}(?:\bAI\b|\bIA\b|mod[eè]l\p{L}*|intelligence)|(?:\bAI\b|\bIA\b|mod[eè]l\p{L}*|intelligence).{0,100}(?:\btrain(?:ing|ed|s)?\b(?! (?:our |the )?(?:support |customer )?(?:staff|employees?|agents?|team))|\bentra[iî]n\p{L}*|\bfine[- ]tun\p{L}*)/iu;
 
 export function questionTopic(text: string): LiveQuestion {
+  if (paymentIncident(text)) return "custom";
   const intent = legalIntent(text);
   if (intent)
     return intent === "resale"

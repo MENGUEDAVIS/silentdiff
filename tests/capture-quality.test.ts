@@ -263,3 +263,20 @@ describe("Capture quality model & baseline integrity guard", () => {
     expect(decision.diff.removedCount).toBeGreaterThan(0);
   });
 });
+
+it.each([
+  "404 Not Found\nUnavailable",
+  "503 Service Temporarily Unavailable",
+  "504 Gateway Time-out",
+  "# Error: Server Error\nThe server encountered a temporary error.",
+  "502 Bad Gateway\nPlease try again later.",
+])("excludes a server error delivered as HTTP 200: %s", (extractedText) => {
+  expect(
+    assessCaptureQuality({
+      extractedText,
+      httpStatus: 200,
+      rawHtml: "",
+      provenance: "context_dev_scrape",
+    }).quality,
+  ).toBe("source_unavailable");
+});

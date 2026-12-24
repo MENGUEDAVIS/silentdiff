@@ -154,26 +154,43 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
     };
   }
 
-  public async readMarkdown(rawUrl: string): Promise<string | null> {
+  async regulationLinks(terms: string) {
+    return (await this.search("", terms, false)).results.map((r) => r.url);
+  }
+  public async readMarkdown(
+    rawUrl: string,
+    scan = false,
+    confirmDestination?: (url: string) => Promise<boolean>,
+  ): Promise<string | null> {
     const { canonicalUrl } = validateAndNormalizePublicUrl(rawUrl);
     const response = await this.request("/web/scrape", {
       method: "POST",
       body: JSON.stringify({
         url: canonicalUrl,
         formats: { markdown: true },
-        sharedParams: { mainContentOnly: true },
+        sharedParams: {
+          mainContentOnly: true,
+          ...(scan ? { parsers: { pdf: { ocr: "auto" } } } : {}),
+        },
       }),
     });
     const parsed = ScrapeResponseSchema.safeParse(response.body);
     if (!parsed.success || !parsed.data.markdown?.success) return null;
     const { markdown, metadata, url, finalUrl } = parsed.data;
+    const destinations = new Set<string>();
     for (const target of [url, finalUrl, metadata?.url, metadata?.finalUrl]) {
-      if (
-        target &&
-        validateAndNormalizePublicUrl(target).canonicalUrl !== canonicalUrl
-      )
-        return null;
+      if (!target) continue;
+      const next = validateAndNormalizePublicUrl(target).canonicalUrl;
+      if (next !== canonicalUrl) destinations.add(next);
     }
+    const [target] = destinations;
+    if (
+      target &&
+      (destinations.size !== 1 ||
+        !confirmDestination ||
+        !(await confirmDestination(target)))
+    )
+      return null;
     if (!markdown.data || markdown.data.length > 1500000) return null;
     return readingMarkdown(markdown.data);
   }

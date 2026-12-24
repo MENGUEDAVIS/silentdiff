@@ -1,4 +1,4 @@
-> **Context.dev soutient ces travaux** à travers son programme d'ambassadeur. SilentDiff utilise Context.dev pour lire les pages qui changent dans le temps. Les nouveaux comptes Context.dev ont **25 % de réduction pendant 6 mois** avec le code `DAVIS25OFF` ou [ce lien](https://link.context.dev/davis-jerry).
+> **Context.dev soutient ces travaux** à travers son programme d'ambassadeur. Le programme fournit des crédits pour la découverte et la surveillance de pages publiques. Les nouveaux comptes Context.dev ont **25 % de réduction pendant 6 mois** avec le code `DAVIS25OFF` ou [ce lien](https://link.context.dev/davis-jerry).
 
 <p align="center">
   <img src="./public/logo.png" alt="Logo SilentDiff" width="260" />
@@ -7,8 +7,8 @@
 <h1 align="center">SilentDiff</h1>
 
 <p align="center">
-  <strong>Le web évolue. Restez informé.</strong><br/>
-  Plateforme open source de surveillance documentaire et de transparence pour les conditions d'utilisation, politiques de confidentialité, pages tarifaires et documentations API.
+  <strong>Suivre les changements d'un document public</strong><br/>
+  SilentDiff conserve le texte des pages que vous suivez et vous montre les lignes ajoutées ou retirées.
 </p>
 
 <p align="center">
@@ -24,17 +24,19 @@
 
 ## Présentation
 
-Les services en ligne modifient régulièrement leurs conditions générales, leurs règles de confidentialité, leurs tarifs et leurs limites API sans préavis visible. **SilentDiff** surveille ces documents publics officiels, conserve des captures immuables vérifiées par empreinte SHA-256, calcule d'abord un diff déterministe, puis propose en option une explication IA appuyée sur les passages exacts avant et après.
+Quand un fournisseur change le prix d'une API ou les conditions de son service, on a souvent besoin de retrouver la formulation précédente. SilentDiff permet de relire les deux textes, ligne par ligne, depuis son espace privé.
 
-SilentDiff repose sur une conviction simple : **rendre la complexité invisible, sans jamais la supprimer.**
+Saisissez un domaine, choisissez jusqu'à deux thèmes, puis confirmez les pages à suivre. Si la recherche ne trouve pas le bon document, vous pouvez aussi renseigner son URL publique HTTPS. Une première lecture complète établit la référence. Les abonnés à la même URL partagent la collecte. Chacun choisit la langue de ses alertes et peut suspendre ou renouveler son suivi, fixé par défaut à 30 jours.
 
-- **Découverte orientée entreprise :** entrez un domaine (par exemple `stripe.com` ou `openai.com`), choisissez jusqu'à deux thèmes et confirmez les pages officielles vérifiées. SilentDiff n'invente jamais d'URL.
-- **Diff déterministe d'abord :** la détection, le hachage et la comparaison fonctionnent sans aucune dépendance à un LLM. Si l'IA est désactivée ou indisponible, le diff exact reste intact.
-- **Explications IA vérifiées sur preuves (optionnelles) :** SilentDiff compare les extraits cités aux versions enregistrées. Consultez le détail du changement avant de vous fier au résumé.
-- **Parité complète hébergé / auto-hébergé :** les utilisateurs qui déploient SilentDiff sur leur propre infrastructure disposent exactement du même cœur open source, y compris la gestion des quotas, les plafonds de crédits et le tableau de bord d'administration.
-- **Bilingue et accessible :** routes SSR natives en français (`/fr`) et en anglais (`/en`), thèmes clair et sombre dédiés, navigation clavier et objectif WCAG 2.2 AA.
+**Une page suivie et aucun e-mail reçu ?** Dans **Mes suivis**, vérifiez la date de la dernière lecture réussie et l’estimation du prochain passage. La première lecture sert de référence. En cas d’échec, SilentDiff la conserve et affiche la prochaine tentative. Après deux échecs automatiques consécutifs, les abonnés ayant activé les e-mails peuvent recevoir un avertissement distinct d’une modification du texte.
 
-> **Avertissement :** SilentDiff recense des changements textuels publics observés avec leur horodatage UTC. Il ne constitue **pas** un avis juridique, ne certifie **pas** la conformité légale, et la date d'observation n'est pas la date d'entrée en vigueur légale.
+Les e-mails sont désactivés à l’inscription. Vous pouvez les activer pour tous vos suivis lors d’un ajout réussi ou dans **Profil & Paramètres**. Pour vérifier la réception à votre adresse confirmée, cliquez sur **Envoyer un e-mail de test**. Un essai est possible toutes les dix minutes. Il laisse vos préférences intactes.
+
+Pour chaque changement observé, SilentDiff garde le texte normalisé et son empreinte SHA-256. Le diff reste disponible sans IA. Un résumé facultatif peut accompagner l'e-mail. Le contrôle des extraits cités ne garantit ni la justesse d'une interprétation ni les raisons de l'éditeur.
+
+**Jusqu'où remonte la veille ?** Le suivi commence à la première observation réussie. Rejoindre un suivi existant ne donne pas accès aux anciennes alertes. L'[étude des CGU de X](./docs/X_REAL_WORLD_CASE_STUDY.md) montre pourquoi retrouver une version officielle antérieure exige encore une recherche séparée. Les heures indiquées sont celles des observations en UTC. La date d'effet d'un contrat peut être différente. SilentDiff ne fournit aucun avis juridique.
+
+L'[audit fonctionnel et technique](./docs/PRODUCT_CAPABILITIES_AUDIT.md), l'[évaluation historique](./docs/HISTORICAL_MONITORING_ASSESSMENT.md) et la [feuille de route](./docs/TECHNICAL_ROADMAP.md) détaillent les essais, les limites et les coûts mesurés ou estimés.
 
 ---
 
@@ -53,7 +55,7 @@ SilentDiff repose sur une conviction simple : **rendre la complexité invisible,
 ## Démarrage rapide
 
 ### Prérequis
-- **Node.js** 22 ou 24
+- **Node.js** 22.13+ ou 24
 - **pnpm** 11+
 - **Docker et Docker Compose** (pour PostgreSQL 16)
 
@@ -82,24 +84,41 @@ pnpm dev
 
 Lancez `pnpm exec tsx --env-file=.env src/worker/cli.ts --interval-ms=300000` dans un autre terminal. Le mode `EMAIL_PROVIDER=local` garde les messages de développement en mémoire. Pour recevoir les liens de confirmation et les alertes, configurez Resend et une adresse d’envoi vérifiée. Consultez le [guide de déploiement](./docs/DEPLOYMENT.md) pour créer un compte administrateur.
 
----
+### 3. Autoriser la connexion avec Google
 
-## Conçu pour le web moderne (Context.dev & Qualité de capture)
+La connexion par mot de passe reste disponible. Pour proposer **Continuer avec Google** en français et en anglais, créez un client OAuth de type Application Web. Dans la configuration privée du serveur, renseignez `GOOGLE_OAUTH_CLIENT_ID` et `GOOGLE_OAUTH_CLIENT_SECRET`, puis passez `ENABLE_GOOGLE_OAUTH` à `true`. En développement, déclarez exactement `http://localhost:3000/api/auth/google/callback`. Le bouton reste masqué en démo ou si la configuration est incomplète.
 
-Les sites web ne sont plus de simples documents statiques. Les tarifs, les politiques et les documentations techniques peuvent dépendre de JavaScript, d'API dynamiques et de composants interactifs.
+Un premier passage crée un compte utilisateur si les inscriptions sont ouvertes. Si l'adresse appartient déjà à un compte SilentDiff, connectez-vous avec votre méthode habituelle puis associez Google dans **Profil et paramètres**. Vos suivis restent attachés au même compte. Le [guide de configuration Google](./docs/GOOGLE_AUTH_SETUP.md) donne les URI, la migration 0012 et la recette. Un testeur a retrouvé son tableau de bord avec un compte Google réel en local et sur le service hébergé. Il a aussi confirmé la réception de l’e-mail demandé depuis son profil en production.
 
-SilentDiff utilise [Context.dev](https://www.context.dev/) comme infrastructure d'intelligence web (découverte de sources officielles, extraction de contenus dynamiques, surveillance programmée mutualisée et authentification OAuth 2.0 PKCE). SilentDiff conserve les versions observées, évalue la qualité de capture (`src/domain/capture-quality.ts`), calcule les diffs déterministes, explique les changements et informe les utilisateurs.
+### 4. Adapter les informations légales avant une installation publique
 
-- **Transparence** : Context.dev nous fournit des crédits API dans le cadre de son programme ambassadeur.
+Les pages `/fr/terms`, `/fr/privacy` et `/fr/cookies` existent aussi sous `/en/` et se consultent sans compte. Elles décrivent le service hébergé sur `silentdiff.ndjanajerry.com`. Si vous exploitez votre propre instance, renseignez [votre identité et votre contact](./src/i18n/legal.ts) et adaptez les textes [français](./src/i18n/legal.fr.ts) et [anglais](./src/i18n/legal.en.ts) aux prestataires, aux durées de conservation et aux droits applicables chez vous.
+
+### 5. Retrouver ou supprimer son compte
+
+Un compte transféré sans mot de passe peut être récupéré depuis **Mot de passe oublié** avec l’adresse d’inscription. Le lien vaut une heure. Le nouveau mot de passe confirme l’adresse, ferme les anciennes sessions et conserve les suivis. Les alertes restent réglées comme avant. Vérifiez leur état dans **Mes suivis**. Désactiver les alertes annule les envois en attente. La réactivation s’applique aux prochains changements.
+
+Pour fermer votre compte, ouvrez **Profil & Paramètres → Supprimer mon compte**. Demandez un code, saisissez-le dans la même session et confirmez la suppression définitive. Vous disposez de dix minutes et de cinq essais. Les autres abonnés conservent leurs suivis et les versions publiques partagées. Cette fonction nécessite PostgreSQL, une session récente enregistrée en base et un service de courrier opérationnel. Une installation publique doit configurer Resend. La boîte locale sert aux tests.
+
+## Comment les pages sont lues
+
+SilentDiff cherche d'abord les documents dans le catalogue et les liens publiés par l'entreprise. [Context.dev](https://www.context.dev/) peut compléter la découverte et signale les changements des pages suivies. Le serveur relit alors l'URL en HTTPS. Il compare le texte reçu avec la dernière copie complète. Une page refusée laisse la référence intacte.
+
+Les nouveaux moniteurs sont quotidiens. Un passage du worker toutes les cinq minutes permet de reprendre les tâches en attente. Les pages qui dépendent d'une exécution JavaScript, les PDF et les variantes liées au pays peuvent échapper à la lecture. Les menus et les bannières peuvent produire du bruit dans la comparaison.
+
+**Utiliser [Change Detection de Context.dev](https://docs.context.dev/scrape/changes).** Appliquez `pnpm db:migrate`, configurez `CONTEXT_DEV_API_KEY` et passez `ENABLE_CONTEXT_CHANGES=true` sur le serveur et le worker. Gardez un seul planificateur actif. L’option vaut `false` par défaut. Les nouveaux suivis sans moniteur distant utilisent alors `/web/scrape` avec `formats.changes` et un historique distinct par source partagée. Les anciens moniteurs conservent leurs webhooks. Aucune lecture payante supplémentaire ne leur est ajoutée.
+
+Le mode planifié réserve un crédit par URL active et par jour UTC au maximum. [L’option est incluse dans le prix de la lecture](https://docs.context.dev/account/credits). Context.dev conserve une copie du texte. Dans l’admin, le dernier signal et les nombres de lignes disponibles décrivent sa lecture. La comparaison de SilentDiff repose toujours sur la page de l’éditeur. Un signal sans différence locale entraîne un nouveau contrôle après cinq minutes, sans frais Context.dev. Si le service de collecte ne répond plus ou si le budget est épuisé, la lecture directe prend le relais. Remettre le réglage sur `false` conserve cette lecture pour les suivis déjà planifiés.
 
 ---
 
 ## Bring Your Own Keys (BYOK)
 
-Déployez SilentDiff sur votre propre infrastructure à vos frais avec les fournisseurs de votre choix :
+En auto-hébergement, vous gérez les clés et les plafonds des services utilisés.
 
 | Couche | Fournisseurs supportés | Variables d'environnement |
 |---|---|---|
+| **Connexion Google facultative** | Google OpenID Connect, client Web | `ENABLE_GOOGLE_OAUTH`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |
 | **Surveillance web** | Context.dev Monitors API, Mode Fixture hors-ligne | `CONTEXT_DEV_API_KEY`, `SILENTDIFF_DEMO_MODE`, `CONTEXT_DEV_MONTHLY_CREDIT_CAP`, `CONTEXT_DEV_MAX_ACTIVE_MONITORS` |
 | **Analyse IA (optionnelle)** | **AWS Bedrock** (`amazon.nova-lite-v1:0`, Claude Haiku), **Anthropic** (Claude), **OpenAI**, **Google Gemini**, **xAI Grok**, ou `disabled` | `ENABLE_AI_EXPLAINER`, `AI_PROVIDER`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `AWS_REGION`, `AWS_BEARER_TOKEN_BEDROCK` |
 | **Envoi d'emails** | **Resend** en production, **local** en mémoire pour les tests | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` |
@@ -118,7 +137,7 @@ Dans [Avant de dire oui](./docs/before-you-agree.md), collez un lien public ou c
 src/
   domain/        Logique pure déterministe (URL/SSRF, diff LCS, cycle de vie, HMAC webhook, découverte)
   application/   Ports, authentification de session, ledger de budget atomique, mutualisation des moniteurs
-  adapters/      Adaptateur Context.dev, adaptateur Fixture, explicateur IA BYOK/Bedrock, email Resend/local
+  adapters/      Collecteur HTTPS, Context.dev, Google OIDC, fixtures, explicateur IA BYOK/Bedrock, email Resend/local
   config/        Module unique de configuration validée (seul autorisé à lire process.env)
   db/            Migrations SQL PostgreSQL versionnées et runner transactionnel
   fixtures/      Registre immuable de fixtures vérifiées par SHA-256
@@ -134,12 +153,15 @@ docs/            ADR d'architecture, modèle de menaces, système de design, aud
 ## Qualité et sécurité
 
 ```bash
+pnpm format:check               # Prettier
 pnpm lint                       # ESLint strict + interdiction de process.env hors src/config/
 pnpm typecheck                  # TypeScript strict + noUncheckedIndexedAccess
 pnpm test                       # Suites Vitest (domaine, SSRF, HMAC, concurrence, prompt injection, cross-tenant)
 pnpm audit --audit-level=high   # Audit des dépendances
 pnpm build                      # Build production Next.js
 ```
+
+Pour inclure les tests d'intégration, utilisez une base locale jetable nommée `silentdiff_test` sur `127.0.0.1` et exportez son URL PostgreSQL dans `SILENTDIFF_TEST_DATABASE_URL`. Sans cette variable, Vitest ignore les suites PostgreSQL. Les tests Google utilisent des clés de test locales.
 
 ---
 

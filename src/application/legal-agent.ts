@@ -31,6 +31,8 @@ type Claim = {
   additional?: readonly Evidence[];
 };
 export type LegalDecision = {
+  coverage?: "partial" | "not_specified";
+  incomplete?: boolean;
   reason?:
     | "no_evidence"
     | "exception"

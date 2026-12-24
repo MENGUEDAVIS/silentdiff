@@ -140,6 +140,18 @@ export function assessCaptureQuality(input: AssessCaptureInput): {
     }
   }
 
+  // A proxy can return an error template as a successful Markdown response.
+  if (
+    text.length < 800 &&
+    /^(?:#{1,6}\s*)?(?:error:\s*)?(?:this deployment is temporarily paused|(?:50[0234] )?(?:server error|internal server error|bad gateway|service (?:temporarily )?unavailable|gateway time-?out)|404 (?:not found|page not found)|erreur (?:interne )?du serveur)\s*(?:$|[\r\n])/iu.test(
+      text,
+    )
+  ) {
+    return {
+      quality: "source_unavailable",
+      diagnostics: ["Server error page received instead of document."],
+    };
+  }
   if (text.length < 500 && /enable cookies/i.test(text)) {
     return {
       quality: "access_restricted",

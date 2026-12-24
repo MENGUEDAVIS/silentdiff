@@ -1,4 +1,6 @@
 "use client";
+import { Cameroon } from "./Cameroon";
+import { inCameroon, type Coverage } from "@/data/cameroon";
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
@@ -43,6 +45,8 @@ type TabKey =
 export function WorkspaceClient(props: {
   locale: Locale;
   initialProfile: UserProfile;
+  regional?: readonly Coverage[];
+  autoCM?: boolean;
   preferences?: ReadingProfile;
   countryOptions?: readonly { value: string; label: string }[];
   urlLimit?: number;
@@ -601,45 +605,56 @@ export function WorkspaceClient(props: {
             </section>
           )}
           {tab === "watched" && (
-            <WatchGallery
-              key={props.initialCompany}
-              company={props.initialCompany}
-              companyBrief={props.companyBrief}
-              readingEnabled={props.readingEnabled}
-              locale={props.locale}
-              watches={subs}
-              changes={changes}
-              country={preferences.country}
-              demo={props.demo}
-              alerts={
-                props.demo
-                  ? isFr
-                    ? "Simulation"
-                    : "Simulated"
-                  : needsVerification
+            <>
+              <WatchGallery
+                key={props.initialCompany}
+                company={props.initialCompany}
+                companyBrief={props.companyBrief}
+                readingEnabled={props.readingEnabled}
+                locale={props.locale}
+                watches={subs}
+                changes={changes}
+                country={preferences.country}
+                demo={props.demo}
+                alerts={
+                  props.demo
                     ? isFr
-                      ? "À confirmer"
-                      : "Unverified"
-                    : profile.emailAlertsEnabled
+                      ? "Simulation"
+                      : "Simulated"
+                    : needsVerification
                       ? isFr
-                        ? "Activées"
-                        : "Enabled"
-                      : isFr
-                        ? "Désactivées"
-                        : "Paused"
-              }
-              renderedAt={props.renderedAt}
-              disabled={killSwitch || needsVerification}
-              busy={busy}
-              checkingId={checkingId}
-              selectedId={selectedSubId}
-              inspect={setSelectedSubId}
-              check={checkNow}
-              mutate={mutateSub}
-              renewal={renewal}
-              follow={() => setTab("follow")}
-              guide={() => setTab("guide")}
-            />
+                        ? "À confirmer"
+                        : "Unverified"
+                      : profile.emailAlertsEnabled
+                        ? isFr
+                          ? "Activées"
+                          : "Enabled"
+                        : isFr
+                          ? "Désactivées"
+                          : "Paused"
+                }
+                renderedAt={props.renderedAt}
+                disabled={killSwitch || needsVerification}
+                busy={busy}
+                checkingId={checkingId}
+                selectedId={selectedSubId}
+                inspect={setSelectedSubId}
+                check={checkNow}
+                mutate={mutateSub}
+                renewal={renewal}
+                follow={() => setTab("follow")}
+                guide={() => setTab("guide")}
+              />
+              {!props.initialCompany &&
+                inCameroon(preferences.country, props.autoCM) && (
+                  <Cameroon
+                    inferred={!preferences.country}
+                    locale={props.locale}
+                    items={props.regional ?? []}
+                    stopped={killSwitch}
+                  />
+                )}
+            </>
           )}
 
           <div hidden={tab !== "follow"} className="step-anim">

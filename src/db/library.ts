@@ -1,3 +1,4 @@
+import { cameroon, type Coverage } from "@/data/cameroon";
 import { publicDomain } from "@/domain/url";
 import { selectChangeExcerpts } from "@/domain/change-highlights";
 import { changeSummaries } from "@/domain/change-summary";
@@ -38,13 +39,81 @@ export interface LibraryDocument {
 
 type Client = Pick<DbPool, "query" | "withTransaction">;
 const due = `w.refresh_requested OR coalesce(w.retry_at,
-  w.checked_at + CASE WHEN w.permanent OR (w.mode='auto' AND w.first_seen > $1::timestamptz-interval '7 days')
+  w.checked_at + CASE WHEN w.permanent OR (w.mode='auto' AND EXISTS(SELECT 1 FROM regional_library r WHERE r.url=w.url)) OR (w.mode='auto' AND w.first_seen > $1::timestamptz-interval '7 days')
     THEN interval '1 day' ELSE interval '7 days' END) <= $1::timestamptz`;
 const provision = `w.permanent AND s.context_monitor_id IS NULL AND NOT coalesce(s.uses_context_changes,false)
   AND (w.provision_after IS NULL OR w.provision_after <= $1::timestamptz)`;
 
 export class LibraryStore {
   constructor(private db: Client) {}
+  async regional(withChanges = false) {
+    return (
+      await this.db.query<
+        Coverage & { before: string | null; after: string | null }
+      >(
+        `SELECT r.url,to_char(w.checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS checked,
+to_char(w.changed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS changed,
+v.normalized_text AS before,n.normalized_text AS after,
+coalesce(w.mode='paused',false) OR coalesce(s.paused_by_admin,false) AS paused,
+coalesce(w.failures>0,false) OR (w.url IS NULL AND r.retry_at IS NOT NULL) AS failed
+FROM regional_library r LEFT JOIN library_watches w ON w.url=r.url LEFT JOIN shared_sources s ON s.canonical_url=r.url
+LEFT JOIN reading_versions v ON $2 AND v.url_hash=w.url_hash AND v.sha256=w.previous_hash
+LEFT JOIN reading_versions n ON $2 AND w.previous_hash IS NOT NULL AND n.url_hash=w.url_hash AND n.sha256=w.content_hash
+WHERE r.url=ANY($1::text[])`,
+        [cameroon.map((c) => c.url), withChanges],
+      )
+    ).rows.map(({ before, after, ...row }) =>
+      before && after
+        ? {
+            ...row,
+            excerpts: selectChangeExcerpts(
+              computeDeterministicDiff(before, after),
+              4,
+              260,
+            ).map(({ kind, text }) => ({ kind, text })),
+          }
+        : row,
+    );
+  }
+  async setRegional(id: string, enabled: boolean) {
+    const source = cameroon.find((c) => c.id === id);
+    if (!source) throw new Error("Unknown regional source");
+    await this.db.query(
+      enabled
+        ? "INSERT INTO regional_library(url) VALUES($1) ON CONFLICT DO NOTHING"
+        : "DELETE FROM regional_library WHERE url=$1",
+      [source.url],
+    );
+  }
+  async claimRegional(now: Date, url: string) {
+    return (
+      await this.db.query<{ url: string }>(
+        `UPDATE regional_library r SET retry_at=$1::timestamptz+interval '1 day'
+WHERE (retry_at IS NULL OR retry_at<=$1) AND url=$2
+AND NOT EXISTS(SELECT 1 FROM library_watches w WHERE w.url=r.url)
+AND NOT EXISTS(SELECT 1 FROM shared_sources s WHERE s.canonical_url=r.url AND s.paused_by_admin)
+RETURNING url`,
+        [now, url],
+      )
+    ).rowCount;
+  }
+  async seedRegional(page: StoredReadingPage) {
+    if (
+      page.quality !== "complete_capture" ||
+      page.extraction !== "context_dev_scrape" ||
+      !cameroon.some((c) => c.url === page.canonicalUrl)
+    )
+      return false;
+    return this.db.withTransaction(async (tx) => {
+      const active = await tx.query(
+        "SELECT url FROM regional_library WHERE url=$1 FOR UPDATE",
+        [page.canonicalUrl],
+      );
+      if (!active.rowCount) return false;
+      await writeReadingPage(tx, page, page.observedAt, false);
+      return true;
+    });
+  }
   async targets(now: Date, canProvision: boolean, id?: string) {
     const result = await this.db.query<Target>(
       `
@@ -52,7 +121,8 @@ export class LibraryStore {
      ($2 AND ${provision}) AS provision
    FROM library_demand w JOIN reading_versions v ON v.url_hash=w.url_hash AND v.sha256=w.content_hash
    LEFT JOIN shared_sources s ON s.canonical_url=w.url
-   WHERE w.mode<>'paused' AND NOT coalesce(s.paused_by_admin,false)
+   WHERE (w.consultations>0 OR w.mode<>'auto' OR w.refresh_requested OR EXISTS(SELECT 1 FROM regional_library r WHERE r.url=w.url))
+    AND w.mode<>'paused' AND NOT coalesce(s.paused_by_admin,false)
      AND (s.context_monitor_id IS NULL OR s.context_monitor_state<>'active')
      AND NOT EXISTS(SELECT 1 FROM eligible_monitor_subscriptions WHERE shared_source_id=s.id)
      AND ($3::text IS NULL OR w.url_hash=$3)

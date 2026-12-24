@@ -21,7 +21,13 @@ const prompt = "Can I appeal my account suspension?";
 const rule = "You may appeal your account suspension.";
 const deadline = "Submit the appeal within 7 days after notification.";
 const reserve = async () => true;
-const approved = JSON.stringify({ supported: true });
+const approval = {
+  supported: true,
+  authoritative: true,
+  sufficient: true,
+  relevant: true,
+};
+const approved = JSON.stringify(approval);
 const answer = JSON.stringify({
   answer: rule + " " + deadline,
   sources: [1, 2],
@@ -262,4 +268,299 @@ it("keeps step numbering out of the deadline check while still rejecting invente
         "• Select the violation.\n• Request a review.",
       );
   }
+});
+
+it("does not present a wrong-recipient deadline as an unauthorized debit remedy", async () => {
+  const sentence =
+    "You must reverse transfers to a wrong number within 24 hours.";
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(JSON.stringify({ answer: sentence, sources: [1] }))
+    .mockResolvedValue(approved);
+  const result = await readDocuments(
+    [page(sentence)],
+    "custom",
+    "My money disappeared, how do I complain?",
+    "en",
+    undefined,
+    reserve,
+    invoke,
+  );
+  expect(result.answer).toBeUndefined();
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+it.each([
+  "A complaint about a transfer to a wrong number must be filed within 24 hours.",
+  "If your SIM is used without authorisation, call us and lodge a complaint within 24 hours.",
+])("rejects deadlines for a different complaint: %s", async (sentence) => {
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        answer: "You must file a complaint within 24 hours.",
+        sources: [1, 2],
+      }),
+    )
+    .mockResolvedValue(approved);
+  const decision = await readDocuments(
+    [page(sentence + "\nTo make a complaint, contact our support team.")],
+    "custom",
+    "My money disappeared, how do I complain?",
+    "en",
+    undefined,
+    reserve,
+    invoke,
+  );
+  expect(decision.answer).toBeUndefined();
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+it("allows the supported complaint route without promising a refund", async () => {
+  const sentence =
+    "You can file a complaint with customer service about an unauthorized debit.";
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(JSON.stringify({ answer: sentence, sources: [1] }))
+    .mockResolvedValue(approved);
+  const result = await readDocuments(
+    [page(sentence)],
+    "custom",
+    "My balance disappeared. What can I do?",
+    "en",
+    undefined,
+    reserve,
+    invoke,
+  );
+  expect(result.answer?.text).toBe(sentence);
+});
+
+it("returns a mismatched draft for correction, then checks the new evidence again", async () => {
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(JSON.stringify({ answer: rule, sources: [1] }))
+    .mockResolvedValueOnce(JSON.stringify({ ...approval, relevant: false }))
+    .mockResolvedValueOnce(answer)
+    .mockResolvedValueOnce(approved);
+  const budget = vi.fn(reserve);
+  const decision = await readDocuments(
+    [page(rule + "\n" + deadline)],
+    "custom",
+    prompt,
+    "en",
+    undefined,
+    budget,
+    invoke,
+  );
+  expect(decision.answer?.text).toContain("7 days");
+  expect(invoke.mock.calls[2]?.[1]).toContain("revision");
+  expect(invoke.mock.calls[3]?.[1]).not.toContain("revision");
+  expect(budget).toHaveBeenCalledTimes(4);
+});
+it.each([{ authoritative: false }, { sufficient: false }])(
+  "withholds irrelevant sources instead of rewriting missing facts %o",
+  async (flags) => {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce(answer)
+      .mockResolvedValueOnce(JSON.stringify({ ...approval, ...flags }));
+    const decision = await readDocuments(
+      [page(rule + "\n" + deadline)],
+      "custom",
+      prompt,
+      "en",
+      undefined,
+      reserve,
+      invoke,
+    );
+    expect(decision.reason).toBe("no_evidence");
+    expect(invoke).toHaveBeenCalledTimes(2);
+  },
+);
+it("stops after one failed correction", async () => {
+  const rejected = JSON.stringify({ ...approval, supported: false });
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(answer)
+    .mockResolvedValueOnce(rejected)
+    .mockResolvedValueOnce(answer)
+    .mockResolvedValueOnce(rejected);
+  const decision = await readDocuments(
+    [page(rule + "\n" + deadline)],
+    "custom",
+    prompt,
+    "en",
+    undefined,
+    reserve,
+    invoke,
+  );
+  expect(decision.reason).toBe("review_rejected");
+  expect(invoke).toHaveBeenCalledTimes(4);
+});
+it.each([true, false])(
+  "reserves a single retry on timeout, never on a provider denial, timeout=%s",
+  async (timeout) => {
+    const config = loadConfig({
+      SILENTDIFF_DEMO_MODE: "false",
+      DATABASE_URL: "postgres://localhost/test",
+      CONTEXT_DEV_API_KEY: "mock",
+      AI_PROVIDER: "bedrock",
+      AWS_BEARER_TOKEN_BEDROCK: "mock",
+      ENABLE_BEFORE_YOU_AGREE: "true",
+      BYA_BEDROCK_DAILY_CAP: "7",
+      BYA_DOCUMENT_MODEL: DOCUMENT_MODEL,
+    });
+    const send = vi.fn<typeof fetch>(async () => {
+      if (timeout) throw new DOMException("Timed out", "TimeoutError");
+      return new Response(null, { status: 403 });
+    });
+    const budget = vi.fn(reserve);
+    const result = await answerReading(
+      {
+        pages: [page(rule)],
+        findings: [],
+        id: "test",
+        createdAt: "",
+        ownerUserId: "test",
+        prompt,
+      },
+      "custom",
+      "en",
+      config,
+      budget,
+      send,
+    );
+    expect(result.attempts).toBe(timeout ? 2 : 1);
+    expect(budget).toHaveBeenCalledTimes(result.attempts);
+    expect(result.decisions?.[0]?.answer).toBeUndefined();
+  },
+);
+it("retains evidence beyond the former six-window limit", async () => {
+  const doc = page(
+    ("Standard provision. ".repeat(24) + "\n").repeat(640) + rule,
+  );
+  let last = 0;
+  const invoke = vi.fn(
+    async (_system: string, body: string, keys?: string[]) => {
+      if (keys) return approved;
+      const { paragraphs } = JSON.parse(body);
+      const match = paragraphs.find((p: { text: string }) => p.text === rule);
+      if (last) return JSON.stringify({ answer: rule, sources: [last] });
+      if (match) last = match.id;
+      return JSON.stringify({ sources: match ? [match.id] : [] });
+    },
+  );
+  const result = await readDocuments(
+    [doc],
+    "custom",
+    prompt,
+    "en",
+    undefined,
+    reserve,
+    invoke,
+  );
+  expect(result.answer?.evidence.excerpt).toBe(rule);
+  expect(invoke.mock.calls.length).toBeGreaterThan(8);
+});
+
+const creatorQuestion = "Puis-je bénéficier de la monétisation au Cameroun ?";
+it.each([
+  [true, true, "not_specified"],
+  [true, false, undefined],
+  [false, true, undefined],
+] as const)(
+  "only reports silence after independent review (applicable %s, silent %s)",
+  async (applicable, silent, coverage) => {
+    const invoke = vi
+      .fn()
+      .mockResolvedValueOnce("{}")
+      .mockResolvedValueOnce(JSON.stringify({ applicable, silent }));
+    const result = await readDocuments(
+      [page("Creator payments are made monthly.")],
+      "custom",
+      creatorQuestion,
+      "fr",
+      "CM",
+      reserve,
+      invoke,
+    );
+    expect(result.coverage).toBe(coverage);
+    expect(result.answer).toBeUndefined();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    if (!coverage) expect(result.reason).toBe("no_evidence");
+  },
+);
+it("does not interpret a blocked verification as silence", async () => {
+  const invoke = vi.fn().mockResolvedValue("{}");
+  const limit = vi
+    .fn()
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false);
+  expect(
+    await readDocuments(
+      [page(rule)],
+      "custom",
+      creatorQuestion,
+      "fr",
+      "CM",
+      limit,
+      invoke,
+    ),
+  ).toMatchObject({ reason: "budget" });
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+it("retains the age requirement without inventing a country exclusion", async () => {
+  const age = "Creators must be adults to access monetization.";
+  const partial = (place: string) =>
+    JSON.stringify({
+      answer:
+        "Il faut être majeur. Ces règles ne précisent pas si " +
+        place +
+        " est éligible.",
+      partial: true,
+      sources: [1],
+    });
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(partial("le Cameroun"))
+    .mockResolvedValueOnce(partial("votre pays"))
+    .mockResolvedValueOnce(approved);
+  const result = await readDocuments(
+    [page(age)],
+    "custom",
+    creatorQuestion,
+    "fr",
+    "CM",
+    reserve,
+    invoke,
+  );
+  expect(result).toMatchObject({
+    general: true,
+    coverage: "partial",
+    answer: { evidence: { excerpt: age } },
+  });
+  expect(result.answer?.text).toContain("votre pays");
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
+it("distinguishes a different market from a broken capture", async () => {
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce("{}")
+    .mockResolvedValueOnce('{"applicable":true,"silent":true}')
+    .mockResolvedValueOnce("{}");
+  const global = page(rule);
+  const canada = { ...page(deadline, "CA"), versionId: "ca" };
+  const run = (other: Parameters<typeof readDocuments>[0][number]) =>
+    readDocuments(
+      [global, other],
+      "custom",
+      creatorQuestion,
+      "fr",
+      "CM",
+      reserve,
+      invoke,
+    );
+  expect(await run(canada)).toMatchObject({ coverage: "not_specified" });
+  expect(await run({ ...global, quality: "partial_capture" })).toMatchObject({
+    incomplete: true,
+    reason: "no_evidence",
+  });
 });
