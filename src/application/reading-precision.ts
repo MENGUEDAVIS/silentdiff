@@ -9,6 +9,7 @@ export const precisionAction = z.strictObject({
 });
 export type PrecisionField = z.infer<typeof precisionAction>["field"];
 export interface ReadingPrecision {
+  readonly researchRoot?: string;
   field: PrecisionField;
   sources: readonly string[];
 }

@@ -1,3 +1,4 @@
+import { exactArea } from "@/domain/reading-scope";
 import { paymentPublishers, mobileMoneySources } from "@/data/mobile-money";
 import { WHATSAPP_AI_HELP } from "@/domain/reading-privacy";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
@@ -390,11 +391,25 @@ export function serviceName(value: string) {
     )
   );
 }
-export function exactService(raw: string) {
+export function exactService(raw: string, prompt = "", locale: Locale = "fr") {
   const named = paymentPublishers.find(
-    (provider) => provider.name.toLowerCase() === raw.toLowerCase(),
+    (provider) =>
+      provider.name.toLowerCase() ===
+      raw.toLowerCase().replace(/ cameroon$/, " cameroun"),
   );
-  if (named) return named.documents[0].url;
+  if (named) {
+    const primary = named.documents[0].url;
+    if (
+      primary === mobileMoneySources.card &&
+      !/\b(?:carte|card|mastercard)\b/iu.test(
+        prompt.replace(/\b(?:carte[- ]+sim|sim[- ]+card)\b/giu, ""),
+      )
+    )
+      return locale === "fr"
+        ? mobileMoneySources.termsFr
+        : mobileMoneySources.om;
+    return primary;
+  }
   const result = resolveReadingQuery(raw);
   if (result.kind !== "choices" || result.choices.length !== 1) return;
   const choice = result.choices[0];
@@ -406,14 +421,28 @@ export function exactService(raw: string) {
   )
     return "https://" + choice.domain + "/";
 }
-export function matchServiceDomain(
+export function serviceCandidates(
   name: string,
   rows: readonly { url: string; title: string }[],
 ) {
-  if (!serviceName(name)) return;
+  const domains = new Map<
+    string,
+    {
+      domain: string;
+      title: string;
+      exact: boolean;
+      home: boolean;
+      paths: Set<string>;
+    }
+  >();
+  if (!serviceName(name)) return [];
   const compact = (s: string) => s.toLowerCase().replace(/[- &+]/gu, "");
-  const domains = new Set<string>();
-  for (const row of rows) {
+  const brand = compact(name);
+  const words = name.split(" ");
+  const country = exactArea(words.at(-1) ?? "");
+  const parent = compact(words.slice(0, -1).join(" "));
+
+  for (const row of rows.slice(0, 10)) {
     const link = readingUrl(row.url);
     if (!link) continue;
     const url = new URL(link);
@@ -422,17 +451,57 @@ export function matchServiceDomain(
       url.protocol !== "https:" ||
       url.port ||
       url.search ||
-      url.pathname !== "/" ||
       !/^[a-z0-9-]+\.(?:(?:co|com|org|net)\.[a-z]{2}|[a-z]{2,})$/u.test(domain)
     )
       continue;
+    const stem = compact(domain.split(".")[0] ?? "");
+    const title = row.title.slice(0, 140);
+    const local =
+      !!country &&
+      domain.endsWith("." + country.toLowerCase()) &&
+      stem === parent;
+    const namedDomain =
+      domain.replaceAll(".", "").replaceAll("-", "") === brand;
+    const mentions = compact(title).includes(
+      local || namedDomain ? stem : brand,
+    );
+
+    // Product domains can include a suffix. Show them for confirmation only.
+    const exact = stem === brand || local || namedDomain;
     if (
-      compact(domain.split(".")[0] ?? "") === compact(name) &&
-      row.title
-        .split(/[|:–—]| - /u)
-        .some((part) => compact(part) === compact(name))
+      !exact &&
+      !(
+        mentions &&
+        ((brand.length >= 4 && stem.startsWith(brand)) ||
+          (!country && parent.length >= 3 && stem === parent))
+      )
     )
-      domains.add(domain);
+      continue;
+    const item = domains.get(domain) ?? {
+      domain,
+      title: "",
+      exact,
+      home: false,
+      paths: new Set<string>(),
+    };
+    if (mentions) {
+      item.paths.add(url.pathname);
+      if (!item.title || url.pathname === "/") item.title = title;
+    }
+    if (url.pathname === "/") item.home = true;
+    domains.set(domain, item);
   }
-  if (domains.size === 1) return "https://" + [...domains][0] + "/";
+  return [...domains.values()]
+    .filter((item) => item.exact || item.paths.size >= 2)
+    .map(({ paths, ...item }) => ({ ...item, mentions: paths.size }));
+}
+
+export function matchServiceDomain(
+  name: string,
+  rows: readonly { url: string; title: string }[],
+) {
+  const candidates = serviceCandidates(name, rows);
+  const only = candidates[0];
+  if (candidates.length === 1 && only?.exact && only.home && only.mentions)
+    return "https://" + only.domain + "/";
 }

@@ -152,6 +152,7 @@ export async function answerReading(
           area,
           () => reserve(config.readingModelDailyCap),
           invoke,
+          reading.requestedService,
         ),
       ),
     );

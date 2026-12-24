@@ -14,9 +14,9 @@ import { parseModelJson } from "@/adapters/ai-explainer";
 import { unsafeClause } from "@/domain/legal-conditions";
 import { withoutLinks } from "./document-agent";
 import { z } from "zod";
-import { compatibleReadingLink } from "@/adapters/public-html";
+import { researchOptions } from "./research-options";
 import {
-  researchLink,
+  conflictingLocale,
   regionalPath,
   researchTopics,
   researchTopic,
@@ -54,6 +54,7 @@ const instruction = [
   "First check the evidence already provided, including cached pages. If it answers the precise question, finish immediately even when no tools were used. Do not search for reassurance, related topics or hypothetical exceptions. Treat evidence that already covers the requested use as sufficient even if it uses different words.",
   "Only search or map for a specific missing fact that could change the answer. Read an existing relevant candidate before searching again. If the question is ambiguous, never guess the service or expand the scope.",
   "For creator monetization, seek official eligibility rules and country lists for the requested program. A privacy policy alone cannot establish eligibility. Use monetizationFr for French-language guidance.",
+  "Candidate IDs are stable, not array positions. Use only IDs in this list. Region and kind are routing hints, never evidence. Prefer a global source when the user has not specified a market. Do not assume that a regional source applies to the user.",
   "Prefer relevant official clauses and specific help articles over homepages. Read before finishing only if evidence is missing. Check the abbreviated flag. Up to 3 reads and 2 searches. Topics: " +
     Object.keys(researchTopics).join(", "),
 ].join("\n");
@@ -76,12 +77,17 @@ function preview(text: string, incident: ReturnType<typeof paymentIncident>) {
   return parts.length === 1 ? clean.slice(0, 6000) : parts.join("\n[…]\n");
 }
 
-export type ResumeResearch = () => Promise<StoredReadingPage[]>;
+type ReviewGaps = readonly { area?: string; gap?: string }[];
+export type ResumeResearch = (
+  gaps?: ReviewGaps,
+) => Promise<StoredReadingPage[]>;
 export async function researchPages(input: {
   onUnavailable?: () => void;
   onResume?: (resume: ResumeResearch) => void;
   onClarify?: (value: ReadingPrecision) => void;
+  remainingReads?: 1 | 2;
   seeds: readonly string[];
+  requestedService?: string;
   prompt: string;
   now: Date;
   context: Pick<
@@ -99,26 +105,25 @@ export async function researchPages(input: {
   const source = new URL(root);
   const incident = paymentIncident(input.prompt);
   const suggestedTopic =
-    incident ?? researchTopic(input.context.question, input.prompt);
+    incident ??
+    researchTopic(input.context.question, input.prompt) ??
+    (input.context.question === "messages"
+      ? "chats"
+      : input.context.question === "price"
+        ? "pricing"
+        : undefined);
   const pages: StoredReadingPage[] = [];
-  const candidates = new Map<string, string>();
   const read = new Set<string>();
   const searches = new Set<ResearchTopic>();
   let mapped = false;
   const areas = requestedScope(input.prompt).areas;
   const area = areas.length === 1 ? areas[0] : undefined;
-  function offer(raw: string, title: string) {
-    const url = researchLink(source, raw, true, { area });
-    if (
-      url &&
-      compatibleReadingLink(source, new URL(url)) &&
-      !candidates.has(url)
-    )
-      candidates.set(
-        url,
-        unsafeClause(title) ? "" : withoutLinks(title).slice(0, 120),
-      );
-  }
+  const { offer, shortlist } = researchOptions(
+    source,
+    input.prompt,
+    area,
+    suggestedTopic,
+  );
   for (const url of suggestions) offer(url, "catalogue");
   if (incident && source.pathname === "/" && area) {
     const local = knownPublisher(source.hostname.replace(/^www\./u, ""));
@@ -159,7 +164,12 @@ export async function researchPages(input: {
     let destination = url;
     const text = await input.context.extract(url, async (target) => {
       const accepted = researchDestination(url, target);
-      if (!accepted || read.has(accepted)) return false;
+      if (
+        !accepted ||
+        read.has(accepted) ||
+        conflictingLocale(new URL(accepted), area)
+      )
+        return false;
       destination = accepted;
       return true;
     });
@@ -186,32 +196,54 @@ export async function researchPages(input: {
     pages.push({ ...page, requestedUrl: url, region: page.region ?? scope });
   }
   if (source.pathname !== "/") await capture(root);
+  const limit = input.remainingReads ?? 3;
+  function regionalOnly() {
+    if (
+      areas.length ||
+      source.pathname !== "/" ||
+      !input.onClarify ||
+      input.remainingReads
+    )
+      return false;
+    const complete = pages.filter((p) => p.quality === "complete_capture");
+    return (
+      complete.length > 0 &&
+      complete.every((p) => regionalPath(new URL(p.canonicalUrl)))
+    );
+  }
   let steps = 0;
-  async function explore(recheck: boolean) {
+  let clarified = false;
+  async function explore(gaps?: ReviewGaps) {
+    const recheck = !!gaps;
     const beforeReads = pages.length;
-    while (steps < 6 && pages.length < 3) {
-      steps++;
+    const declined = new Set<string>();
+    while (steps < 6 && pages.length < limit) {
       if (
         recheck &&
         pages.slice(beforeReads).some((p) => p.quality === "complete_capture")
       )
         break;
-      const choices = Array.from(candidates, ([url, title], id) => ({
-        url,
-        title,
-        id,
-      })).filter((c) => !read.has(c.url));
+      // Leave room for the selected market within the same three-page allowance.
+      if (pages.length === 2 && regionalOnly()) break;
+      steps++;
+      const choices = shortlist(new Set([...read, ...declined]));
       const response = await input.plan(
         instruction +
           (incident ? " " + paymentGuidance : "") +
           (recheck
-            ? " A reviewer found the existing evidence insufficient for this exact question. Seek a different, authoritative clause using the remaining tools. Do not repeat a read or infer a right from silence. Finish if no suitable source remains."
+            ? " A reviewer found the existing evidence insufficient for this exact question. Use reviewGaps and targetAreas to seek a different authoritative clause for the missing topic, service and country. A partial finding needs the missing condition, not another copy of the same policy. Do not repeat a read or infer a right from silence. Finish if no suitable source remains."
             : ""),
         JSON.stringify({
           domain: source.hostname,
+          requestedService: input.requestedService,
           suggestedTopic,
+          targetAreas: areas,
+          reviewGaps: gaps,
+          remainingReads: limit - pages.length,
           question: input.prompt,
-          candidates: choices.map(({ id, title, url }) => ({
+          candidates: choices.map(({ id, title, url, region, kind }) => ({
+            region,
+            kind,
             id,
             title,
             host: new URL(url).hostname,
@@ -222,6 +254,8 @@ export async function researchPages(input: {
           evidence: pages.map((p) => ({
             title: withoutLinks(p.title).slice(0, 120),
             quality: p.quality,
+            region: p.region,
+            host: new URL(p.canonicalUrl).hostname,
             abbreviated: p.normalizedText.length > 6000,
             text: preview(p.normalizedText, incident),
           })),
@@ -239,15 +273,26 @@ export async function researchPages(input: {
         break;
       }
       const planned = action.safeParse(parsed).data;
-      const decision =
+      let decision = planned;
+      if (
         planned?.action === "finish" &&
-        recheck &&
-        suggestedTopic &&
         steps < 6 &&
-        searches.size < 2 &&
-        !searches.has(suggestedTopic)
-          ? { action: "search" as const, topic: suggestedTopic }
-          : planned;
+        (recheck || !pages.some((p) => p.quality === "complete_capture"))
+      ) {
+        // Never infer a read ID. Give the planner fresh options when possible.
+        if (
+          suggestedTopic &&
+          searches.size < 2 &&
+          !searches.has(suggestedTopic)
+        )
+          decision = { action: "search", topic: suggestedTopic };
+        else if (choices.length) {
+          // A rejected batch must not hide the rest of a large map.
+          for (const choice of choices) declined.add(choice.url);
+          if (shortlist(new Set([...read, ...declined])).length) continue;
+          if (!mapped) decision = { action: "map" };
+        } else if (!mapped) decision = { action: "map" };
+      }
       if (!decision) {
         input.onUnavailable?.();
         break;
@@ -255,7 +300,10 @@ export async function researchPages(input: {
       if (decision.action === "finish") break;
       if (decision.action === "clarify") {
         const precision = verifyPrecision(decision, input.prompt, pages);
-        if (precision) input.onClarify?.(precision);
+        if (precision) {
+          clarified = true;
+          input.onClarify?.(precision);
+        }
         break;
       }
       if (decision.action === "read") {
@@ -281,22 +329,30 @@ export async function researchPages(input: {
         mapped = true;
       }
       const links = await input.context.links(source.href, topic);
-      const before = candidates.size;
-      for (const row of links) {
-        offer(row.url, row.title);
-        if (candidates.size - before >= 40) break;
-      }
+      for (const row of links) offer(row.url, row.title, topic);
     }
 
     return pages.slice(beforeReads);
   }
-  await explore(false);
-  if (steps < 6 && pages.length < 3 && pages.length) {
+  await explore();
+  // A market-specific search result does not establish the visitor's country.
+  // Ask before answering from a regional-only shortlist on an unscoped site.
+  if (clarified) return pages.slice();
+  if (regionalOnly()) {
+    const complete = pages.filter((p) => p.quality === "complete_capture");
+    input.onClarify?.({
+      field: "country",
+      researchRoot: source.href,
+      sources: complete.map((p) => p.canonicalUrl),
+    });
+    return pages.slice();
+  }
+  if (steps < 6 && pages.length < limit && pages.length) {
     let used = false;
-    input.onResume?.(async () => {
+    input.onResume?.(async (gaps = []) => {
       if (used) return [];
       used = true;
-      return explore(true);
+      return explore(gaps);
     });
   }
   return pages.slice();

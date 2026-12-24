@@ -24,6 +24,8 @@ const reserve = async () => true;
 const approval = {
   supported: true,
   authoritative: true,
+  correctService: true,
+  correctTerritory: true,
   sufficient: true,
   relevant: true,
 };
@@ -355,7 +357,12 @@ it("returns a mismatched draft for correction, then checks the new evidence agai
   expect(invoke.mock.calls[3]?.[1]).not.toContain("revision");
   expect(budget).toHaveBeenCalledTimes(4);
 });
-it.each([{ authoritative: false }, { sufficient: false }])(
+it.each([
+  { authoritative: false },
+  { sufficient: false },
+  { correctService: false },
+  { correctTerritory: false },
+])(
   "withholds irrelevant sources instead of rewriting missing facts %o",
   async (flags) => {
     const invoke = vi
@@ -563,4 +570,107 @@ it("distinguishes a different market from a broken capture", async () => {
     incomplete: true,
     reason: "no_evidence",
   });
+});
+
+it("distinguishes the time in a question from the provider's refund period", async () => {
+  const clause =
+    "Within 48 hours a refund may be granted depending on your purchase.";
+  const invoke = vi
+    .fn()
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        answer: "You may receive a refund for your purchase 24 hours ago.",
+        sources: [1],
+      }),
+    )
+    .mockResolvedValueOnce(JSON.stringify({ answer: clause, sources: [1] }))
+    .mockResolvedValueOnce(approved);
+  const result = await readDocuments(
+    [page(clause)],
+    "refund",
+    "Can I get a refund for an app I bought 24 hours ago?",
+    "en",
+    undefined,
+    reserve,
+    invoke,
+  );
+  expect(result.answer?.text).toBe(clause);
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
+it("still rejects a repeated unsupported deadline from the question", async () => {
+  const invoke = vi.fn().mockResolvedValue(
+    JSON.stringify({
+      answer: "You will receive a refund within 24 hours.",
+      sources: [1],
+    }),
+  );
+  const result = await readDocuments(
+    [page("We consider refund requests individually.")],
+    "refund",
+    "Is my refund guaranteed in 24 hours?",
+    "en",
+    undefined,
+    reserve,
+    invoke,
+  );
+  expect(result.reason).toBe("unsupported");
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it("uses a supplied document beyond its discovery topic without changing targeting rules", async () => {
+  const { applicableSource } = await import("@/domain/legal-sources");
+  const source = {
+    domain: "example.org",
+    url: "https://example.org/terms",
+    intent: "exitExport" as const,
+    product: "Studio",
+    region: "CM",
+    include: ["Studio"],
+    exclude: ["API"],
+    explicitRegion: true,
+  };
+  const prompt = "Do I own my content on Studio in Cameroon?";
+  expect(applicableSource(source, prompt)).toBe(false);
+  expect(applicableSource(source, prompt, "read")).toBe(true);
+  for (const outOfScope of [
+    "Do I own my content in Cameroon?",
+    "Do I own my content on Studio?",
+    "Do I own my content on Studio in Canada?",
+    "Do I own my content on Studio API in Cameroon?",
+    "I sent money to a wrong number on Studio in Cameroon.",
+  ]) {
+    expect(applicableSource(source, outOfScope, "read")).toBe(false);
+  }
+});
+
+it("checks the named service and jurisdiction on both passes and excludes mismatched market paths", async () => {
+  const invoke = vi
+    .fn<(system: string, body: string) => Promise<string>>()
+    .mockResolvedValueOnce(answer)
+    .mockResolvedValueOnce(approved);
+  const good = page(rule + "\n" + deadline);
+  const other = {
+    ...page("Other local terms"),
+    canonicalUrl: "https://example.org/intl/fr_ca/terms",
+  };
+  const result = await readDocuments(
+    [other, good],
+    "custom",
+    prompt,
+    "en",
+    "CM",
+    reserve,
+    invoke,
+    "Example",
+  );
+  expect(result.answer).toBeDefined();
+  expect(invoke).toHaveBeenCalledTimes(2);
+  for (const [, body] of invoke.mock.calls) {
+    expect(JSON.parse(body)).toMatchObject({
+      requestedService: "Example",
+      targetArea: "CM",
+      publishers: [{ host: "example.org" }],
+    });
+    expect(body).not.toContain("Other local terms");
+  }
 });

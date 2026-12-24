@@ -1,3 +1,4 @@
+import { requestedScope, appliesToCountry } from "@/domain/reading-scope";
 import type { ReadingPrecision } from "./reading-precision";
 import { legalSource, suggestedLegalSource } from "@/domain/legal-sources";
 import { legalIntent, legalTopics } from "@/domain/legal-topics";
@@ -62,6 +63,7 @@ export interface RegionalAnswer {
   answer: NonNullable<StoredReading["explanation"]>;
 }
 export interface StoredReading {
+  readonly requestedService?: string;
   readonly precision?: ReadingPrecision;
   readonly originalPrompt?: string;
   readonly resolvedDetail?: string;
@@ -398,6 +400,7 @@ export function verifiedPolicy(
 export async function collectSuppliedReading(input: {
   readonly research?: (
     seeds: readonly string[],
+    remainingReads?: 1 | 2,
   ) => Promise<StoredReadingPage[]>;
   readonly previous?: StoredReading;
   readonly search?: (
@@ -458,8 +461,30 @@ export async function collectSuppliedReading(input: {
   if (input.previous) {
     if (input.ownerKey !== input.previous.ownerUserId)
       return { ok: false, error: "invalid_url" };
-    for (const page of input.previous.pages)
-      stored.push({ ...page, reused: true });
+    const { precision, pages } = input.previous;
+    const areas = requestedScope(input.prompt ?? "").areas;
+    const area = areas.length === 1 ? areas[0] : undefined;
+    if (
+      precision?.field === "country" &&
+      precision.researchRoot &&
+      area &&
+      !pages.some(
+        (p) =>
+          p.quality === "complete_capture" &&
+          p.region &&
+          appliesToCountry(p.region, area),
+      )
+    ) {
+      if (!input.research || !pages.length || pages.length >= 3)
+        return { ok: false, error: "unavailable" };
+      const remaining = pages.length === 1 ? 2 : 1;
+      const fresh = await input.research([precision.researchRoot], remaining);
+      if (!fresh.length || fresh.length > remaining)
+        return { ok: false, error: "unavailable" };
+      stored.push(...fresh);
+    } else {
+      for (const page of pages) stored.push({ ...page, reused: true });
+    }
     queue = [];
   } else if (input.research && !input.extraUrls) {
     stored.push(...(await input.research(queue)));

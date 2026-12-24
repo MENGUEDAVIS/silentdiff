@@ -1,3 +1,4 @@
+import { resolveService } from "@/application/service-resolution";
 import { paymentIncident } from "@/domain/payment-incident";
 import { needsTopic, looksLikeQuestion } from "@/domain/reading-clarification";
 import { precisionOptions } from "@/i18n/reading-precision";
@@ -15,7 +16,6 @@ import { readCookieFromRequest } from "@/application/auth";
 import {
   exactService,
   serviceName,
-  matchServiceDomain,
   knownPublisher,
   readingUrl,
   resolveReadingQuery,
@@ -189,7 +189,7 @@ export async function POST(request: Request) {
     }
   }
   const raw = previous
-    ? [previous.pages[0]?.canonicalUrl]
+    ? [previous.precision?.researchRoot ?? previous.pages[0]?.canonicalUrl]
     : form.getAll("link");
   if (!raw.length || raw.length > 3) return invalid();
   const slug = form.get("publisher");
@@ -219,16 +219,61 @@ export async function POST(request: Request) {
           },
         })
       : undefined;
+  let requestedService = previous?.requestedService;
+  const planningEnabled = !!(
+    model &&
+    bearer &&
+    config.flags.enableReadingAi &&
+    config.aiProvider === "bedrock" &&
+    question !== "overview"
+  );
+  async function plan(system: string, userPrompt: string) {
+    if (!repository || !model || !bearer) return null;
+    if (
+      !(await repository.reserveReadingModelCall(config.readingModelDailyCap))
+    ) {
+      return null;
+    }
+    planningAttempts++;
+    try {
+      return await converseBedrock({
+        system,
+        userPrompt,
+        model,
+        bearer,
+        region: config.awsRegion,
+        signal: AbortSignal.timeout(15000),
+        onUsage: (usage) =>
+          repository.recordAiUsage({
+            ...usage,
+            scope: "reading",
+          }),
+      });
+    } catch {
+      console.warn("Reading planner unavailable.");
+      return null;
+    }
+  }
   let release: (() => boolean) | undefined;
-  let reserved = false;
-  async function authorized() {
+  // Searching by name can end in a clarification. Charge the reading
+  // allowance only when collection starts, even across separate requests.
+  async function authorized(prefix: "" | "discovery:" = "") {
     if (!repository) return false;
-    if (!reserved)
-      reserved = await repository.reserveReadingSubjects([
-        "browser:" + browserReadingOwner(config, browserId),
-        "ip:" + networkHash(request, config.sessionSecret),
-      ]);
-    return reserved;
+    return repository.reserveReadingSubjects([
+      prefix + "browser:" + browserReadingOwner(config, browserId),
+      prefix + "ip:" + networkHash(request, config.sessionSecret),
+    ]);
+  }
+  function rememberBrowser(response: NextResponse) {
+    if (!stored.success)
+      response.cookies.set(BROWSER_COOKIE, browserId, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 400,
+        secure: config.appBaseUrl.startsWith("https:"),
+      });
+    return response;
   }
   try {
     const links: string[] = [];
@@ -239,7 +284,8 @@ export async function POST(request: Request) {
       let url = readingUrl(value);
       if (!url && looksLikeQuestion(value)) return invalid();
       if (!url && !publisher && !previous && serviceName(value)) {
-        url = exactService(value) ?? null;
+        requestedService = value;
+        url = exactService(value, prompt, locale) ?? null;
         if (!url) {
           const local = resolveReadingQuery(value);
           if (local.kind === "choices") {
@@ -258,9 +304,21 @@ export async function POST(request: Request) {
         if (!url && context && repository) {
           if ((await repository.getInstanceSettings()).killSwitchActive)
             return back("?status=unavailable");
-          if (!(await authorized())) return back("?status=limited");
-          url =
-            matchServiceDomain(value, await context.findService(value)) ?? null;
+          if (!(await authorized("discovery:"))) return back("?status=limited");
+          const resolution = await resolveService(
+            value,
+            await context.findService(value),
+            planningEnabled ? plan : undefined,
+          );
+          url = resolution.url ?? null;
+          if (!url && interactive && resolution.choices.length)
+            return rememberBrowser(
+              NextResponse.json(
+                { choices: resolution.choices },
+                { headers: { "Cache-Control": "private, no-store" } },
+              ),
+            );
+          if (!url && interrupted) return back("?status=unavailable");
         }
       }
       if (!url) return invalid();
@@ -273,6 +331,15 @@ export async function POST(request: Request) {
     }
     const [link, ...extra] = links;
     if (!link) return invalid();
+    const confirmedName = form.get("serviceName");
+    // The label is untrusted context only. It never selects or authorizes a URL.
+    if (
+      !previous &&
+      !publisher &&
+      typeof confirmedName === "string" &&
+      serviceName(confirmedName)
+    )
+      requestedService = confirmedName;
     const resolved = resolveReadingQuery(link);
     if (
       resolved.kind === "choices" &&
@@ -354,16 +421,12 @@ export async function POST(request: Request) {
         : undefined,
       context,
       research:
-        repository &&
-        context &&
-        bearer &&
-        model &&
-        config.flags.enableReadingAi &&
-        config.aiProvider === "bedrock" &&
-        question !== "overview" &&
-        !homeUrl.search
-          ? (seeds) =>
-              researchPages({
+        repository && context && planningEnabled && !homeUrl.search
+          ? async (seeds, remainingReads) => {
+              if (remainingReads && !(await authorized("discovery:")))
+                return [];
+              return researchPages({
+                remainingReads,
                 onUnavailable: () => {
                   interrupted = true;
                 },
@@ -371,6 +434,7 @@ export async function POST(request: Request) {
                   resumeResearch = resume;
                 },
                 seeds,
+                requestedService,
                 onClarify: (value) => {
                   precision = value;
                 },
@@ -381,35 +445,9 @@ export async function POST(request: Request) {
                   prompt ??
                   beforeYouAgreeCopy(locale).questions[question] ??
                   question,
-                plan: async (system, userPrompt) => {
-                  if (
-                    !(await repository.reserveReadingModelCall(
-                      config.readingModelDailyCap,
-                    ))
-                  ) {
-                    return null;
-                  }
-                  planningAttempts++;
-                  try {
-                    return await converseBedrock({
-                      system,
-                      userPrompt,
-                      model,
-                      bearer,
-                      region: config.awsRegion,
-                      signal: AbortSignal.timeout(15000),
-                      onUsage: (usage) =>
-                        repository.recordAiUsage({
-                          ...usage,
-                          scope: "reading",
-                        }),
-                    });
-                  } catch {
-                    console.warn("Reading planner unavailable.");
-                    return null;
-                  }
-                },
-              })
+                plan,
+              });
+            }
           : undefined,
       prompt,
       question,
@@ -425,10 +463,15 @@ export async function POST(request: Request) {
       store: {
         load: store.load,
         async save(reading) {
-          let pages = previous?.precision
-            ? reading.pages
-            : ((await repository?.archiveReadingPages(reading)) ??
-              reading.pages);
+          reading = {
+            ...reading,
+            requestedService: requestedService ?? homeUrl.hostname,
+          };
+          let pages =
+            previous?.precision && reading.pages.every((p) => p.reused)
+              ? reading.pages
+              : ((await repository?.archiveReadingPages(reading)) ??
+                reading.pages);
           const socket = config.readingEmbeddingSocket;
           const generate = async (): Promise<
             Awaited<ReturnType<typeof answerReading>>
@@ -458,10 +501,17 @@ export async function POST(request: Request) {
               (d) =>
                 !!d.coverage ||
                 d.reason === "no_evidence" ||
-                d.reason === "abstained",
+                d.reason === "abstained" ||
+                d.reason === "review_rejected" ||
+                d.reason === "unsupported",
             )
           ) {
-            const more = await resumeResearch();
+            const more = await resumeResearch(
+              result.decisions.map((d) => ({
+                area: d.area,
+                gap: d.reviewGap ?? d.coverage ?? d.reason,
+              })),
+            );
             if (more.some((p) => p.quality !== "complete_capture"))
               interrupted = true;
             if (more.some((p) => p.quality === "complete_capture")) {
@@ -590,15 +640,7 @@ export async function POST(request: Request) {
         ? "?reading=" + collected.reading.id
         : "?status=" + collected.error,
     );
-    if (!stored.success && collected.ok)
-      response.cookies.set(BROWSER_COOKIE, browserId, {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 400,
-        secure: config.appBaseUrl.startsWith("https:"),
-      });
-    return response;
+    return collected.ok ? rememberBrowser(response) : response;
   } catch {
     console.error("Could not complete a personal reading.");
     return back("?status=unavailable");

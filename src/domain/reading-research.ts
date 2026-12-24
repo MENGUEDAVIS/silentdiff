@@ -4,7 +4,7 @@ import {
   complaintClause,
 } from "@/domain/payment-incident";
 import { legalIntent, legalTopics, type LegalIntent } from "./legal-topics";
-import { countries } from "./reading-scope";
+import { countries, appliesToCountry } from "./reading-scope";
 import type { LiveQuestion } from "./reading-questions";
 import { asksAboutMetaAI } from "./reading-privacy";
 import {
@@ -38,7 +38,7 @@ export const researchTopics = {
   ],
   inactiveSim: [
     "SIM card inactivity deactivation number",
-    /\bsim\b|inactiv|dormant|désactiv|deactiv|validity|validité/iu,
+    /inactiv|dormant|d[eé]sactiv|deactiv|validity|validit[eé]|expir/iu,
   ],
   dispute: [
     "réclamation débit non autorisé fraude unauthorized transaction complaint",
@@ -268,90 +268,211 @@ export function incidentPattern(incident: keyof typeof incidentEvidence) {
   );
 }
 
-export function regionalPath(url: URL) {
-  const code = /^\/(?:fr|en)\/([a-z]{2})\//iu
-    .exec(url.pathname)?.[1]
-    ?.toUpperCase();
-  return code && countries.includes(code) ? code : undefined;
+const regionalSupport = /^(?:help|support|faq)-([a-z]{2})\./iu;
+function marketCode(code?: string) {
+  const id = code?.toUpperCase();
+  if (id === "UK") return "GB";
+  return id && countries.includes(id) ? id : undefined;
 }
+function supportMarket(url: URL) {
+  return marketCode(regionalSupport.exec(url.hostname)?.[1]);
+}
+function pathMarket(path: string) {
+  // Country/language, language/country and scoped help sections. A language
+  // alone or the translation setting of an article is not a target country.
+  const pair =
+    /^\/(?:(?:help|support|legal|privacy|policies)\/)?(?:([a-z]{2})\/(?:en|fr)|(?:en|fr)\/([a-z]{2}))(?=\/|$)/iu.exec(
+      path,
+    );
+  if (pair) return marketCode(pair[1]) ?? marketCode(pair[2]);
+  // Outside a policy section, a standalone /de/ or /es/ can be a language.
+  const code =
+    /^\/(?:help|articles?|support|legal|privacy|policies)\/([a-z]{2}|eea)(?=\/|$)/iu
+      .exec(path)?.[1]
+      ?.toUpperCase();
+  if (!code || code === "EN" || code === "FR") return;
+  return code === "EU" || code === "EEA" ? code : marketCode(code);
+}
+function decodedPath(url: URL) {
+  try {
+    return decodeURIComponent(url.pathname);
+  } catch (error) {
+    if (error instanceof URIError) return;
+    throw error;
+  }
+}
+export function regionalPath(url: URL) {
+  return supportMarket(url) ?? pathMarket(decodedPath(url) ?? "");
+}
+// A translation is not evidence of governing law. Only use the locale to
+// avoid choosing a conflicting market when the user specified one.
+export function conflictingLocale(url: URL, area?: string) {
+  if (!area || localizedHelpArticle(url.href)) return false;
+  const market = marketCode(
+    /(?:^|\/)(?:en|fr)[_-]([a-z]{2})(?=\/|$)/iu.exec(
+      decodedPath(url) ?? "",
+    )?.[1],
+  );
+  return !!market && market !== area.split("-")[0];
+}
+// These classifications help rank documents. A title or topic match never
+// changes the origin, path or territory allowed for a tool call.
+const policyPath =
+  /(?:^|[/_-])(?:mon[eé]ti[sz]ation|pays-[eé]ligibles|creator-program|creator-rewards|eligibility|eligible-countries|account\/how-to-(?:close|delete)-your-account|fraud|complaints?|arnaque|réclamations?|safety|trust|licen[cs]e|policy|policies|privacy|legal|terms|conditions|tarifs?|pricing|refunds?|portabilite|portabilité|fees|billing|returns?)(?:[./_-]|$)/iu;
+const supportPath = /(?:^|[/_-])(?:help\w*|assistance|support)(?:[./_-]|$)/iu;
+const privatePath =
+  /(?:^|\/)(?:book|shelf|login|auth|forms?|signin|community|forums?|users?|posts?|status|archives?|history|revisions?|versions?|accounts?|dashboard|members?|my|admin|orders?|transactions?|messages?|rooms?|basket|cart|checkout|payment|api|u|p|me|h|c|customers?|uploads-private)(?:\/|$)/iu;
+const sensitivePath =
+  /(?:^|[-_/])(?:password|signin|signup|reset|invite|token|session|auth|oauth|jsessionid|access_token|verification|credentials|secret|related|profiles?|tickets?|requests?|sign-in)(?:[-_/]|$)|\/(?:verify|private|settings|signout|logout|log-in|log-out|user-content|user-generated|shares?)(?:\/|$)|[a-z0-9]{40,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/iu;
+
+function checkedLink(
+  source: URL,
+  raw: string,
+  contextPDF: boolean,
+  agent: boolean,
+) {
+  try {
+    const url = new URL(validateAndNormalizePublicUrl(raw).canonicalUrl);
+    const domain = publicDomain(source.href);
+    if (url.search || url.port || !url.hostname.endsWith(domain)) return;
+    const prefix = url.hostname.slice(0, -domain.length);
+    const support = helpPrefixes.includes(prefix);
+    const extended =
+      agent &&
+      (prefix === "docs." ||
+        (prefix.indexOf(".") === prefix.length - 1 &&
+          !!prefix &&
+          !!supportMarket(url)));
+    if (prefix !== "" && prefix !== "www." && !support && !extended) return;
+    const path = decodedPath(url);
+    if (
+      !path ||
+      /[%?#\\@;=\p{Cc}\p{Cf}]|\.(?:zip|exe)$/iu.test(path) ||
+      /%2f/iu.test(url.pathname)
+    )
+      return;
+    // A public how-to article may discuss a private action. Do not
+    // reject a help slug just because the words “private” or “settings” occur in it.
+    const route = path
+      .replace(/\/account\/how-to-(?:close|delete)-your-account\/?$/iu, "")
+      .replace(/(\/(?:help|support|faq|assistance)\/.+)\/account\/?$/iu, "$1");
+    if (
+      privatePath.test(route) ||
+      sensitivePath.test(path) ||
+      /^\/in\/(?!en\/|fr\/)/iu.test(path)
+    )
+      return;
+    const pdf = /\.pdf$/iu.test(path);
+    if (
+      pdf &&
+      !(
+        contextPDF &&
+        source.hostname === url.hostname &&
+        /(?:^|[ /_.-])(?:conditions|terms|cgu|cgv|privacy|confidentialit[ée]|tarifs?|fees)(?:[ /_.-]|$)/iu.test(
+          path.split("/").at(-1) ?? "",
+        )
+      )
+    )
+      return;
+    if (!pdf && /\b(?:19|20)\d{2}\b/iu.test(path)) return;
+    const kind =
+      pdf || policyPath.test(path)
+        ? ("policy" as const)
+        : support || extended || supportPath.test(path)
+          ? ("support" as const)
+          : ("public" as const);
+    return { url, path, prefix, kind };
+  } catch (error) {
+    if (error instanceof UnsafeUrlError) return;
+    throw error;
+  }
+}
+
+export function researchCandidate(source: URL, raw: string, area?: string) {
+  const checked = checkedLink(source, raw, true, true);
+  if (!checked) return;
+  const { url, path, kind } = checked;
+  if (
+    /\.[a-z0-9]{1,8}\/?$/iu.test(path) &&
+    !/\.(?:html?|php|aspx?|pdf)\/?$/iu.test(path)
+  )
+    return;
+  // Tag and category indexes group articles without supplying a clause.
+  if (/\/(?:tags?|categor(?:y|ies)|catégories?)\/[^/]+\/?$/iu.test(path))
+    return;
+  const host = supportMarket(url),
+    scoped = pathMarket(path),
+    region = host ?? scoped;
+  if (host && scoped && host !== scoped) return;
+  const origin = regionalPath(source);
+  if (region && origin && region !== origin) return;
+  const single = /^\/([a-z]{2}|eea)(?=\/|$)/iu.exec(path)?.[1]?.toUpperCase();
+  if (
+    !scoped &&
+    single &&
+    !["EN", "FR", "HC"].includes(single) &&
+    (marketCode(single) || single === "EU" || single === "EEA")
+  )
+    return;
+  const target = area ?? origin;
+  if (
+    (region &&
+      target &&
+      !appliesToCountry(region, target) &&
+      !target.startsWith(region + "-")) ||
+    conflictingLocale(url, target ?? region)
+  )
+    return;
+  // Keep unlabelled routes out of personal resources and opaque identifiers.
+  if (kind === "public" && (!/\p{L}{3}/u.test(path) || /\d{6,}/u.test(path)))
+    return;
+  return { url: url.href, region, kind };
+}
+
+// Non-agent readers can only consume the original narrow legal/help subset.
 export function researchLink(
   source: URL,
   raw: string,
   allowTranslatedHelp = false,
   context?: { area?: string },
 ): string | undefined {
-  try {
-    const url = new URL(validateAndNormalizePublicUrl(raw).canonicalUrl);
-    const domain = publicDomain(source.href);
-    const prefix = url.hostname.slice(0, -domain.length);
+  const checked = checkedLink(source, raw, !!context, false);
+  if (!checked || checked.kind === "public") return;
+  const { url, path, prefix } = checked;
+  if (conflictingLocale(url, context?.area)) return;
+  const market = (p: string) =>
+    /^\/(?:hc\/)?([a-z]{2}(?:[-/][a-z]{2})?)(?:\/|$)/iu
+      .exec(p)?.[1]
+      ?.toLowerCase();
+  for (const part of path.matchAll(
+    /\/(?:help|articles?|support|legal|privacy|policies)\/([a-z]{2}(?:-[a-z]{2})?|eea)(?=\/|$)/giu,
+  )) {
+    const code = part[1]?.toUpperCase();
     if (
-      url.protocol !== "https:" ||
-      url.search ||
-      !url.hostname.endsWith(domain) ||
-      !["", "www.", ...helpPrefixes].includes(prefix)
+      code &&
+      !["EN", "FR"].includes(code) &&
+      (countries.includes(code) ||
+        ["UK", "EU", "EEA"].includes(code) ||
+        code.includes("-"))
     )
       return;
-    const path = decodeURIComponent(url.pathname);
-    // Only Context can extract these documents. Keep the usual country and path checks.
-    const policyPdf =
-      context &&
-      source.hostname === url.hostname &&
-      /(?:^|[ /_.-])(?:conditions|terms|cgu|cgv|privacy|confidentialit[ée]|tarifs?|fees)(?:[ /_.-]|$)/iu.test(
-        path.split("/").at(-1) ?? "",
-      ) &&
-      /\.pdf$/iu.test(path);
-    if (
-      /[%?#\\]|(?:^|\/)(?:book|shelf|login|auth|forms?|signin|community|forums?|users?|posts?|status|archives?|history|revisions?|versions?)(?:\/|$)|\.(?:zip|exe)$/iu.test(
-        path,
-      )
-    )
-      return;
-    if (!policyPdf && /\b(?:19|20)\d{2}\b|\.pdf$/iu.test(path)) return;
-    if (!policyPdf && (!prefix || prefix === "www.")) {
-      if (
-        !/(?:^|[/_-])(?:mon[eé]ti[sz]ation|pays-[eé]ligibles|creator-program|creator-rewards|eligibility|eligible-countries|account\/how-to-(?:close|delete)-your-account|help\w*|assistance|support|fraud|complaints?|arnaque|réclamations?|safety|trust|licen[cs]e|policy|policies|privacy|legal|terms|conditions|tarifs?|pricing|refunds?|portabilite|portabilité|fees|billing|returns?)(?:[./_-]|$)/iu.test(
-          path,
-        )
-      )
-        return;
-    }
-    const market = (p: string) =>
-      /^\/(?:hc\/)?([a-z]{2}(?:[-/][a-z]{2})?)(?:\/|$)/iu
-        .exec(p)?.[1]
-        ?.toLowerCase();
-    for (const part of path.matchAll(
-      /\/(?:help|articles?|support|legal|privacy|policies)\/([a-z]{2}(?:-[a-z]{2})?|eea)(?=\/|$)/giu,
-    )) {
-      const code = part[1]?.toUpperCase();
-      if (
-        code &&
-        !["EN", "FR"].includes(code) &&
-        (countries.includes(code) ||
-          ["UK", "EU", "EEA"].includes(code) ||
-          code.includes("-"))
-      )
-        return;
-    }
-    const locale = market(path);
-    if (
-      locale &&
-      locale !== market(source.pathname) &&
-      !(
-        context?.area &&
-        !market(source.pathname) &&
-        regionalPath(url) === context.area
-      ) &&
-      !(
-        allowTranslatedHelp &&
-        helpPrefixes.includes(prefix) &&
-        localizedHelpArticle(url.href)
-      ) &&
-      !["en", "fr"].includes(locale)
-    )
-      return;
-    return url.href;
-  } catch (error) {
-    if (error instanceof UnsafeUrlError || error instanceof URIError) return;
-    throw error;
   }
+  const locale = market(path);
+  if (
+    locale &&
+    locale !== market(source.pathname) &&
+    !(
+      context?.area &&
+      !market(source.pathname) &&
+      regionalPath(url) === context.area
+    ) &&
+    !(
+      allowTranslatedHelp &&
+      helpPrefixes.includes(prefix) &&
+      localizedHelpArticle(url.href)
+    ) &&
+    !["en", "fr"].includes(locale)
+  )
+    return;
+  return url.href;
 }

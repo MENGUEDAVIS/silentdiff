@@ -31,6 +31,11 @@ type Claim = {
   additional?: readonly Evidence[];
 };
 export type LegalDecision = {
+  reviewGap?:
+    | "wrong_service"
+    | "wrong_territory"
+    | "unofficial_source"
+    | "missing_clause";
   coverage?: "partial" | "not_specified";
   incomplete?: boolean;
   reason?:

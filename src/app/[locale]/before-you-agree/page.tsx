@@ -148,8 +148,7 @@ function SearchResult({
     exactService(raw) ||
     readingUrl(raw)
   ) {
-    const url =
-      readingUrl(raw) ?? exactService(raw) ?? (serviceName(raw) ? raw : null);
+    const url = readingUrl(raw) ?? (serviceName(raw) ? raw : null);
     if (!url)
       return (
         <p className={styles.result} role="status">

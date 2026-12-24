@@ -47,6 +47,7 @@ export function ReadingForm({
   const [choices, setChoices] = useState<{ domain: string; name: string }[]>(
     [],
   );
+  const [confirmedName, setConfirmedName] = useState("");
   const [missing, setMissing] = useState(false);
   const fieldId = useId();
   const [issue, setIssue] = useState("");
@@ -286,6 +287,9 @@ export function ReadingForm({
                     : copy.directLabel}
             </span>
           </label>
+          {confirmedName && (
+            <input type="hidden" name="serviceName" value={confirmedName} />
+          )}
           <input
             ref={service}
             onBlur={moveQuestion}
@@ -307,6 +311,7 @@ export function ReadingForm({
             onInput={() => {
               setIssue("");
               setClarify(false);
+              setConfirmedName("");
               setChoices([]);
             }}
           />
@@ -324,6 +329,7 @@ export function ReadingForm({
               className="bya-service-choice"
               onClick={() => {
                 if (service.current) service.current.value = domain;
+                setConfirmedName(name);
                 setChoices([]);
                 service.current?.focus();
               }}

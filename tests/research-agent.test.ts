@@ -270,3 +270,265 @@ it.each(["monétisation", "pays-éligibles"])(
     );
   },
 );
+
+it("starts with wallet terms unless a card was requested", async () => {
+  const { mobileMoneySources: s } = await import("@/data/mobile-money");
+  expect(
+    exactService("Orange Money Cameroun", "Contester un débit non autorisé"),
+  ).toBe(s.termsFr);
+  expect(exactService("Orange Money Cameroon", "Card top up", "en")).toBe(
+    s.card,
+  );
+  expect(exactService("MTN MoMo Cameroon")).toBe(s.momo);
+});
+
+it("skips a Canadian market variant when looking for Cameroon eligibility", async () => {
+  const job = setup(
+    { action: "search", topic: "monetization" },
+    { action: "read", id: 0 },
+  );
+  const global = root + "intl/fr/creator-program/eligibility";
+  job.context.links.mockResolvedValue([
+    { url: root + "intl/fr_ca/creator-program/eligibility", title: "Canada" },
+    { url: global, title: "Programme" },
+  ]);
+  const result = await researchPages({
+    ...job,
+    prompt: "Suis-je éligible à la monétisation au Cameroun ?",
+  });
+  expect(result.map((p) => p.canonicalUrl)).toEqual([global]);
+});
+
+it("makes a targeted search before accepting an empty plan", async () => {
+  const job = setup({ action: "finish" }, { action: "read", id: 1 });
+  expect((await researchPages(job))[0]?.canonicalUrl).toBe(root + "pricing");
+  expect(job.context.links.mock.calls).toEqual([[root, "pricing"]]);
+});
+
+it("maps the domain after a reviewer rejects the first source and the topic search is exhausted", async () => {
+  const job = setup(
+    { action: "search", topic: "pricing" },
+    { action: "read", id: 0 },
+    { action: "finish" },
+    { action: "finish" },
+    { action: "read", id: 1 },
+  );
+  job.context.links.mockResolvedValueOnce([{ url: terms, title: "Terms" }]);
+  const resume = vi.fn();
+  await researchPages({ ...job, onResume: resume });
+  const gaps = [{ area: "CM", gap: "review_rejected" }];
+  const extra = await resume.mock.calls[0]?.[0](gaps);
+  expect(extra[0]?.canonicalUrl).toBe(root + "pricing");
+  expect(job.context.links.mock.calls).toEqual([
+    [root, "pricing"],
+    [root, undefined],
+  ]);
+  expect(
+    JSON.parse(job.plan.mock.calls.at(-1)?.[1] ?? "{}").reviewGaps,
+  ).toEqual(gaps);
+});
+it("keeps translations of help articles available across countries", async () => {
+  const { researchLink } = await import("@/domain/reading-research");
+  const article =
+    "https://help.example.org/hc/en-us/articles/123456-Account-suspension";
+  expect(researchLink(new URL(root), article, true, { area: "CM" })).toBe(
+    article,
+  );
+});
+it.each(["Ma carte SIM a été remplacée", "Who used my SIM card?"])(
+  "distinguishes SIMs and payment cards: %s",
+  async (prompt) => {
+    const { mobileMoneySources: s } = await import("@/data/mobile-money");
+    expect(exactService("Orange Money Cameroun", prompt)).toBe(s.termsFr);
+  },
+);
+
+it("ranks the entire map and never reads an ID outside the displayed list", async () => {
+  const target = root + "guides/ending-a-contract-and-downloading-data";
+  for (const id of [1499, 1498]) {
+    const job = setup({ action: "map" }, { action: "read", id });
+    job.context.links.mockResolvedValue([
+      ...Array.from({ length: 1499 }, (_, i) => ({
+        url: root + "help/delivery-" + i,
+        title: "",
+      })),
+      { url: target, title: "Download your data before closing an account" },
+    ]);
+    const pages = await researchPages({
+      ...job,
+      prompt: "How can I download my data when I close my account?",
+      context: { ...job.context, question: "custom" },
+    });
+    const offered = JSON.parse(job.plan.mock.calls[1]?.[1] ?? "{}").candidates;
+    expect(offered).toHaveLength(40);
+    expect(offered[0]).toMatchObject({ id: 1499, kind: "public" });
+    expect(pages.map((p) => p.canonicalUrl)).toEqual(
+      id === 1499 ? [target] : [],
+    );
+  }
+});
+
+it("asks for country before applying regional support information to an unknown visitor", async () => {
+  const job = setup(
+    { action: "search", topic: "dispute" },
+    { action: "read", id: 0 },
+  );
+  const url =
+    "https://support-bj.example.org/fr/articles/423-contester-un-debit";
+  job.context.links.mockResolvedValue([{ url, title: "Réclamations" }]);
+  const onClarify = vi.fn();
+  const pages = await researchPages({
+    ...job,
+    prompt: "Comment contester un débit non autorisé ?",
+    onClarify,
+  });
+  expect(pages[0]?.region).toBe("BJ");
+  expect(onClarify).toHaveBeenCalledWith({
+    field: "country",
+    researchRoot: root,
+    sources: [url],
+  });
+  expect(
+    JSON.parse(job.plan.mock.calls[1]?.[1] ?? "{}").candidates[0],
+  ).toMatchObject({ region: "BJ" });
+});
+
+it("does not let an attractive title override the scope and retains a known URL's id when a search adds its title", async () => {
+  const { researchOptions } = await import("@/application/research-options");
+  const pool = researchOptions(
+    new URL(root),
+    "Can I receive a refund?",
+    "CM",
+    "refund",
+  );
+  const neutral = root + "help/questions";
+  const guide = root + "help/guide";
+  pool.offer(neutral, "");
+  pool.offer(guide, "");
+  pool.offer(root + "shop/shoes", "Blue shoes");
+  pool.offer("https://support-sn.example.org/refunds", "Refund policy");
+  pool.offer("https://other.example/refunds", "Refund policy");
+  pool.offer(guide, "Refund policy", "refund");
+  expect(pool.shortlist(new Set()).map((c) => [c.id, c.url])).toEqual([
+    [1, guide],
+    [0, neutral],
+  ]);
+  expect(pool.shortlist(new Set([guide])).map((c) => c.id)).toEqual([0]);
+});
+
+it("offers the next batch when the planner rejects the first 40 without reading", async () => {
+  const job = setup(
+    { action: "search", topic: "pricing" },
+    { action: "map" },
+    { action: "finish" },
+    { action: "read", id: 40 },
+  );
+  job.context.links.mockResolvedValue(
+    Array.from({ length: 41 }, (_, i) => ({
+      url: root + "help/pricing-" + i,
+      title: "",
+    })),
+  );
+  const pages = await researchPages(job);
+  expect(pages.map((p) => p.canonicalUrl)).toEqual([root + "help/pricing-40"]);
+  expect(
+    JSON.parse(job.plan.mock.calls[3]?.[1] ?? "{}").candidates,
+  ).toHaveLength(1);
+  expect(job.context.links).toHaveBeenCalledTimes(2);
+});
+
+it("does not spend a reading on a tag index or an unrelated SIM product", async () => {
+  const { researchOptions } = await import("@/application/research-options");
+  const pool = researchOptions(
+    new URL(root),
+    "When will my SIM be deactivated?",
+    undefined,
+    "inactiveSim",
+  );
+  for (const path of ["tag/sim-inactivity/", "e-sim/", "guides/sim-inactivity"])
+    pool.offer(root + path, "");
+  expect(pool.shortlist(new Set()).map((c) => c.url)).toEqual([
+    root + "guides/sim-inactivity",
+  ]);
+});
+
+it("continues past an unavailable capture and a rejected batch", async () => {
+  const job = setup(
+    { action: "search", topic: "pricing" },
+    { action: "map" },
+    { action: "read", id: 0 },
+    { action: "finish" },
+    { action: "read", id: 41 },
+  );
+  job.context.links.mockResolvedValue(
+    Array.from({ length: 42 }, (_, i) => ({
+      url: root + "help/pricing-" + i,
+      title: "",
+    })),
+  );
+  job.context.extract.mockResolvedValueOnce("");
+  const pages = await researchPages(job);
+  expect(pages.map((p) => p.canonicalUrl)).toEqual([
+    root + "help/pricing-0",
+    root + "help/pricing-41",
+  ]);
+});
+
+it("uses the confirmed origin for a new market, keeping only the remaining read allowance", async () => {
+  const { collectSuppliedReading } =
+    await import("@/application/supplied-reading");
+  const job = setup(
+    { action: "search", topic: "pricing" },
+    { action: "read", id: 0 },
+    { action: "read", id: 1 },
+    { action: "read", id: 2 },
+  );
+  const urls = [
+    "us/en/legal/privacy",
+    "us/en/legal/terms",
+    "ca/en/legal/privacy",
+    "ca/en/legal/terms",
+  ].map((p) => root + p);
+  job.context.links.mockResolvedValue(urls.map((url) => ({ url, title: "" })));
+  const onClarify = vi.fn();
+  const pages = await researchPages({ ...job, onClarify });
+  expect(pages).toHaveLength(2);
+  const previous = {
+    pages,
+    precision: onClarify.mock.calls[0]?.[0],
+    id: "receipt",
+    ownerUserId: "owner",
+    createdAt: now.toISOString(),
+    findings: [],
+  };
+  for (const market of ["Canada", "United States"]) {
+    const prompt = job.prompt + " · " + market;
+    const second = setup(
+      { action: "search", topic: "pricing" },
+      { action: "read", id: 0 },
+      { action: "read", id: 1 },
+    );
+    second.context.links = job.context.links;
+    const research = vi.fn((seeds: readonly string[], remainingReads?: 1 | 2) =>
+      researchPages({ ...second, seeds, prompt, remainingReads }),
+    );
+    const result = await collectSuppliedReading({
+      previous,
+      rawUrl: root,
+      prompt,
+      holderId: "owner",
+      ownerKey: "owner",
+      ipHash: "ip",
+      read: vi.fn(),
+      now,
+      research,
+      reserve: () => true,
+      store: { save: vi.fn(), load: vi.fn() },
+    });
+    expect(
+      result.ok && result.reading.pages.map((p) => p.canonicalUrl),
+    ).toEqual(market === "Canada" ? urls.slice(2, 3) : urls.slice(0, 2));
+    if (market === "Canada") expect(research).toHaveBeenCalledWith([root], 1);
+    else expect(research).not.toHaveBeenCalled();
+  }
+});
