@@ -1,5 +1,7 @@
 import type { Locale } from "@/i18n/messages";
 
+const providersFR =
+  "Context.dev peut recevoir le nom du service, son domaine, le thème et les liens publics. Amazon Bedrock peut recevoir ma question et le texte intégral des pages publiques.";
 const fr = {
   example: "Exemple fictif",
   changeOffer: "Changer d’offre",
@@ -44,10 +46,10 @@ const fr = {
   overview: "Voir toutes les questions",
   aiAnswer: "Explication de Bedrock à vérifier dans les passages cités",
   howItWorks: "Comment fonctionne la lecture ?",
-  providerConsent:
-    "Les prestataires peuvent recevoir les liens publics, ma question et des extraits.",
+  providerConsent: providersFR,
   archive:
-    "Après confirmation, Context.dev peut recevoir le nom du service, le domaine et les liens publics pour trouver et lire les conditions. Votre question reste hors de cette recherche. Amazon Bedrock peut recevoir votre question et le texte intégral des pages publiques. SilentDiff archive les pages sans les relier à votre compte et utilise un code pour compter chaque navigateur une seule fois.",
+    providersFR +
+    " Context.dev utilise ces informations pour trouver et lire les documents. Le texte de ma question ne lui est pas envoyé. SilentDiff archive les pages sans les relier à mon compte et utilise un code pour compter chaque navigateur une seule fois.",
   catalogueConsent:
     "J’autorise la lecture des pages sélectionnées, qui pourront être conservées et revérifiées sans m’abonner.",
   required: "(Obligatoire)",
@@ -97,6 +99,8 @@ const fr = {
   workspace: "Mon espace",
 };
 
+const providersEN =
+  "Context.dev may receive the service name, domain, topic and public links. Amazon Bedrock may receive my question and the full text of the public pages.";
 const en: typeof fr = {
   example: "Fictional example",
   changeOffer: "Change plan",
@@ -141,10 +145,10 @@ const en: typeof fr = {
   overview: "See all questions",
   aiAnswer: "Bedrock explanation — check the cited passages",
   howItWorks: "How does reading work?",
-  providerConsent:
-    "Service providers may receive public links, my question and excerpts.",
+  providerConsent: providersEN,
   archive:
-    "After confirmation, Context.dev may receive the service name, domain and public links to find and read the terms. Your question stays out of that search. Amazon Bedrock may receive your question and the full text of the public pages. SilentDiff archives pages without linking them to your account and uses a code to count each browser once.",
+    providersEN +
+    " Context.dev uses this information to find and read the documents. It does not receive the text of my question. SilentDiff archives pages without linking them to my account and uses a code to count each browser once.",
   catalogueConsent:
     "Read the selected pages. The library may store and recheck them without subscribing me.",
   required: "(Required)",

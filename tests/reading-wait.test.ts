@@ -1,3 +1,4 @@
+import { ReadingForm } from "@/components/ReadingForm";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi, beforeEach, afterEach } from "vitest";
@@ -53,3 +54,26 @@ it("distinguishes undocumented eligibility from exclusion and unavailable source
   expect(view(true)).not.toContain("Non précisé");
   expect(view(true)).toContain("interrompue");
 });
+it.each(["fr", "en"] as const)(
+  "discloses full document transfer next to the required checkbox in %s",
+  (locale) => {
+    for (const kind of ["link", "catalogue"] as const) {
+      const html = renderToStaticMarkup(
+        React.createElement(ReadingForm, { locale, kind }),
+      );
+      const label = html
+        .match(/<label\b[^>]*>.*?<\/label>/gsu)
+        ?.find((item) => item.includes('name="consent"'));
+      expect(label).toContain('name="consent"');
+      expect(label).toContain("required");
+      expect(label).not.toContain("checked");
+      expect(label).toContain("Context.dev");
+      expect(label).toContain("Amazon Bedrock");
+      expect(label).toContain(
+        locale === "fr"
+          ? "texte intégral des pages publiques"
+          : "full text of the public pages",
+      );
+    }
+  },
+);

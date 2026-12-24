@@ -81,7 +81,7 @@ const STRONG: Record<Exclude<QuestionId, "custom">, RegExp> = {
   "data-collected":
     /we (?:(?:also|may|never|do not|don['’]t) )?(?:use|process|collect|sell|share|retain|store|keep) (?:your |the |this |personal |your contact |that )?(?:data|information)|how we use|we collect|nous (?:ne )?(?:utilisons|traitons|collect|partageons|vendons|conservons|stockons)|nous n[’']utilisons|collect(?:e|ed|ons).{0,50}(?:data|donn[eé]e|email|information)|personal data|donn[eé]es (?:personnelles|à caractère personnel)|pour le compte de nos clients|on behalf of our customers/i,
   recipients:
-    /(?:share|disclose|send|transmet|communiqu|partag).{0,60}(?:e-?mail|courriel|phone|téléphone|address|adresse|location|localisation)|receives? (?:your |their )?(?:personal |location |transaction )?(?:data|information)|reçoivent vos données|third part|sous-traitant|(?:share|sell|disclose) (?:your |personal )?(?:data|information)|(?:partage|vend|transmet)\w{0,8} (?:(?:pas|jamais) )?vos (?:donn|informations)/i,
+    /(?:share|disclose|send|transmet|communiqu|partag).{0,60}(?:e-?mail|courriel|phone|téléphone|address|adresse|location|localisation)|receives? (?:your |their )?(?:personal |location |transaction )?(?:data|information)|reçoivent vos données|third part|sous-traitant|(?:share|sell|disclose) (?:your |their )?(?:personal )?(?:data|information)|send (?:your |their |personal )(?:personal )?(?:data|information)|(?:data|information) (?:is|are) (?:not |only )?(?:shared|disclosed|sent) (?:with|to)|donn[eé]es (?:personnelles )?sont (?:partagées|transmises|communiquées) (?:avec|à|aux?)|(?:partag|vend|transmet|communiqu)\w{0,8} (?:(?:pas|jamais) )?(?:vos |les |des )(?:donn|informations)/i,
   "ai-training": MODEL_TRAINING,
   messages: CHAT_TOPIC,
   "message-training": MODEL_TRAINING,
@@ -195,7 +195,10 @@ export function* sentences(text: string) {
 }
 
 // Look for the requested operation, not a generic word such as "account".
+const withdrawalRight =
+  /r[eé]tract(?:ation|er|ez)|right (?:of withdrawal|to withdraw(?! (?:your |my |the )?(?:consent|funds|money|cash|request)))|withdraw(?:al)? (?:from (?:this |the |my |your )?(?:contract|agreement|purchase)|period)|cooling[- ]off period/iu;
 const operations = [
+  [withdrawalRight, withdrawalRight],
   [
     /géolocalisation|localisation|location data/iu,
     /géolocalisation|localisation|location (?:data|information)|precise location|\bGPS\b/iu,
@@ -247,6 +250,19 @@ function relevance(text: string, question: QuestionId, prompt?: string) {
     return 6;
   return privacyScore(text, false);
 }
+function afterClosure(question: QuestionId, prompt?: string) {
+  return (
+    question === "close-account" &&
+    /reste|subsist|conserv|sauvegarde|remain|retain|kept|backups?|keep|what happens|que deviennent/iu.test(
+      prompt ?? "",
+    )
+  );
+}
+const closureEffects = [
+  /(?:suppression|delet|disappear|effac|remov|base active|active database).{0,130}(?:sauvegardes?|backups?)|(?:sauvegardes?|backups?).{0,100}(?:suppression|delet|remain|retain|effac)/iu,
+  /(?:suppression|delet|ferm|clos).{0,100}(?:effa|remov|eras|base active|live database)|(?:effa|remov|eras).{0,100}(?:suppression|delet|ferm|clos)/iu,
+  /(?:partag|shared|archives?|public).{0,90}(?:subsist|remain|conserv|available|accessibles?|retain)/iu,
+];
 function topicMatcher(question: QuestionId, prompt?: string) {
   const meta = asksAboutMetaAI(prompt);
   const sector =
@@ -260,6 +276,7 @@ function topicMatcher(question: QuestionId, prompt?: string) {
     /how long|retain|keep my|combien de temps|durée|conserv/iu.test(
       prompt ?? "",
     );
+  const effects = afterClosure(question, prompt);
   const terms =
     question === "custom"
       ? (prompt?.toLowerCase().match(/\p{L}{4,}/gu) ?? [])
@@ -292,6 +309,12 @@ function topicMatcher(question: QuestionId, prompt?: string) {
       !/retain|keep|stor(?:e|age)|conserv|stock|durée/iu.test(text)
     )
       return null;
+    if (effects) {
+      for (const [effect, pattern] of closureEffects.entries()) {
+        const match = pattern.exec(text);
+        if (match) return { index: match.index, effect };
+      }
+    }
     if (sector && !meta) {
       if (question === "recipients" && !STRONG.recipients.test(text))
         return null;
@@ -583,6 +606,10 @@ function rankExcerpts(
         return [evidence];
       });
   }
+  // Reserve space for distinct consequences before generic account instructions.
+  const effects = afterClosure(question, prompt)
+    ? new Map<number, Evidence>()
+    : undefined;
   const preferred: Evidence[] = [];
   const other: Evidence[] = [];
   for (const page of pages) {
@@ -592,6 +619,14 @@ function rankExcerpts(
       const match = matchText(sentence.text);
       if (!match || sentence.text.length < 24 || sentence.text.length > 700)
         continue;
+      if (effects && "effect" in match && typeof match.effect === "number") {
+        if (!effects.has(match.effect))
+          effects.set(
+            match.effect,
+            cite(page, question, sentence, match.index),
+          );
+        continue;
+      }
       // Long policies often introduce the topic well before describing the uses.
       const direct =
         question !== "messages" ||
@@ -602,12 +637,12 @@ function rankExcerpts(
       const group = direct ? primary : secondary;
       if (group.length < 12)
         group.push(cite(page, question, sentence, match.index));
-      if (primary.length === 12) break;
+      if (primary.length === 12 && !effects) break;
     }
     preferred.push(...primary);
     other.push(...secondary.slice(0, 12 - primary.length));
   }
-  return [...preferred, ...other];
+  return [...(effects?.values() ?? []), ...preferred, ...other];
 }
 
 export function cite(
@@ -768,6 +803,12 @@ export function analyzeSuppliedPages(
     "custom",
     "data-collected",
   ]);
+  if (
+    afterClosure("close-account", prompt) &&
+    prompt &&
+    questionTopic(prompt) === "close-account"
+  )
+    ranked.add("close-account");
   if (asksAboutMetaAI(prompt)) {
     ranked.add("ai-training");
     ranked.add("recipients");
