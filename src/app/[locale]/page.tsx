@@ -1,3 +1,4 @@
+import { observatoryPath } from "@/domain/observatory-path";
 import type { Metadata } from "next";
 import { requestSession } from "@/application/request-session";
 import Link from "next/link";
@@ -274,6 +275,30 @@ export default async function LocalizedHomePage({
                 </>
               )}
             </p>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                gap: "0 16px",
+                alignItems: "center",
+                flexWrap: "wrap",
+              }}
+            >
+              <a
+                href={observatoryPath(locale)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  minHeight: 44,
+                  fontWeight: 600,
+                }}
+              >
+                {locale === "fr"
+                  ? "Observatoire du Cameroun"
+                  : "Cameroon observatory"}{" "}
+                →
+              </a>
+            </div>
             <RadarDiscovery
               key={resume(locale)}
               locale={locale}

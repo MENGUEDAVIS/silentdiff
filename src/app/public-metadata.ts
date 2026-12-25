@@ -1,3 +1,4 @@
+import { observatoryPath } from "@/domain/observatory-path";
 import type { Metadata } from "next";
 import { loadPublicConfig } from "@/config";
 import { LEGAL_PAGES } from "@/i18n/legal";
@@ -6,6 +7,7 @@ import { MESSAGES, type Locale } from "@/i18n/messages";
 export const PUBLIC_PATHS = [
   "",
   "/companies",
+  "/cameroon",
   "/docs",
   "/before-you-agree",
   "/before-you-agree/atelier-lumen",
@@ -15,6 +17,11 @@ export const PUBLIC_PATHS = [
 type PublicPath = (typeof PUBLIC_PATHS)[number];
 
 export function publicUrls(origin: string, path: PublicPath) {
+  if (path === "/cameroon")
+    return {
+      fr: origin + observatoryPath("fr"),
+      en: origin + observatoryPath("en"),
+    };
   return { en: `${origin}/en${path}`, fr: `${origin}/fr${path}` };
 }
 

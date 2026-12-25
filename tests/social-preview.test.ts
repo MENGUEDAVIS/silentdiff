@@ -6,6 +6,8 @@ import { generateMetadata as home } from "@/app/[locale]/page";
 import { generateMetadata as companies } from "@/app/[locale]/companies/page";
 import { generateMetadata as docs } from "@/app/[locale]/docs/page";
 import { generateMetadata as policy } from "@/app/[locale]/[policy]/page";
+import { generateMetadata as cameroon } from "@/app/[locale]/cameroon/page";
+import { generateMetadata as cameroun } from "@/app/[locale]/cameroun/page";
 import sitemap from "@/app/sitemap";
 import { LEGAL_PAGES } from "@/i18n/legal";
 import { SUPPORTED_LOCALES } from "@/i18n/messages";
@@ -27,6 +29,7 @@ describe("Public link previews", () => {
           searchParams: Promise.resolve({ region: "GB" }),
         }),
         await docs({ params }),
+        await (locale === "fr" ? cameroun : cameroon)({ params }),
         await beforeYouAgree({ params, searchParams: Promise.resolve({}) }),
         await beforeYouAgreeSheet({
           params: Promise.resolve({ locale, slug: "atelier-lumen" }),
