@@ -8,15 +8,22 @@
 .guide nav {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 40px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
 }
 .guide a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
   color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 .guide small {
+  display: block;
   color: var(--text-secondary);
 }
 .guide h1 {
@@ -24,10 +31,13 @@
   line-height: 1.1;
   letter-spacing: -0.04em;
   margin: 12px 0 20px;
+  max-width: 23ch;
+  text-wrap: balance;
 }
 .guide h2 {
   font-size: 1.25rem;
   margin: 32px 0 16px;
+  scroll-margin-top: 1rem;
 }
 .guide details {
   border: 1px solid var(--border-default);
@@ -62,8 +72,66 @@
 }
 .guide blockquote {
   background: var(--accent-soft);
-  margin: 0;
+  margin: 16px 0;
   padding: 20px;
   border-left: 3px solid var(--accent);
   user-select: all;
+}
+
+.guide nav a:first-child {
+  margin-right: auto;
+  gap: 7px;
+  text-decoration: none;
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.guide button {
+  min-height: 44px;
+  white-space: normal;
+}
+.guide :is(button, a, summary):focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 3px;
+}
+
+.guide .eyebrow {
+  color: var(--accent-text);
+  font-weight: 700;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+
+.guide > p {
+  max-width: 68ch;
+  margin: 8px 0;
+}
+.note {
+  color: var(--text-secondary);
+  font-size: 0.94rem;
+}
+.guide .note + details {
+  margin-top: 18px;
+}
+.guide details[open] {
+  border-color: var(--accent-border);
+}
+.guide details[open] summary {
+  color: var(--accent-text);
+}
+.steps,
+.related,
+.links {
+  padding: 0 18px 12px;
+}
+.steps p,
+.related p {
+  margin: 0 0 8px;
+}
+.related {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+.grid a {
+  display: flex;
 }
