@@ -13,12 +13,16 @@ import { UnsafeUrlError } from "@/domain/url";
 import { questionTopic } from "@/domain/reading-questions";
 import { analyzeSuppliedPages } from "@/domain/supplied-reading";
 vi.mock("node:dns/promises", () => ({
-  lookup: async (host: string) => [
-    {
-      address: host === "private.example.org" ? "10.0.0.7" : "93.184.216.34",
-      family: 4,
-    },
-  ],
+  lookup: async (host: string) => {
+    if (host === "unresolved.example.org")
+      throw Object.assign(new Error(host), { code: "ENOTFOUND" });
+    return [
+      {
+        address: host === "private.example.org" ? "10.0.0.7" : "93.184.216.34",
+        family: 4,
+      },
+    ];
+  },
 }));
 const now = new Date("2026-12-18T12:15:00Z");
 const url = "https://example.org/";
@@ -381,9 +385,13 @@ it("uses a verified library clause before paying for another search", async () =
   });
   expect(discover).not.toHaveBeenCalled();
 });
-it("limits research to two additional pages and refuses changed destinations", async () => {
+it("limits research to five additional pages and refuses changed destinations", async () => {
   const extract = vi.fn(async () => clause);
-  const discover = vi.fn(async () => [helpUrl, url + "refunds", url + "help"]);
+  const discover = vi.fn(async () => [
+    helpUrl,
+    url + "refunds",
+    ...Array.from({ length: 6 }, (_, i) => url + "help/refund-" + i),
+  ]);
   const read = vi.fn(async (target: string) => ({
     ...(await base.read(target)),
     finalUrl: target === helpUrl ? url + "login" : target,
@@ -393,9 +401,13 @@ it("limits research to two additional pages and refuses changed destinations", a
     context: { question: "refund", extract, discover },
     read,
   });
-  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenCalledTimes(6);
   expect(discover).toHaveBeenCalledOnce();
-  expect(extract.mock.calls).toEqual([[url], [url + "refunds"]]);
+  expect(extract.mock.calls).toEqual([
+    [url],
+    [url + "refunds"],
+    ...[0, 1, 2].map((i) => [url + "help/refund-" + i]),
+  ]);
 });
 it("respects checked pages and saved readings even when a topic is missing", async () => {
   const discover = vi.fn(async () => [helpUrl]);
@@ -772,4 +784,172 @@ it("resolves a public destination for research only and keeps strict reads pinne
   expect(await context.extract(url, async (next) => next === target)).toBe(
     clause,
   );
+});
+
+it.each([
+  [
+    "How can I download my personal data?",
+    "export download personal data",
+    "request a copy of personal information data access rights",
+    "terms of service",
+  ],
+  [
+    "Comment conserver mon numéro chez un nouvel opérateur ?",
+    "portabilité numéro changer opérateur",
+    "terms of service",
+  ],
+] as const)(
+  "scopes Context searches without sending free text for %s",
+  async (question, ...expected) => {
+    const { researchPages } = await import("@/application/research-agent");
+    const calls: string[] = [];
+    const { context, ledger } = setup(async (target, init) => {
+      if (new URL(String(target)).pathname.endsWith("/urls"))
+        return json({ urls: [] });
+      calls.push(JSON.parse(String(init?.body)).query);
+      return json({ results: [] });
+    });
+    const steps = [
+      { action: "search", topic: "portability" },
+      { action: "finish" },
+      { action: "search", topic: "terms" },
+    ];
+    const pages = await researchPages({
+      context,
+      seeds: [url],
+      prompt: question + " Private marker 38942",
+      now,
+      library: {
+        searchPublicPolicies: vi.fn(async () => []),
+        latestPublicPolicy: vi.fn(async () => null),
+      },
+      plan: async () => JSON.stringify(steps.shift() ?? { action: "finish" }),
+    });
+    expect(pages).toEqual([]);
+    expect(calls).toEqual(
+      expected.map((phrase) => "site:example.org (" + phrase + ")"),
+    );
+    expect(ledger.reserveReadingCredits).toHaveBeenCalledTimes(
+      expected.length + 1,
+    );
+  },
+);
+
+it("follows a public Markdown reference chosen by the planner and cites the final clause of a long document", async () => {
+  const { researchPages } = await import("@/application/research-agent");
+  const { readDocuments } = await import("@/application/document-agent");
+  const { evidenceMatches } = await import("@/domain/before-you-agree");
+  const guide = url + "help/appeals";
+  const destination = url + "help/review-policy";
+  const rule = "You may appeal your account suspension within seven days.";
+  const long =
+    ("The service is available to registered users. ".repeat(10) + "\n").repeat(
+      1150,
+    ) + rule;
+  const first =
+    clause +
+    "\n[Appeal policy](review-policy) [Private](/settings) [Other](https://other.org/help/appeals) [Wrong](/us/en/legal/terms) ![Image](/help/banner) [Token](/help/appeal?token=abc)";
+  const calls: string[] = [];
+  const { context, ledger } = setup(async (_target, init) => {
+    const { url: requested } = JSON.parse(String(init?.body));
+    calls.push(requested);
+    return json({
+      url: requested,
+      markdown: { success: true, data: requested === guide ? first : long },
+    });
+  });
+  const prompt = "Can I appeal my account suspension in Canada?";
+  const plan = vi.fn(async (_system: string, body: string) => {
+    const { candidates } = JSON.parse(body);
+    return JSON.stringify(
+      candidates.length
+        ? { action: "read", id: candidates[0].id }
+        : { action: "finish" },
+    );
+  });
+  const pages = await researchPages({
+    seeds: [guide],
+    prompt,
+    plan,
+    now,
+    context,
+    library: {
+      latestPublicPolicy: async () => null,
+      searchPublicPolicies: async () => [],
+    },
+  });
+  expect(calls).toEqual([guide, destination]);
+  expect(ledger.settleWebCredits).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(plan.mock.calls[0]?.[1] ?? "{}").candidates).toEqual([
+    expect.objectContaining({ path: "/help/review-policy" }),
+  ]);
+  const doc = pages[1];
+  if (!doc) throw Error("Missing linked policy");
+  expect(doc.normalizedText.length).toBeGreaterThan(480000);
+  let selected: number | undefined;
+  let scans = 0;
+  const result = await readDocuments(
+    pages,
+    "custom",
+    prompt,
+    "en",
+    "CA",
+    async () => true,
+    async (_system, body, keys) => {
+      if (keys)
+        return JSON.stringify({
+          ...Object.fromEntries(keys.map((k) => [k, true])),
+          missing: "none",
+          evidenceTopic: "none",
+        });
+      if (selected)
+        return JSON.stringify({ answer: rule, sources: [selected] });
+      scans++;
+      const { paragraphs } = JSON.parse(body);
+      selected = paragraphs.find((p: { text: string }) => p.text === rule)?.id;
+      return JSON.stringify({ sources: selected ? [selected] : [] });
+    },
+  );
+  expect(scans).toBeGreaterThan(1);
+  expect(scans).toBeLessThanOrEqual(10);
+  const proof = result.answer?.evidence;
+  expect(proof?.excerpt).toBe(rule);
+  expect(proof && evidenceMatches(doc, proof)).toBe(true);
+});
+it.each(["partial", "truncated"])(
+  "withholds links and text on %s Context responses",
+  async (flag) => {
+    const { context } = setup(async () =>
+      json({
+        [flag]: true,
+        markdown: { success: true, data: clause + " [guide](/help/rules)" },
+      }),
+    );
+    const capture = vi.fn();
+    expect(await context.extract(url, undefined, capture)).toBeNull();
+    expect(capture).not.toHaveBeenCalled();
+  },
+);
+
+it("distinguishes DNS and provider failures without logging source details", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { context, ledger } = setup(
+      async () => new Response(null, { status: 503 }),
+    );
+    expect(
+      await context.extract("https://unresolved.example.org/legal"),
+    ).toBeNull();
+    expect(ledger.reserveReadingCredits).not.toHaveBeenCalled();
+    expect(await context.extract(url)).toBeNull();
+    expect(warn.mock.calls).toEqual([
+      ["Reading interrupted", { operation: "extract", reason: "dns" }],
+      [
+        "Reading interrupted",
+        { operation: "extract", reason: "context_http_503" },
+      ],
+    ]);
+  } finally {
+    warn.mockRestore();
+  }
 });

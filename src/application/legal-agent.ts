@@ -1,3 +1,4 @@
+import type { ReviewTarget } from "./review-target";
 import {
   explicitCutoff,
   preservesCondition,
@@ -17,7 +18,7 @@ import {
   consistentDeadlines,
 } from "@/domain/reading-claims";
 import { z } from "zod";
-import { parseModelJson } from "@/adapters/ai-explainer";
+import { parseModelJson, type ReviewEnums } from "@/adapters/ai-explainer";
 import { evidenceMatches, type Evidence } from "@/domain/before-you-agree";
 import { legalPassages } from "@/domain/legal-research";
 import { appliesToCountry, mentionedAreas } from "@/domain/reading-scope";
@@ -30,12 +31,17 @@ type Claim = {
   evidence: Evidence;
   additional?: readonly Evidence[];
 };
+type ReviewGap =
+  | "wrong_service"
+  | "wrong_territory"
+  | "unofficial_source"
+  | "missing_clause"
+  | "unsupported_claim"
+  | "wrong_question";
 export type LegalDecision = {
-  reviewGap?:
-    | "wrong_service"
-    | "wrong_territory"
-    | "unofficial_source"
-    | "missing_clause";
+  reviewGap?: ReviewGap;
+  reviewTarget?: ReviewTarget;
+  reviewFailures?: readonly (readonly ReviewGap[])[];
   coverage?: "partial" | "not_specified";
   incomplete?: boolean;
   reason?:
@@ -136,6 +142,7 @@ export async function researchDecision(
     instruction: string,
     body: string,
     reviewKeys?: string[],
+    reviewEnums?: ReviewEnums,
   ) => Promise<string>,
 ): Promise<LegalDecision> {
   const {

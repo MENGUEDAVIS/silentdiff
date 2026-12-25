@@ -56,7 +56,7 @@ it("restricts the model to offered public pages and keeps private text out of to
     [root, undefined],
   ]);
   expect(job.context.extract.mock.calls).toEqual([
-    [terms, expect.any(Function)],
+    [terms, expect.any(Function), expect.any(Function)],
   ]);
   expect(pages[0]?.extraction).toBe("context_dev_scrape");
   expect(JSON.stringify(job.plan.mock.calls)).not.toMatch(
@@ -76,13 +76,19 @@ it("does not guess a document on a repeated search, forged result ID or injected
     expect(job.context.extract).not.toHaveBeenCalled();
   }
 });
-it("caps reads at three and never requests a fourth page", async () => {
+it("caps reads at six and never requests a seventh page", async () => {
   const job = setup(
     { action: "map" },
-    ...[0, 1, 2, 3].map((id) => ({ action: "read", id })),
+    ...[0, 1, 2, 3, 4, 5, 6].map((id) => ({ action: "read", id })),
   );
-  expect(await researchPages(job)).toHaveLength(3);
-  expect(job.plan).toHaveBeenCalledTimes(4);
+  job.context.links.mockResolvedValue(
+    Array.from({ length: 7 }, (_, i) => ({
+      url: root + "help/terms-" + i,
+      title: "Terms",
+    })),
+  );
+  expect(await researchPages(job)).toHaveLength(6);
+  expect(job.plan).toHaveBeenCalledTimes(7);
 });
 it("uses a verified archived copy of a deep link before any web request", async () => {
   const job = setup();
@@ -185,7 +191,9 @@ it("finds complaints late in a dated policy PDF without exposing the visitor's w
     context: { ...job.context, question: "custom" },
   });
   expect(job.context.links.mock.calls).toEqual([[root, "dispute"]]);
-  expect(job.context.extract.mock.calls).toEqual([[url, expect.any(Function)]]);
+  expect(job.context.extract.mock.calls).toEqual([
+    [url, expect.any(Function), expect.any(Function)],
+  ]);
   expect(pages[0]?.extraction).toBe("context_dev_scrape");
   const last = job.plan.mock.calls.at(-1)?.[1];
   expect(last).toContain("Réclamations en agence");
@@ -386,6 +394,7 @@ it("asks for country before applying regional support information to an unknown 
   expect(onClarify).toHaveBeenCalledWith({
     field: "country",
     researchRoot: root,
+    searchBudget: { used: 1 },
     sources: [url],
   });
   expect(
@@ -509,8 +518,15 @@ it("uses the confirmed origin for a new market, keeping only the remaining read 
       { action: "read", id: 1 },
     );
     second.context.links = job.context.links;
-    const research = vi.fn((seeds: readonly string[], remainingReads?: 1 | 2) =>
-      researchPages({ ...second, seeds, prompt, remainingReads }),
+    const research = vi.fn(
+      (seeds: readonly string[], remainingReads?: number) =>
+        researchPages({
+          ...second,
+          seeds,
+          prompt,
+          remainingReads,
+          searchBudget: previous.precision.searchBudget,
+        }),
     );
     const result = await collectSuppliedReading({
       previous,
@@ -527,8 +543,302 @@ it("uses the confirmed origin for a new market, keeping only the remaining read 
     });
     expect(
       result.ok && result.reading.pages.map((p) => p.canonicalUrl),
-    ).toEqual(market === "Canada" ? urls.slice(2, 3) : urls.slice(0, 2));
-    if (market === "Canada") expect(research).toHaveBeenCalledWith([root], 1);
-    else expect(research).not.toHaveBeenCalled();
+    ).toEqual(market === "Canada" ? urls.slice(2) : urls.slice(0, 2));
+    if (market === "Canada") {
+      expect(research).toHaveBeenCalledWith([root], 4);
+      expect(
+        JSON.parse(second.plan.mock.calls[0]?.[1] ?? "{}").remainingSearches,
+      ).toBe(14);
+    } else expect(research).not.toHaveBeenCalled();
   }
+});
+
+it.each([
+  [
+    "How do I request a copy of all my stored personal information?",
+    "export",
+    "dataCopy",
+  ],
+  [
+    "Je demande la portabilité de mes données personnelles.",
+    "export",
+    "dataCopy",
+  ],
+  [
+    "Quelle est la durée de validité de ma carte SIM au Cameroun ?",
+    "inactiveSimFr",
+    "inactiveSim",
+  ],
+  [
+    "Does my prepaid SIM expire if I never use it?",
+    "inactiveSim",
+    "inactiveSimFr",
+  ],
+  [
+    "I was charged twice for a payment. How can I dispute it?",
+    "dispute",
+    "complaints",
+  ],
+  ["What is the deadline to request a refund?", "refundRequest", "refund"],
+] as const)(
+  "suggests a distinct second query after a reviewer finds a missing clause for %s",
+  async (prompt, first, second) => {
+    const job = setup(
+      { action: "finish" },
+      { action: "read", id: 0 },
+      { action: "finish" },
+      { action: "finish" },
+      { action: "read", id: 1 },
+    );
+    const onResume = vi.fn();
+    const guide = root + "help/specific-guidance";
+    job.context.links
+      .mockResolvedValueOnce([{ url: terms, title: "Terms" }])
+      .mockResolvedValueOnce([{ url: guide, title: "Guidance" }]);
+    const pages = await researchPages({
+      ...job,
+      prompt,
+      context: { ...job.context, question: questionTopic(prompt) },
+      onResume,
+    });
+    expect(pages.map((p) => p.canonicalUrl)).toEqual([terms]);
+    expect(job.context.links.mock.calls).toEqual([[root, first]]);
+    const extra = await onResume.mock.calls[0]?.[0]([
+      { gap: "missing_clause" },
+    ]);
+    expect(extra).toMatchObject([{ canonicalUrl: guide }]);
+    expect(job.context.links.mock.calls).toEqual([
+      [root, first],
+      [root, second],
+    ]);
+    expect(JSON.parse(job.plan.mock.calls[3]?.[1] ?? "{}")).toMatchObject({
+      suggestedSearch: { topic: second },
+      remainingSearches: 14,
+    });
+    expect(JSON.parse(job.plan.mock.calls[4]?.[1] ?? "{}")).not.toHaveProperty(
+      "suggestedSearch",
+    );
+  },
+);
+
+it("keeps the choice to read a relevant document before using a second query", async () => {
+  const job = setup(
+    { action: "search", topic: "inactiveSim" },
+    { action: "read", id: 0 },
+    { action: "finish" },
+  );
+  job.context.links.mockResolvedValue([
+    { url: root + "help/sim-inactivity", title: "SIM inactivity" },
+  ]);
+  const pages = await researchPages({
+    ...job,
+    prompt: "Ma carte SIM peut-elle être désactivée au Cameroun ?",
+    context: { ...job.context, question: "custom" },
+  });
+  expect(pages).toHaveLength(1);
+  expect(job.context.links.mock.calls).toEqual([[root, "inactiveSim"]]);
+});
+
+it("keeps the requested market on the second query and abstains when only a foreign guide is available", async () => {
+  const job = setup(
+    { action: "search", topic: "inactiveSim" },
+    { action: "finish" },
+    { action: "finish" },
+    { action: "finish" },
+  );
+  job.context.links
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      {
+        url: "https://support-gh.example.org/help/sim-inactivity",
+        title: "SIM inactivity period",
+      },
+    ])
+    .mockResolvedValue([]);
+  const pages = await researchPages({
+    ...job,
+    prompt: "How long before an inactive SIM expires in Canada?",
+    context: { ...job.context, question: "custom" },
+  });
+  expect(pages).toEqual([]);
+  expect(job.context.links.mock.calls).toEqual([
+    [root, "inactiveSim"],
+    [root, "inactiveSimFr"],
+    [root, undefined],
+  ]);
+  expect(job.context.extract).not.toHaveBeenCalled();
+});
+
+it("replaces a repeated search with the requested evidence topic within the original allowance", async () => {
+  const job = setup(
+    { action: "search", topic: "refund" },
+    { action: "read", id: 0 },
+    { action: "finish" },
+    { action: "search", topic: "refund" },
+    { action: "read", id: 1 },
+  );
+  const resume = vi.fn();
+  const guide = root + "help/claim-refund";
+  job.context.links
+    .mockResolvedValueOnce([{ url: terms, title: "Terms" }])
+    .mockResolvedValueOnce([{ url: guide, title: "Claim procedure" }]);
+  await researchPages({
+    ...job,
+    context: { ...job.context, question: "refund" },
+    prompt: "How do I claim a refund?",
+    onResume: resume,
+  });
+  const extra = await resume.mock.calls[0]?.[0]([
+    { target: { missing: "procedure", topic: "refundProcedure" } },
+  ]);
+  expect(extra).toMatchObject([{ canonicalUrl: guide }]);
+  expect(job.context.links.mock.calls).toEqual([
+    [root, "refund"],
+    [root, "refundProcedure"],
+  ]);
+});
+it("cannot spend a discovery credit when no step remains to read the document", async () => {
+  const job = setup(
+    { action: "map" },
+    { action: "finish" },
+    { action: "finish" },
+    { action: "search", topic: "pricing" },
+  );
+  job.context.links.mockResolvedValue(
+    Array.from({ length: 125 }, (_, i) => ({
+      url: root + "help/pricing-" + i,
+      title: "Pricing",
+    })),
+  );
+  await researchPages({
+    ...job,
+    remainingReads: 1,
+    searchBudget: { used: 14 },
+    context: { ...job.context, question: "custom" },
+    prompt: "What are the rules?",
+  });
+  expect(job.plan).toHaveBeenCalledTimes(4);
+  expect(job.context.links).toHaveBeenCalledTimes(1);
+  expect(
+    JSON.parse(job.plan.mock.calls[3]?.[1] ?? "{}").remainingSearches,
+  ).toBe(0);
+});
+
+const searchSteps = [
+  "pricing",
+  "privacy",
+  "terms",
+  "chats",
+  "export",
+  "fees",
+  "monetization",
+  "appeal",
+  "closure",
+  "refund",
+  "cancel",
+  "recipients",
+  "retention",
+  "advertising",
+  "refundPayment",
+  "refundProcedure",
+].map((topic) => ({ action: "search", topic }));
+it("allows fifteen searches without evidence and refuses the sixteenth", async () => {
+  const job = setup(...searchSteps);
+  job.context.links.mockResolvedValue([]);
+  await researchPages(job);
+  expect(job.context.links).toHaveBeenCalledTimes(15);
+  expect(
+    JSON.parse(job.plan.mock.calls[15]?.[1] ?? "{}").remainingSearches,
+  ).toBe(0);
+});
+it("reserves the last search for a review and still reads its result after the former six-step cutoff", async () => {
+  const job = setup(
+    ...searchSteps.slice(0, 14),
+    { action: "read", id: 0 },
+    { action: "finish" },
+    { action: "finish" },
+    { action: "read", id: 1 },
+  );
+  const resume = vi.fn();
+  const guide = root + "help/refund-payment";
+  job.context.links.mockImplementation(async (_url?: string, topic?: string) =>
+    topic === "pricing"
+      ? [{ url: terms, title: "Terms" }]
+      : topic === "refundPayment"
+        ? [{ url: guide, title: "Refund payment" }]
+        : [],
+  );
+  await researchPages({ ...job, onResume: resume });
+  expect(job.context.links).toHaveBeenCalledTimes(14);
+  expect(
+    JSON.parse(job.plan.mock.calls[15]?.[1] ?? "{}").remainingSearches,
+  ).toBe(0);
+  const extra = await resume.mock.calls[0]?.[0]([
+    { target: { missing: "processing_time", topic: "refundPayment" } },
+  ]);
+  expect(extra).toMatchObject([{ canonicalUrl: guide }]);
+  expect(job.context.links).toHaveBeenCalledTimes(15);
+  expect(
+    JSON.parse(job.plan.mock.calls[16]?.[1] ?? "{}").remainingSearches,
+  ).toBe(1);
+});
+it("seeks applicable local refund terms rather than postage fees when the reviewer lacks territorial proof", async () => {
+  const job = setup(
+    { action: "search", topic: "refund" },
+    { action: "read", id: 0 },
+    { action: "finish" },
+    { action: "search", topic: "returns" },
+    { action: "read", id: 1 },
+  );
+  const resume = vi.fn();
+  const guide = root + "ca/en/legal/refund-policy";
+  job.context.links
+    .mockResolvedValueOnce([{ url: terms, title: "Terms" }])
+    .mockResolvedValueOnce([
+      { url: root + "us/en/legal/refund-policy", title: "US policy" },
+      { url: guide, title: "Canada" },
+    ]);
+  await researchPages({
+    ...job,
+    context: { ...job.context, question: "refund" },
+    prompt: "How can I get a refund in Canada?",
+    onResume: resume,
+  });
+  const more = await resume.mock.calls[0]?.[0]([
+    {
+      area: "CA",
+      gap: "wrong_territory",
+      target: { missing: "territory", topic: "returns" },
+    },
+  ]);
+  expect(job.context.links.mock.calls).toEqual([
+    [root, "refund"],
+    [root, "regionalRefund"],
+  ]);
+  expect(more).toMatchObject([{ canonicalUrl: guide }]);
+});
+
+it("carries the same search counter when the planner explicitly asks for a market", async () => {
+  const evidence = [
+    "United States customers may request a review by mail.",
+    "Customers in Mexico must request a review online.",
+  ];
+  const job = setup(
+    { action: "search", topic: "terms" },
+    { action: "read", id: 0 },
+    { action: "clarify", field: "country", evidence },
+  );
+  job.context.extract.mockResolvedValue(evidence.join(" "));
+  job.context.links.mockResolvedValue([
+    { url: root + "us/en/legal/terms", title: "Terms" },
+  ]);
+  const onClarify = vi.fn();
+  await researchPages({ ...job, onClarify });
+  expect(onClarify).toHaveBeenCalledWith(
+    expect.objectContaining({
+      researchRoot: root,
+      field: "country",
+      searchBudget: { used: 1 },
+    }),
+  );
 });

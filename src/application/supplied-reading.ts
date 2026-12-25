@@ -1,3 +1,4 @@
+import { MAX_READING_PAGES } from "@/domain/reading-questions";
 import { requestedScope, appliesToCountry } from "@/domain/reading-scope";
 import type { ReadingPrecision } from "./reading-precision";
 import { legalSource, suggestedLegalSource } from "@/domain/legal-sources";
@@ -306,7 +307,11 @@ export function readingFromRow(
     !z.iso.datetime().safeParse(row.createdAt).success
   )
     return null;
-  const pages = z.array(savedPage).min(1).max(3).safeParse(row.pagesJson);
+  const pages = z
+    .array(savedPage)
+    .min(1)
+    .max(MAX_READING_PAGES)
+    .safeParse(row.pagesJson);
   if (!pages.success) return null;
   // Rebuild conclusions with the current rules from verified captures only.
   return {
@@ -400,7 +405,7 @@ export function verifiedPolicy(
 export async function collectSuppliedReading(input: {
   readonly research?: (
     seeds: readonly string[],
-    remainingReads?: 1 | 2,
+    remainingReads?: number,
   ) => Promise<StoredReadingPage[]>;
   readonly previous?: StoredReading;
   readonly search?: (
@@ -442,7 +447,8 @@ export async function collectSuppliedReading(input: {
       input.rawUrl,
       ...(input.extraUrls ?? input.suggestedUrls ?? []),
     ];
-    if (urls.length > 3) return { ok: false, error: "invalid_url" };
+    if (urls.length > MAX_READING_PAGES)
+      return { ok: false, error: "invalid_url" };
     queue = [
       ...new Set(
         urls.map((url) => validateAndNormalizePublicUrl(url).canonicalUrl),
@@ -475,9 +481,9 @@ export async function collectSuppliedReading(input: {
           appliesToCountry(p.region, area),
       )
     ) {
-      if (!input.research || !pages.length || pages.length >= 3)
+      if (!input.research || !pages.length || pages.length >= MAX_READING_PAGES)
         return { ok: false, error: "unavailable" };
-      const remaining = pages.length === 1 ? 2 : 1;
+      const remaining = MAX_READING_PAGES - pages.length;
       const fresh = await input.research([precision.researchRoot], remaining);
       if (!fresh.length || fresh.length > remaining)
         return { ok: false, error: "unavailable" };
@@ -529,9 +535,7 @@ export async function collectSuppliedReading(input: {
   // Keep one slot for a targeted article. An automatic suggestion can still
   // fill it when discovery fails or a search is unnecessary.
   const deferred =
-    focus && input.suggestedUrls && queue.length === 3
-      ? queue.pop()
-      : undefined;
+    focus && input.suggestedUrls && queue.length > 2 ? queue.pop() : undefined;
   let fallback: readonly string[] = [];
   let sourceForResearch: URL | undefined;
   const focused = new Set<string>();
@@ -542,15 +546,24 @@ export async function collectSuppliedReading(input: {
   if (priority) {
     queue = [
       ...new Set([queue[0] ?? input.rawUrl, priority.url, ...queue.slice(1)]),
-    ].slice(0, 3);
+    ].slice(0, MAX_READING_PAGES);
     focused.add(priority.url);
   }
   function restoreSuggestion() {
-    if (deferred && queue.length < 3 && !queue.includes(deferred))
+    if (
+      deferred &&
+      queue.length < MAX_READING_PAGES &&
+      !queue.includes(deferred)
+    )
       queue.push(deferred);
   }
   async function extend() {
-    if (!sourceForResearch || !focus || queue.length >= 3 || !missing(stored)) {
+    if (
+      !sourceForResearch ||
+      !focus ||
+      queue.length >= MAX_READING_PAGES ||
+      !missing(stored)
+    ) {
       restoreSuggestion();
       return;
     }
@@ -558,7 +571,7 @@ export async function collectSuppliedReading(input: {
     sourceForResearch = undefined;
     if (input.lookup && input.search) {
       const cached = await input.search(source.href, terms, input.now);
-      for (const raw of cached.slice(0, 3)) {
+      for (const raw of cached.slice(0, MAX_READING_PAGES)) {
         const link = researchLink(source, raw, !!intent);
         if (
           !link ||
@@ -602,13 +615,14 @@ export async function collectSuppliedReading(input: {
         continue;
       focused.add(link);
       queue.push(link);
-      if (queue.length === 3) break;
+      if (queue.length === MAX_READING_PAGES) break;
     }
     restoreSuggestion();
   }
   for (const target of queue) {
     if (
-      (focused.has(target) ||
+      (target === deferred ||
+        focused.has(target) ||
         (priority &&
           stored.some((page) => page.canonicalUrl === priority.url))) &&
       !missing(stored)
@@ -689,7 +703,7 @@ export async function collectSuppliedReading(input: {
       !priority &&
       eligible &&
       html &&
-      queue.length < 3 &&
+      queue.length < MAX_READING_PAGES &&
       missing(stored)
     ) {
       // A directory may point to the actual contract. Use the remaining slot only.
@@ -731,12 +745,12 @@ export async function collectSuppliedReading(input: {
           )
         : [];
       const found =
-        !canSearch || archived.length >= 2
+        !canSearch || archived.length >= MAX_READING_PAGES - 1
           ? []
           : ((await input.context?.discover(url)) ?? []);
       const links = new Set([...archived, ...found, ...(html?.links ?? [])]);
       for (const linked of links) {
-        if (queue.length === 3) break;
+        if (queue.length === MAX_READING_PAGES) break;
         if (!seen.has(linked)) queue.push(linked);
       }
     }

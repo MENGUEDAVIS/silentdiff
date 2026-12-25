@@ -17,7 +17,11 @@ import type { ContextWebOptions } from "@/adapters/web-context-dev";
 import type { PostgresRepository } from "@/db/repository";
 import type { DocumentCategory } from "@/domain/discovery";
 import { assessCaptureQuality } from "@/domain/capture-quality";
-import { publicDomain, validateAndNormalizePublicUrl } from "@/domain/url";
+import {
+  UnsafeUrlError,
+  publicDomain,
+  validateAndNormalizePublicUrl,
+} from "@/domain/url";
 import type { LiveQuestion } from "@/domain/reading-questions";
 
 export function permittedReadingUrl(url: string) {
@@ -92,6 +96,30 @@ export function discoveryBlocked(error: unknown) {
       [401, 402, 403, 429].includes(error.status ?? 0))
   );
 }
+// Only fixed labels reach logs. Network error messages can contain private URLs.
+function interruptionReason(error: unknown) {
+  if (error instanceof UnsafeUrlError) return "url_rejected";
+  if (error instanceof ContextWebUnavailable)
+    return error.status
+      ? `context_http_${error.status}`
+      : "context_unavailable";
+  if (!(error instanceof Error)) return "unknown";
+  if (error.name === "TimeoutError" || error.name === "AbortError")
+    return "timeout";
+  if ("code" in error) {
+    switch (error.code) {
+      case "ENOTFOUND":
+      case "EAI_AGAIN":
+      case "EAI_FAIL":
+        return "dns";
+      case "BUDGET_EXCEEDED":
+      case "KILL_SWITCH_ACTIVE":
+      case "RATE_LIMITED":
+        return error.code;
+    }
+  }
+  return "unknown";
+}
 export function readingContext(input: Settings) {
   let stopped = false;
   const provider = readingProvider(input);
@@ -111,18 +139,16 @@ export function readingContext(input: Settings) {
     await resolvePublicDocument(url, AbortSignal.timeout(4000));
     return true;
   }
-  function failure(error: unknown) {
+  function failure(
+    error: unknown,
+    operation: "service" | "links" | "discover" | "extract",
+  ) {
     input.onUnavailable?.();
-    const denied =
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "BUDGET_EXCEEDED";
     if (discoveryBlocked(error)) stopped = true;
-    console.warn(
-      denied
-        ? "Reading provider budget reached."
-        : "Reading provider unavailable. Keeping verified results.",
-    );
+    console.warn("Reading interrupted", {
+      operation,
+      reason: interruptionReason(error),
+    });
   }
   const category: DocumentCategory =
     input.question === "price"
@@ -139,7 +165,7 @@ export function readingContext(input: Settings) {
       try {
         return await provider("https://api.context.dev/").findService(name);
       } catch (error) {
-        failure(error);
+        failure(error, "service");
         return [];
       }
     },
@@ -151,7 +177,7 @@ export function readingContext(input: Settings) {
           ? await provider(url).research(domain, topic)
           : await map(domain, domain);
       } catch (error) {
-        failure(error);
+        failure(error, "links");
         return [];
       }
     },
@@ -194,7 +220,7 @@ export function readingContext(input: Settings) {
               )
                 add(await map(domain, host));
             } catch (error) {
-              failure(error);
+              failure(error, "discover");
               if (!(error instanceof ContextWebUnavailable) || stopped)
                 return [];
             }
@@ -203,7 +229,7 @@ export function readingContext(input: Settings) {
             try {
               add(await client.research(domain, topic));
             } catch (error) {
-              failure(error);
+              failure(error, "discover");
               if (stopped) return [];
             }
           }
@@ -236,13 +262,14 @@ export function readingContext(input: Settings) {
             ]
           : [];
       } catch (error) {
-        failure(error);
+        failure(error, "discover");
         return [];
       }
     },
     async extract(
       url: string,
       confirmDestination?: (target: string) => Promise<boolean>,
+      onLink?: (href: string, label: string) => void,
     ) {
       try {
         const canonical = validateAndNormalizePublicUrl(url).canonicalUrl;
@@ -255,6 +282,7 @@ export function readingContext(input: Settings) {
             ? async (target) =>
                 (await confirmDestination(target)) && (await available(target))
             : undefined,
+          onLink,
         );
         if (
           !text ||
@@ -268,7 +296,7 @@ export function readingContext(input: Settings) {
           return null;
         return text;
       } catch (error) {
-        failure(error);
+        failure(error, "extract");
         return null;
       }
     },

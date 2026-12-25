@@ -40,6 +40,10 @@ export const researchTopics = {
     "SIM card inactivity deactivation number",
     /inactiv|dormant|d[eé]sactiv|deactiv|validity|validit[eé]|expir/iu,
   ],
+  inactiveSimFr: [
+    "durée validité carte SIM ligne prépayée inactivité suspension numéro",
+    /inactiv|d[eé]sactiv|validit[eé]|suspension|r[eé]siliation|r[eé]attribution/iu,
+  ],
   dispute: [
     "réclamation débit non autorisé fraude unauthorized transaction complaint",
     /fraud|disput|unauthori[sz]ed|contester|non autoris|r[eé]clamation|complaint|arnaque/iu,
@@ -52,10 +56,26 @@ export const researchTopics = {
     "export download personal data",
     /export|download.{0,45}data|télécharg.{0,45}données/iu,
   ],
+  dataCopy: [
+    "request a copy of personal information data access rights",
+    /copy.of|request.{0,30}data|access.{0,30}information|copie|droit.d.acc[eè]s/iu,
+  ],
+  complaints: [
+    "procédure réclamation litige délai traitement complaints resolution",
+    /r[eé]clamation|litige|m[eé]diation|complaints?|dispute/iu,
+  ],
   cancel: ["cancel subscription", /cancel|résili|désabonn/iu],
   customerClosure: [
     "how to close or delete my own account",
     /clos|delet|ferm|clôtur|supprim|suppression/iu,
+  ],
+  regionalRefund: [
+    "returns refund policy country regional terms conditions de retour remboursement par pays",
+    /rembours|retour|returns?|refund|regional|country|pays/iu,
+  ],
+  refundProcedure: [
+    "how to request refund defective item return procedure service après vente réclamation",
+    /refund|defect|return|retour|rembours|sav|r[eé]clamation/iu,
   ],
   refundPayment: [
     "refund processing time money credited bank account",
@@ -136,9 +156,22 @@ export function researchTopic(
       return "refundPayment";
     return "refund";
   }
-  if (/keep my number|portabilité|conserver mon numéro/iu.test(prompt))
+  if (
+    /(?:export|download|copy of|portabilit|télécharg|copie).{0,45}(?:\bdata\b|personal information|donn[eé]es)|\bdata portability\b/iu.test(
+      prompt,
+    )
+  )
+    return "export";
+  if (
+    /keep my number|portabilité|conserver mon numéro|number porting/iu.test(
+      prompt,
+    )
+  )
     return "portability";
-  if (/\bsim\b/iu.test(prompt) && /inactiv|désactiv|deactiv/iu.test(prompt))
+  if (
+    /\bsim\b/iu.test(prompt) &&
+    /inactiv|d[eé]sactiv|deactiv|validit[yée]|expir|dormant/iu.test(prompt)
+  )
     return "inactiveSim";
   if (/wrong number|mauvais numéro/iu.test(prompt)) return "reversal";
   if (/export my|exporter mes/iu.test(prompt)) return "export";

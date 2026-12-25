@@ -67,8 +67,10 @@ it("continues from an insufficient first page to another official source and sav
       correctService: true,
       correctTerritory: true,
       sufficient: false,
+      missing: "recipient",
+      evidenceTopic: "privacy",
     },
-    { action: "search", topic: "privacy" },
+    { action: "finish" },
     { action: "read", id: 0 },
     { answer: final, sources: [2] },
     {
@@ -78,6 +80,8 @@ it("continues from an insufficient first page to another official source and sav
       correctService: true,
       correctTerritory: true,
       sufficient: true,
+      missing: "none",
+      evidenceTopic: "none",
     },
   ];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
@@ -137,6 +141,16 @@ it("continues from an insufficient first page to another official source and sav
     else context.push(decodeURIComponent(url.href) + " " + String(init?.body));
   }
   expect(context.length).toBeGreaterThan(0);
+  expect(context.join(" ")).toContain("privacy policy personal data");
+  expect(
+    model
+      .map((raw) => JSON.parse(JSON.parse(raw).messages[0].content[0].text))
+      .some(
+        (x) =>
+          x.reviewGaps?.[0]?.target?.missing === "recipient" &&
+          x.suggestedSearch?.topic === "privacy",
+      ),
+  ).toBe(true);
   expect(model.some((body) => body.includes("missing_clause"))).toBe(true);
   expect(context.join(" ")).not.toContain(prompt);
   expect(

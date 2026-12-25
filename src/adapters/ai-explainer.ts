@@ -484,13 +484,18 @@ export class ByokChangeExplainer implements ChangeExplainer {
 
 // Only the profiles exercised with Converse structured review support this
 // request shape here. Other models keep their existing inference parameters.
-function reviewFormat(keys: readonly string[]) {
+export type ReviewEnums = Readonly<Record<string, readonly string[]>>;
+function reviewFormat(keys: readonly string[], enums: ReviewEnums = {}) {
   const schema = {
     type: "object",
-    properties: Object.fromEntries(
-      keys.map((key) => [key, { type: "boolean" }]),
-    ),
-    required: keys,
+    properties: Object.fromEntries([
+      ...keys.map((key) => [key, { type: "boolean" }]),
+      ...Object.entries(enums).map(([key, values]) => [
+        key,
+        { type: "string", enum: values },
+      ]),
+    ]),
+    required: [...keys, ...Object.keys(enums)],
     additionalProperties: false,
   };
   return {
@@ -503,6 +508,7 @@ function reviewFormat(keys: readonly string[]) {
 
 export async function converseBedrock({
   legalReviewKeys,
+  reviewEnums,
   bearer,
   region = "us-east-1",
   model = DEFAULT_MODELS.bedrock,
@@ -513,6 +519,7 @@ export async function converseBedrock({
   signal,
 }: {
   legalReviewKeys?: readonly string[];
+  reviewEnums?: ReviewEnums;
   bearer: string;
   region?: string;
   model?: string;
@@ -545,7 +552,7 @@ export async function converseBedrock({
         ? {
             effort: "low",
             textFormat: legalReviewKeys
-              ? reviewFormat(legalReviewKeys)
+              ? reviewFormat(legalReviewKeys, reviewEnums)
               : undefined,
           }
         : undefined,

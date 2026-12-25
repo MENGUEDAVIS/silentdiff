@@ -1,3 +1,4 @@
+import { MAX_READING_PAGES } from "@/domain/reading-questions";
 import { resolveService } from "@/application/service-resolution";
 import { paymentIncident } from "@/domain/payment-incident";
 import { needsTopic, looksLikeQuestion } from "@/domain/reading-clarification";
@@ -191,7 +192,7 @@ export async function POST(request: Request) {
   const raw = previous
     ? [previous.precision?.researchRoot ?? previous.pages[0]?.canonicalUrl]
     : form.getAll("link");
-  if (!raw.length || raw.length > 3) return invalid();
+  if (!raw.length || raw.length > MAX_READING_PAGES) return invalid();
   const slug = form.get("publisher");
   const publisher = typeof slug === "string" ? knownPublisher(slug) : null;
   if (!publisher && (slug !== null || raw.length > 1)) return invalid();
@@ -427,6 +428,7 @@ export async function POST(request: Request) {
                 return [];
               return researchPages({
                 remainingReads,
+                searchBudget: previous?.precision?.searchBudget,
                 onUnavailable: () => {
                   interrupted = true;
                 },
@@ -510,6 +512,7 @@ export async function POST(request: Request) {
               result.decisions.map((d) => ({
                 area: d.area,
                 gap: d.reviewGap ?? d.coverage ?? d.reason,
+                target: d.reviewTarget,
               })),
             );
             if (more.some((p) => p.quality !== "complete_capture"))
@@ -541,9 +544,13 @@ export async function POST(request: Request) {
                     first?.coverage === "partial" &&
                     first.answer &&
                     d.reason &&
-                    ["budget", "provider_error", "format", "too_many"].includes(
-                      d.reason,
-                    )
+                    [
+                      "budget",
+                      "provider_error",
+                      "format",
+                      "too_many",
+                      "length",
+                    ].includes(d.reason)
                   )
                     return { ...first, incomplete: true };
                   return d;
