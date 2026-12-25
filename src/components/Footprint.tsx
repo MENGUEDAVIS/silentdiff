@@ -9,6 +9,7 @@ import {
   type PublicVersion,
 } from "@/domain/footprint";
 import type { ReadingForm } from "./ReadingForm";
+import { FootprintSave } from "./FootprintSave";
 import sprite from "./footprint.webp";
 import marks from "@/data/footprint-logos.json";
 import styles from "./Footprint.module.css";
@@ -20,6 +21,7 @@ type Props = {
   countries: readonly { value: string; label: string }[];
   services: Service[];
   reading: boolean;
+  canSave: boolean;
 };
 
 function Capture({ version, fr }: { version: PublicVersion; fr: boolean }) {
@@ -218,12 +220,14 @@ export function Footprint({
   countries,
   services,
   reading,
+  canSave,
 }: Props) {
   const fr = locale === "fr";
   const [market, setMarket] = useState(country);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [limit, setLimit] = useState(12);
+  const [resetCount, setResetCount] = useState(0);
   const [inventory, setInventory] = useState<Service[]>([]);
   const [selected, setSelected] = useState(new Set<string>());
   const [view, setView] = useState<View>("pick");
@@ -269,6 +273,29 @@ export function Footprint({
   );
   const indexed = chosen.filter(
     (s) => s.documents.length || s.finding || s.recheck,
+  );
+  const save = canSave && (
+    <FootprintSave
+      key={view + resetCount}
+      locale={locale}
+      services={services}
+      chosen={chosen}
+      restore={(items) => {
+        const existing = new Set(inventory.map((s) => s.id));
+        const additions = items.filter((s) => !existing.has(s.id));
+        if (additions.length + inventory.length > inventoryLimit) {
+          window.alert(
+            fr
+              ? "Retirez des services avant de restaurer la sauvegarde."
+              : "Remove services before restoring this selection.",
+          );
+          return;
+        }
+        setInventory([...inventory, ...additions]);
+        setSelected(new Set([...selected, ...items.map((s) => s.id)]));
+        show("report");
+      }}
+    />
   );
   const local = services.filter((s) => s.countries.includes(market));
   const suggestions = [
@@ -360,6 +387,7 @@ export function Footprint({
     );
   }
   function clear() {
+    setResetCount((value) => value + 1);
     cancel();
     setMarket(country);
     start.current = performance.now();
@@ -421,7 +449,7 @@ export function Footprint({
   const erase = confirm ? (
     <div className={styles.actions}>
       <button className="btn-pill btn-ink" onClick={clear}>
-        {fr ? "Tout effacer" : "Clear everything"}
+        {fr ? "Effacer sur cet appareil" : "Clear on this device"}
       </button>
       <button
         className="btn-pill btn-outline"
@@ -432,7 +460,7 @@ export function Footprint({
     </div>
   ) : (
     <button className={styles.link} onClick={() => setConfirm(true)}>
-      {fr ? "Effacer mon bilan" : "Clear my checkup"}
+      {fr ? "Effacer le bilan local" : "Clear local checkup"}
     </button>
   );
   const review = fr ? "Ma sélection" : "My selection";
@@ -498,6 +526,7 @@ export function Footprint({
               ? "Choisissez vos applis pour lire leurs conditions. Vos choix restent ici jusqu’au rechargement."
               : "Choose apps to read their terms. Your choices stay here until you reload."}
           </p>
+          {save}
           {full && (
             <p role="status">
               {fr
@@ -617,6 +646,7 @@ export function Footprint({
               ? "Les liens ↗ ouvrent les sites des éditeurs. Vérifiez le pays et l’offre. Les conditions décrivent ce que le service prévoit, sans établir ce qu’il a fait de vos données."
               : "Links ↗ open publisher sites. Check the country and plan. Terms describe policies and cannot tell you what actually happened to your data."}
           </p>
+          {save}
           <ServicePages
             fr={fr}
             list={[...read, ...chosen.filter((s) => !s.finding)]}
