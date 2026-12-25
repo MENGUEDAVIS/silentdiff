@@ -104,7 +104,7 @@ export async function loadAdminPanel(config: AppConfig) {
     repository.getInstanceSettings(),
     repository.getAdminOverview(),
     repository.library.list(),
-    repository.library.regional(),
+    repository.library.regional(true),
   ]);
   return { settings, ...overview, library, regional };
 }

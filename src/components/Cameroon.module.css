@@ -40,3 +40,17 @@
 .grid strong {
   font-size: 0.87rem;
 }
+.grid form,
+.grid details {
+  max-width: 100%;
+}
+.grid form textarea {
+  display: block;
+  width: 100%;
+  min-height: 7rem;
+  margin: 6px 0 12px;
+}
+.grid form button {
+  white-space: normal;
+  margin-top: 12px;
+}

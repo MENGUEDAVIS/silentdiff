@@ -671,3 +671,50 @@ export function cameroonAnnouncementPreview(locale: Locale, origin: string) {
     }),
   };
 }
+
+export function regionalMessage(input: {
+  notificationKey: string;
+  to: string;
+  locale: Locale;
+  name: string;
+  summary: string;
+  viewUrl: string;
+  unsubscribeUrl: string;
+}): EmailMessage {
+  const {
+    notificationKey,
+    to,
+    locale,
+    name,
+    summary,
+    viewUrl,
+    unsubscribeUrl,
+  } = input;
+  const fr = locale === "fr";
+  const subject =
+    name +
+    (fr
+      ? " · Changement vérifié au Cameroun"
+      : " · Reviewed change in Cameroon");
+  const label = fr ? "Consulter le document" : "Check the document";
+  const stop = fr
+    ? "Désactiver toutes les alertes par e-mail"
+    : "Turn off all email alerts";
+  return {
+    notificationKey,
+    to,
+    locale,
+    subject,
+    unsubscribeUrl,
+    text: [subject, summary, viewUrl, stop, unsubscribeUrl].join("\n\n"),
+    html: renderEmailShell({
+      locale,
+      title: subject,
+      preheader: summary,
+      bodyHtml: "<p>" + escapeHtml(summary) + "</p>",
+      ctaLabel: label,
+      ctaUrl: viewUrl,
+      footerHtml: `<a href="${escapeHtml(unsubscribeUrl)}">${stop}</a>`,
+    }),
+  };
+}

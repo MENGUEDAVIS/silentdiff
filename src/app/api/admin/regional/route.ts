@@ -70,3 +70,36 @@ export async function POST(request: Request) {
     return new Response(null, { status: discoveryBlocked(error) ? 429 : 502 });
   }
 }
+
+const note = z
+  .string()
+  .trim()
+  .min(12)
+  .max(500)
+  .regex(/^[^<>@\p{Cc}]+$/u);
+const review = z.strictObject({
+  id: z.string(),
+  changed: z.iso.datetime(),
+  fr: note,
+  en: note,
+  confirmed: z.literal(true),
+});
+export async function PUT(request: Request) {
+  const auth = await requireAdmin(request);
+  if (
+    !auth ||
+    auth.config.demoMode ||
+    request.headers.get("origin") !== auth.config.appBaseUrl
+  )
+    return new Response(null, { status: 403 });
+  const input = review.safeParse(await request.json().catch(() => null));
+  const source = cameroon.find((c) => c.id === input.data?.id);
+  if (!input.success || !source) return new Response(null, { status: 400 });
+  if (!auth.config.flags.enableBeforeYouAgree || !auth.config.contextDevApiKey)
+    return new Response(null, { status: 409 });
+  const ok = await getRuntimePostgresRepository().library.alerts.publish(
+    { ...input.data, url: source.url },
+    auth.profile.id,
+  );
+  return new Response(null, { status: ok ? 204 : 409 });
+}

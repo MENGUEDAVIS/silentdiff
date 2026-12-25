@@ -1,3 +1,4 @@
+import { RegionalStore } from "./regional";
 import { cameroon, type Coverage } from "@/data/cameroon";
 import { publicDomain } from "@/domain/url";
 import { selectChangeExcerpts } from "@/domain/change-highlights";
@@ -45,14 +46,18 @@ const provision = `w.permanent AND s.context_monitor_id IS NULL AND NOT coalesce
   AND (w.provision_after IS NULL OR w.provision_after <= $1::timestamptz)`;
 
 export class LibraryStore {
-  constructor(private db: Client) {}
+  readonly alerts: RegionalStore;
+  constructor(private db: Client) {
+    this.alerts = new RegionalStore(db);
+  }
   async regional(withChanges = false) {
     return (
       await this.db.query<
         Coverage & { before: string | null; after: string | null }
       >(
         `SELECT r.url,to_char(w.checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS checked,
-to_char(w.changed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS changed,
+to_char(w.changed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS changed,
+EXISTS (SELECT FROM regional_publications p WHERE p.url=r.url AND p.observed_at=w.changed_at) AS published,
 v.normalized_text AS before,n.normalized_text AS after,
 coalesce(w.mode='paused',false) OR coalesce(s.paused_by_admin,false) AS paused,
 coalesce(w.failures>0,false) OR (w.url IS NULL AND r.retry_at IS NOT NULL) AS failed
