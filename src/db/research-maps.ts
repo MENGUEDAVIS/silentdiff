@@ -3,7 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { DbQueryClient } from "./pool";
-import { mappedHelpHost, researchLink } from "@/domain/reading-research";
+import { mappedHelpHost, researchCandidate } from "@/domain/reading-research";
 import { publicDomain } from "@/domain/url";
 
 type Link = { readonly url: string; readonly title: string };
@@ -20,8 +20,9 @@ function publicLinks(domain: string, host: string, rows: readonly Link[]) {
   const help = host === domain ? mappedHelpHost(domain, rows) : undefined;
   if (help) links.add("https://" + help + "/");
   for (const row of rows) {
-    const link = researchLink(source, row.url, true);
-    if (!link) continue;
+    const candidate = researchCandidate(source, row.url);
+    if (!candidate) continue;
+    const link = candidate.url;
     const url = new URL(link);
     if (
       url.port ||

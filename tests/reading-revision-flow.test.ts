@@ -64,12 +64,25 @@ it("continues from an insufficient first page to another official source and sav
       relevant: false,
       supported: true,
       authoritative: true,
+      correctService: true,
+      correctTerritory: true,
       sufficient: false,
+      missing: "recipient",
+      evidenceTopic: "privacy",
     },
-    { action: "search", topic: "privacy" },
+    { action: "finish" },
     { action: "read", id: 0 },
     { answer: final, sources: [2] },
-    { relevant: true, supported: true, authoritative: true, sufficient: true },
+    {
+      relevant: true,
+      supported: true,
+      authoritative: true,
+      correctService: true,
+      correctTerritory: true,
+      sufficient: true,
+      missing: "none",
+      evidenceTopic: "none",
+    },
   ];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input));
@@ -99,18 +112,55 @@ it("continues from an insufficient first page to another official source and sav
     throw new Error("Unexpected tool");
   });
   vi.stubGlobal("fetch", fetcher);
-  const response = await POST(
-    new Request(origin + "/api/app/before-you-agree/inspect", {
-      method: "POST",
-      headers: { origin, accept: "application/json" },
-      body: new URLSearchParams({
-        locale: "en",
-        consent: "yes",
-        question: "recipients",
-        link: first,
+  const prompt = "Who receives my personal data for delivery?";
+  const submit = (consent: boolean) =>
+    POST(
+      new Request(origin + "/api/app/before-you-agree/inspect", {
+        method: "POST",
+        headers: { origin, accept: "application/json" },
+        body: new URLSearchParams({
+          locale: "en",
+          ...(consent ? { consent: "yes" } : {}),
+          question: "custom",
+          prompt,
+          link: first,
+        }),
       }),
-    }),
-  );
+    );
+  await submit(false);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(repository.reserveReadingSubjects).not.toHaveBeenCalled();
+  expect(repository.archiveReadingPages).not.toHaveBeenCalled();
+  const response = await submit(true);
+  const model: string[] = [],
+    context: string[] = [];
+  for (const [input, init] of fetcher.mock.calls) {
+    const url = new URL(String(input));
+    if (url.hostname.startsWith("bedrock-runtime."))
+      model.push(String(init?.body));
+    else context.push(decodeURIComponent(url.href) + " " + String(init?.body));
+  }
+  expect(context.length).toBeGreaterThan(0);
+  expect(context.join(" ")).toContain("privacy policy personal data");
+  expect(
+    model
+      .map((raw) => JSON.parse(JSON.parse(raw).messages[0].content[0].text))
+      .some(
+        (x) =>
+          x.reviewGaps?.[0]?.target?.missing === "recipient" &&
+          x.suggestedSearch?.topic === "privacy",
+      ),
+  ).toBe(true);
+  expect(model.some((body) => body.includes("missing_clause"))).toBe(true);
+  expect(context.join(" ")).not.toContain(prompt);
+  expect(
+    model.some(
+      (body) =>
+        body.includes(prompt) &&
+        body.includes(summary) &&
+        body.includes(detail),
+    ),
+  ).toBe(true);
   const next = new URL((await response.json()).next, origin);
   const owner = browserReadingOwner(
     loadConfig(),
@@ -151,4 +201,79 @@ it.each([
         Response.json({ stopReason, output: { message: { content } } }),
     }),
   ).rejects.toThrow();
+});
+
+it("keeps the reading allowance intact until the visitor confirms a domain", async () => {
+  const origin = "https://silentdiff.example";
+  for (const [k, v] of Object.entries({
+    APP_BASE_URL: origin,
+    SILENTDIFF_DEMO_MODE: "false",
+    DATABASE_URL: "postgres://localhost/test",
+    CONTEXT_DEV_API_KEY: "mock",
+    AI_PROVIDER: "bedrock",
+    AWS_BEARER_TOKEN_BEDROCK: "mock",
+    ENABLE_BEFORE_YOU_AGREE: "true",
+    BYA_BEDROCK_DAILY_CAP: "20",
+    BYA_DOCUMENT_MODEL: DOCUMENT_MODEL,
+  }))
+    vi.stubEnv(k, v);
+  const fetcher = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    if (url.hostname.startsWith("bedrock-runtime."))
+      return Response.json({
+        output: {
+          message: {
+            content: [{ text: JSON.stringify({ id: 1, verified: true }) }],
+          },
+        },
+      });
+    if (url.pathname.endsWith("/search"))
+      return Response.json(
+        {
+          results: [
+            { url: "https://mercury.com/", title: "Online banking" },
+            { url: "https://mercury.co.nz/", title: "Mercury | Electricity" },
+          ],
+        },
+        { headers: { "x-credits-used": "1" } },
+      );
+    throw new Error("Unexpected tool");
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const submit = (link: string, cookie = "") =>
+    POST(
+      new Request(origin + "/api/app/before-you-agree/inspect", {
+        method: "POST",
+        headers: { origin, accept: "application/json", cookie },
+        body: new URLSearchParams({
+          locale: "en",
+          consent: "yes",
+          question: "recipients",
+          link,
+        }),
+      }),
+    );
+  const result = await submit("Mercury");
+  expect((await result.json()).choices).toEqual([
+    { name: "Mercury", domain: "mercury.co.nz" },
+    { name: "Mercury", domain: "mercury.com" },
+  ]);
+  expect(repository.reserveReadingSubjects).toHaveBeenCalledWith([
+    expect.stringMatching(/^discovery:browser:/),
+    expect.stringMatching(/^discovery:ip:/),
+  ]);
+  expect(repository.reserveReadingModelCall).toHaveBeenCalledOnce();
+  expect(repository.archiveReadingPages).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const browser = result.cookies.get("sd_bya")?.value;
+  expect(browser).toBeTruthy();
+  repository.reserveReadingSubjects.mockResolvedValueOnce(false);
+  expect(
+    (await (await submit("mercury.com", "sd_bya=" + browser)).json()).next,
+  ).toContain("limited");
+  expect(repository.reserveReadingSubjects).toHaveBeenLastCalledWith([
+    "browser:" + browserReadingOwner(loadConfig(), browser ?? ""),
+    expect.stringMatching(/^ip:/),
+  ]);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

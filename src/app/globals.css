@@ -2794,6 +2794,15 @@ body:has(.bya-evidence[open]) {
     padding-inline: 10px;
   }
 }
+.bya-consent-note {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+.bya-consent .bya-additional {
+  font-size: 0.875rem;
+}
 .bya-additional {
   width: 100%;
   font-size: 0.94rem;

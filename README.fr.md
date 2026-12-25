@@ -34,21 +34,7 @@ Les e-mails sont désactivés à l’inscription. Vous pouvez les activer pour t
 
 Pour chaque changement observé, SilentDiff garde le texte normalisé et son empreinte SHA-256. Le diff reste disponible sans IA. Un résumé facultatif peut accompagner l'e-mail. Le contrôle des extraits cités ne garantit ni la justesse d'une interprétation ni les raisons de l'éditeur.
 
-**Jusqu'où remonte la veille ?** Le suivi commence à la première observation réussie. Rejoindre un suivi existant ne donne pas accès aux anciennes alertes. L'[étude des CGU de X](./docs/X_REAL_WORLD_CASE_STUDY.md) montre pourquoi retrouver une version officielle antérieure exige encore une recherche séparée. Les heures indiquées sont celles des observations en UTC. La date d'effet d'un contrat peut être différente. SilentDiff ne fournit aucun avis juridique.
-
-L'[audit fonctionnel et technique](./docs/PRODUCT_CAPABILITIES_AUDIT.md), l'[évaluation historique](./docs/HISTORICAL_MONITORING_ASSESSMENT.md) et la [feuille de route](./docs/TECHNICAL_ROADMAP.md) détaillent les essais, les limites et les coûts mesurés ou estimés.
-
----
-
-## Captures d'écran
-
-<p align="center">
-  <img src="./docs/screenshots/app-home-en.png" alt="Page d'accueil Radar Stage SilentDiff" width="100%" />
-</p>
-
-| Catalogue public des entreprises (FR) | Espace de travail authentifié (EN) |
-|---|---|
-| ![Catalogue entreprises SilentDiff](./docs/screenshots/app-companies-fr.png) | ![Workspace SilentDiff](./docs/screenshots/app-workspace-en.png) |
+**Jusqu'où remonte la veille ?** Le suivi commence à la première observation réussie. Rejoindre un suivi existant ne donne pas accès aux anciennes alertes. Les heures indiquées sont celles des observations en UTC. La date d'effet d'un contrat peut être différente. SilentDiff ne fournit aucun avis juridique.
 
 ---
 
@@ -88,7 +74,7 @@ Lancez `pnpm exec tsx --env-file=.env src/worker/cli.ts --interval-ms=300000` da
 
 La connexion par mot de passe reste disponible. Pour proposer **Continuer avec Google** en français et en anglais, créez un client OAuth de type Application Web. Dans la configuration privée du serveur, renseignez `GOOGLE_OAUTH_CLIENT_ID` et `GOOGLE_OAUTH_CLIENT_SECRET`, puis passez `ENABLE_GOOGLE_OAUTH` à `true`. En développement, déclarez exactement `http://localhost:3000/api/auth/google/callback`. Le bouton reste masqué en démo ou si la configuration est incomplète.
 
-Un premier passage crée un compte utilisateur si les inscriptions sont ouvertes. Si l'adresse appartient déjà à un compte SilentDiff, connectez-vous avec votre méthode habituelle puis associez Google dans **Profil et paramètres**. Vos suivis restent attachés au même compte. Le [guide de configuration Google](./docs/GOOGLE_AUTH_SETUP.md) donne les URI, la migration 0012 et la recette. Un testeur a retrouvé son tableau de bord avec un compte Google réel en local et sur le service hébergé. Il a aussi confirmé la réception de l’e-mail demandé depuis son profil en production.
+Un premier passage crée un compte utilisateur si les inscriptions sont ouvertes. Si l'adresse appartient déjà à un compte SilentDiff, connectez-vous avec votre méthode habituelle puis associez Google dans **Profil et paramètres**. Vos suivis restent attachés au même compte.
 
 ### 4. Adapter les informations légales avant une installation publique
 
@@ -127,7 +113,7 @@ En auto-hébergement, vous gérez les clés et les plafonds des services utilis�
 
 ## Avant de dire oui
 
-Dans [Avant de dire oui](./docs/before-you-agree.md), collez un lien public ou cherchez WhatsApp. Choisissez la politique de confidentialité, puis « Comment mes données sont-elles utilisées ? ». Après confirmation, SilentDiff affiche les passages concernés. Hors démo, les pages sont conservées sans être rattachées à votre compte. Un suivi en pause ne bloque pas la lecture. Après votre accord, Context.dev peut chercher et lire les documents publics. L’administration indique les crédits utilisés. Les explications facultatives de Bedrock ont leur propre plafond quotidien.
+Dans [Avant de dire oui](./docs/before-you-agree.md), collez un lien public ou cherchez WhatsApp. Choisissez la politique de confidentialité, puis « Comment mes données sont-elles utilisées ? ». Après confirmation, SilentDiff affiche les passages concernés. Hors démo, les pages sont conservées sans être rattachées à votre compte. Un suivi en pause ne bloque pas la lecture. Le bouton de lecture lance la recherche avec Context.dev. Amazon Bedrock peut recevoir votre question et le texte intégral des pages publiques. L’administration indique les crédits utilisés. Les explications facultatives de Bedrock ont leur propre plafond quotidien.
 
 `ENABLE_BEFORE_YOU_AGREE=false` retire les pages. Le lecteur est activé par défaut sur Lightsail et en mode démo. Ailleurs, activez-le dans la configuration. Les limites et la vérification locale sont dans [docs/before-you-agree.md](./docs/before-you-agree.md).
 
@@ -145,7 +131,7 @@ src/
   components/    Composants React réutilisables (RadarLogo, RadarDiscovery, EditorialShowcase, ThemeToggle)
   app/           Routes Next.js App Router localisées, SEO (robots, sitemap), workspace protégé /app et routes API
 tests/           Tests comportementaux, sécurité (OWASP A01/A10/LLM01), concurrence et contrats
-docs/            ADR d'architecture, modèle de menaces, système de design, audit Context.dev, journal de build
+docs/            ADR d'architecture, modèle de menaces, système de design
 ```
 
 ---

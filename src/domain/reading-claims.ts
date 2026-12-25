@@ -16,12 +16,19 @@ function consistentTerms(source: string, text: string) {
   return consistentNumbers(source, text);
 }
 export function consistentNumbers(source: string, text: string) {
-  const numbers = (value: string): string[] =>
-    value.match(/\d+(?:[.,]\d+)?/g) ?? [];
-  const citedNumbers = numbers(source);
-  if (numbers(text).some((value) => !citedNumbers.includes(value)))
-    return false;
-  return true;
+  const cited = new Set(source.match(/\d+(?:[.,]\d+)?/g) ?? []);
+  const missing = [...text.matchAll(/\d+(?:[.,]\d+)?/g)].filter(
+    (m) => !cited.has(m[0]),
+  );
+  if (!missing.length) return true;
+  // Only allow changed padding inside a duration with matching bounds and unit.
+  // Identifiers, money and the original cited text keep their exact spelling.
+  const claims = durations(text);
+  return (
+    missing.every((m) =>
+      claims.some((d) => m.index >= d.start && m.index < d.end),
+    ) && consistentDeadlines(source, text)
+  );
 }
 
 const units = [
@@ -66,18 +73,31 @@ export function statesDeadline(text: string) {
     )
   );
 }
+function durationAmount(token: string) {
+  return /^\d+$/u.test(token) ? token.replace(/^0+(?=\d)/u, "") : token;
+}
+
 function durations(value: string) {
-  const matches = value.matchAll(
-    /\b(\d+(?:[.,]\d+)?)\s*(?:consecutive |consécutifs? )?((?:working |business |calendar )?days?|jours?(?: ouvr(?:ables?|és?)| calendaires?)?|hours?|heures?|h|weeks?|semaines?|months?|mois|years?|années?|ans?)\b/giu,
-  );
-  return [...matches].map((m) => ({
-    amount: m[1],
-    direction: timeRelation(value, m.index, m[0].length),
-    unit: units.findIndex((unit) => unit.test(m[2] ?? "")),
-    minimum: /at least|au moins|minimum|no earlier than/iu.test(
-      value.slice(Math.max(0, m.index - 28), m.index),
-    ),
-  }));
+  // PDF typography must not change the unit or shift the original offsets.
+  const matches = value
+    .replace(/[\u00a0\u202f]/gu, " ")
+    .matchAll(
+      /(?<![\p{L}\d_])(?<!\d[.,/-])(?:(?:between|entre)\s+(\d+)\s+(?:and|et)\s+|(\d+)\s*(?:à|to|[-–—])\s*)?(\d+(?:[.,]\d+)?)\s*(?:consecutive |consécutifs? )?((?:working |business |calendar )?days?|jours?(?: ouvr(?:ables?|és?)| calendaires?)?|hours?|heures?|h|weeks?|semaines?|months?|mois|years?|années?|ans?)(?![\p{L}\d_])/giu,
+    );
+  return [...matches].map((m) => {
+    const lower = m[1] ?? m[2];
+    return {
+      start: m.index,
+      end: m.index + m[0].length,
+      lower: lower === undefined ? undefined : durationAmount(lower),
+      amount: durationAmount(m[3] ?? ""),
+      direction: timeRelation(value, m.index, m[0].length),
+      unit: units.findIndex((unit) => unit.test(m[4] ?? "")),
+      minimum: /at least|au moins|minimum|no earlier than/iu.test(
+        value.slice(Math.max(0, m.index - 28), m.index),
+      ),
+    };
+  });
 }
 
 const exceptions =
@@ -109,6 +129,7 @@ export function consistentDeadlines(source: string, text: string) {
     original.some(
       (b) =>
         a.amount === b.amount &&
+        a.lower === b.lower &&
         !(
           a.direction !== b.direction &&
           (a.direction === "before" || b.direction === "before")

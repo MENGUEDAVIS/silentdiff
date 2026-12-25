@@ -1,6 +1,7 @@
 import { paymentIncident } from "@/domain/payment-incident";
 import { legalIntent } from "./legal-topics";
 import { asksAboutMetaAI } from "./reading-privacy";
+export const MAX_READING_PAGES = 6;
 export const QUESTION_IDS = [
   "price",
   "renewal",

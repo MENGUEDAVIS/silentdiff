@@ -39,6 +39,8 @@ const MapResponseSchema = z.object({
 });
 
 const ScrapeResponseSchema = z.object({
+  partial: z.boolean().optional(),
+  truncated: z.boolean().optional(),
   url: z.string().optional(),
   finalUrl: z.string().optional(),
   metadata: z
@@ -161,6 +163,7 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
     rawUrl: string,
     scan = false,
     confirmDestination?: (url: string) => Promise<boolean>,
+    onLink?: (href: string, label: string) => void,
   ): Promise<string | null> {
     const { canonicalUrl } = validateAndNormalizePublicUrl(rawUrl);
     const response = await this.request("/web/scrape", {
@@ -175,7 +178,13 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
       }),
     });
     const parsed = ScrapeResponseSchema.safeParse(response.body);
-    if (!parsed.success || !parsed.data.markdown?.success) return null;
+    if (
+      !parsed.success ||
+      parsed.data.partial ||
+      parsed.data.truncated ||
+      !parsed.data.markdown?.success
+    )
+      return null;
     const { markdown, metadata, url, finalUrl } = parsed.data;
     const destinations = new Set<string>();
     for (const target of [url, finalUrl, metadata?.url, metadata?.finalUrl]) {
@@ -192,7 +201,7 @@ export class ContextDevDiscoveryProvider extends ContextDevWebClient {
     )
       return null;
     if (!markdown.data || markdown.data.length > 1500000) return null;
-    return readingMarkdown(markdown.data);
+    return readingMarkdown(markdown.data, onLink);
   }
 
   public async discoverDirect(rawUrl: string): Promise<{
@@ -482,7 +491,10 @@ export function inferCategory(identity: string): DocumentCategory {
   );
 }
 
-export function readingMarkdown(markdown: string) {
+export function readingMarkdown(
+  markdown: string,
+  onLink?: (href: string, label: string) => void,
+) {
   // Keep the label, not links or embedded assets in the text sent for analysis.
   // A sign-in overlay after a navigation menu can leave the article
   // under the menu's last country or account heading.
@@ -506,7 +518,13 @@ export function readingMarkdown(markdown: string) {
         ? markdown.slice(heading)
         : markdown;
   return article
-    .replace(/!?\[([^\]\n]{0,512})\]\([^\n)]{0,2048}\)/gu, "$1")
+    .replace(
+      /(!?)\[([^\]\n]{0,512})\]\(([^\n)]{0,2048})\)/gu,
+      (_, image: string, label: string, href: string) => {
+        if (!image && href && !href.startsWith("#")) onLink?.(href, label);
+        return label;
+      },
+    )
     .replace(/^#{1,6} +/gmu, "")
     .replaceAll("**", "")
     .trim();

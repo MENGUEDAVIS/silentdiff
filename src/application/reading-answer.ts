@@ -20,6 +20,7 @@ import {
   parseModelJson,
   converseBedrock,
   type AiUsageRecorder,
+  type ReviewEnums,
 } from "@/adapters/ai-explainer";
 import type { AppConfig } from "@/config";
 import {
@@ -101,6 +102,7 @@ export async function answerReading(
       system: string,
       userPrompt: string,
       reviewKeys?: string[],
+      reviewEnums?: ReviewEnums,
     ) => {
       const send = () =>
         converseBedrock({
@@ -111,6 +113,7 @@ export async function answerReading(
           system,
           userPrompt,
           legalReviewKeys: reviewKeys,
+          reviewEnums,
           signal: AbortSignal.timeout(25000),
           fetchFn: (url, options) => {
             attempts++;
@@ -152,6 +155,7 @@ export async function answerReading(
           area,
           () => reserve(config.readingModelDailyCap),
           invoke,
+          reading.requestedService,
         ),
       ),
     );

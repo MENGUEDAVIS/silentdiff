@@ -1,3 +1,4 @@
+import { GET as exportAccount } from "@/app/api/app/account/export/route";
 import { POST as testAlert } from "@/app/api/app/profile/test-alert/route";
 import { GET as getProfile } from "@/app/api/app/profile/route";
 import { GET as getWatches } from "@/app/api/app/subscriptions/route";
@@ -826,6 +827,62 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
       ).toBeNull();
   });
 
+  it("keeps exports and shared subscriptions isolated across two complete account deletions", async () => {
+    const register = async (country: string) => {
+      identity = {
+        ...identity,
+        subject: randomUUID(),
+        email: randomUUID() + "@example.test",
+      };
+      const token = tokenOf(await finish(await begin()));
+      const user = await repo.findUserByEmail(identity.email);
+      if (!user) throw Error("Missing account");
+      await repo.readingProfiles.set(user.id, {
+        ...(await repo.readingProfiles.get(user.id)),
+        country,
+      });
+      const download = () =>
+        exportAccount(
+          new Request(origin + "/api/app/account/export", {
+            headers: { cookie: SESSION_COOKIE_NAME + "=" + token },
+          }),
+        );
+      return { user, token, identity, download, country };
+    };
+    const a = await register("CM"),
+      b = await register("CA");
+    await watchTogether(a.user.id, b.user.id);
+    const check = async (current: typeof a, other: typeof a) => {
+      const response = await current.download();
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data).toMatchObject({
+        profile: { email: current.identity.email },
+        preferences: { country: current.country },
+      });
+      expect(data.subscriptions).toHaveLength(1);
+      expect(JSON.stringify(data)).not.toContain(other.identity.email);
+    };
+    const remove = async (current: typeof a) => {
+      identity = current.identity;
+      const code = await deletionCode(current.token);
+      expect(
+        (await accountRequest(current.token, { code, confirm: true }, "DELETE"))
+          .ok,
+      ).toBe(true);
+      expect((await current.download()).status).toBe(401);
+      expect(await repo.findUserByEmail(current.identity.email)).toBeFalsy();
+      expect((await repo.readingProfiles.get(current.user.id)).country).toBe(
+        "",
+      );
+      expect(await repo.listUserSubscriptions(current.user.id)).toHaveLength(0);
+    };
+    await check(a, b);
+    await check(b, a);
+    await remove(a);
+    await check(b, a);
+    await remove(b);
+  });
   it("deletes only the confirmed Google account, revokes every session and preserves shared evidence", async () => {
     const token = tokenOf(await finish(await begin()));
     const second = tokenOf(await finish(await begin()));

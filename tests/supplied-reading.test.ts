@@ -497,3 +497,93 @@ it.each([
     ).find((f) => f.questionId === "refund")?.summary,
   ).toBeNull();
 });
+
+it.each([
+  [
+    "Who receives my personal data?",
+    "recipients",
+    "We share your personal data with delivery companies only to deliver orders.",
+  ],
+  [
+    "Avec qui partagez-vous mes données ?",
+    "recipients",
+    "Nous partageons vos données personnelles avec les transporteurs uniquement pour livrer vos commandes.",
+  ],
+  [
+    "Puis-je me rétracter ?",
+    "custom",
+    "Vous pouvez exercer votre droit de rétractation dans les 14 jours suivant la commande.",
+  ],
+  [
+    "Can I withdraw from my contract?",
+    "custom",
+    "You may exercise your right of withdrawal within 14 days of placing the order.",
+  ],
+])("preserves the exact restriction for %s", (prompt, id, clause) => {
+  const source = page(
+    "The following conditions apply to all orders.\n" + clause,
+  );
+  const finding = analyzeSuppliedPages([source], prompt).find(
+    (x) => x.questionId === id,
+  );
+  expect(finding?.evidence.map((e) => e.excerpt)).toEqual([clause]);
+  expect(finding?.summary).toBeFalsy();
+});
+it.each([
+  [
+    "Que reste-t-il après la suppression de mon compte ?",
+    [
+      "Dès la suppression, nous effaçons votre profil de la base active.",
+      "Les documents partagés peuvent subsister pour les autres abonnés.",
+      "Une suppression dans la base active peut donc précéder la disparition des copies de sauvegarde.",
+    ],
+  ],
+  [
+    "What remains after I delete my account?",
+    [
+      "When you confirm deletion, we remove your profile from the live database.",
+      "Public documents and shared comparisons can remain available to other subscribers.",
+      "A record may disappear from the active database before it disappears from backups.",
+    ],
+  ],
+])("prioritizes different consequences for %s", (prompt, clauses) => {
+  const source = page(
+    [
+      "Inactivity alone does not close an account.",
+      "L’inactivité seule ne ferme pas le compte.",
+      ...clauses,
+    ].join("\n"),
+  );
+  const finding = analyzeSuppliedPages([source], prompt).find(
+    (x) => x.questionId === "close-account",
+  );
+  expect(finding?.evidence.map((e) => e.excerpt)).toEqual(clauses);
+});
+
+it.each([
+  [
+    "Can I withdraw from my contract?",
+    "custom",
+    "You have a right to withdraw consent for all marketing activities.",
+  ],
+  [
+    "Who receives my personal data?",
+    "recipients",
+    "Our systems send information to your browser.",
+  ],
+])("avoids unrelated evidence for %s", (prompt, id, text) => {
+  expect(
+    analyzeSuppliedPages([page(text)], prompt).find((x) => x.questionId === id)
+      ?.evidence,
+  ).toEqual([]);
+});
+it.each([
+  "Your personal data is shared with delivery companies only for shipping.",
+  "Vos données personnelles sont transmises aux transporteurs uniquement pour la livraison.",
+])("keeps passive sharing clauses intact", (clause) => {
+  const finding = analyzeSuppliedPages(
+    [page(clause)],
+    "Who receives my personal data?",
+  ).find((x) => x.questionId === "recipients");
+  expect(finding?.evidence.map((x) => x.excerpt)).toEqual([clause]);
+});

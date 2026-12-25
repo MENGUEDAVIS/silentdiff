@@ -6,7 +6,11 @@ import { profileCopy } from "@/i18n/reading-profile";
 import { ReadingContextFields } from "./ReadingContextFields";
 import type { ReadingProfile } from "@/domain/reading-profile";
 import { needsTopic, looksLikeQuestion } from "@/domain/reading-clarification";
-import { LIVE_QUESTIONS, QUESTION_LENGTH } from "@/domain/reading-questions";
+import {
+  LIVE_QUESTIONS,
+  QUESTION_LENGTH,
+  MAX_READING_PAGES,
+} from "@/domain/reading-questions";
 import { beforeYouAgreeCopy } from "@/i18n/before-you-agree";
 import { sheetCopy } from "@/i18n/before-you-agree-sheet";
 import type { Locale } from "@/i18n/messages";
@@ -47,6 +51,7 @@ export function ReadingForm({
   const [choices, setChoices] = useState<{ domain: string; name: string }[]>(
     [],
   );
+  const [confirmedName, setConfirmedName] = useState("");
   const [missing, setMissing] = useState(false);
   const fieldId = useId();
   const [issue, setIssue] = useState("");
@@ -75,15 +80,16 @@ export function ReadingForm({
       ]
     : quick;
   const [overview, setOverview] = useState(false);
-  const [consented, setConsented] = useState(false);
+  const noticeId = useId();
   const [selected, setSelected] = useState<number | null>(null);
   const watch = kind === "watch";
-  const tooMany = kind === "catalogue" && selected !== null && selected > 3;
-  const blocked = selected === 0 || tooMany || (!watch && !consented);
+  const tooMany =
+    kind === "catalogue" && selected !== null && selected > MAX_READING_PAGES;
+  const blocked = selected === 0 || tooMany;
   function notice() {
     if (pending) return watch ? copy.saving : copy.pending;
     if (issue) return issue;
-    if (tooMany) return copy.atMostThree;
+    if (tooMany) return copy.selectionLimit;
     if (kind === "catalogue" && selected !== null)
       return copy.selection(selected);
     if (watchSummary) {
@@ -101,7 +107,6 @@ export function ReadingForm({
     const values = new FormData(form.current);
     if (!watch) setOverview(values.get("question") === "overview");
     if (!watch) setCustom(values.get("question") === "custom");
-    if (!watch) setConsented(values.has("consent"));
     if (kind !== "link")
       setSelected(values.getAll(watch ? "document" : "link").length);
   }
@@ -251,7 +256,14 @@ export function ReadingForm({
         }
         if (conversational) {
           event.preventDefault();
+          const submitter = (event.nativeEvent as SubmitEvent).submitter;
+          if (
+            !(submitter instanceof HTMLButtonElement) ||
+            submitter.name !== "consent"
+          )
+            return;
           const values = new FormData(event.currentTarget);
+          values.set(submitter.name, submitter.value);
           const value = String(values.get("link") ?? "").trim();
           setIssue("");
           if (!value || looksLikeQuestion(value)) {
@@ -286,6 +298,9 @@ export function ReadingForm({
                     : copy.directLabel}
             </span>
           </label>
+          {confirmedName && (
+            <input type="hidden" name="serviceName" value={confirmedName} />
+          )}
           <input
             ref={service}
             onBlur={moveQuestion}
@@ -307,6 +322,7 @@ export function ReadingForm({
             onInput={() => {
               setIssue("");
               setClarify(false);
+              setConfirmedName("");
               setChoices([]);
             }}
           />
@@ -324,6 +340,7 @@ export function ReadingForm({
               className="bya-service-choice"
               onClick={() => {
                 if (service.current) service.current.value = domain;
+                setConfirmedName(name);
                 setChoices([]);
                 service.current?.focus();
               }}
@@ -380,27 +397,26 @@ export function ReadingForm({
         <ReadingContextFields profile={profile} locale={locale} />
       )}
       {!watch && (
-        <details className="bya-additional">
-          <summary>{copy.howItWorks}</summary>
-          <p>{copy.archive}</p>
-        </details>
-      )}
-      {!watch && (
-        <label className="bya-check">
-          <input type="checkbox" name="consent" value="yes" required />
-          <span>
-            {kind === "catalogue" ? copy.catalogueConsent : copy.linkConsent}{" "}
-            {copy.providerConsent} <strong>{copy.required}</strong>
+        <div className="bya-consent">
+          <span id={noticeId} className="bya-consent-note">
+            {copy.providerConsent}
           </span>
-        </label>
+          <details className="bya-additional">
+            <summary>{copy.howItWorks}</summary>
+            <p>{copy.archive}</p>
+          </details>
+        </div>
       )}
       {status}
       {pending && !watch && <ReadingWait locale={locale} />}
       <button
         className="btn-pill btn-accent bya-submit"
         type="submit"
-        disabled={pending || blocked}
-        aria-describedby={statusId}
+        name={watch ? undefined : "consent"}
+        value={watch ? undefined : "yes"}
+        disabled={blocked || (pending && conversational)}
+        aria-disabled={pending || blocked}
+        aria-describedby={watch ? statusId : noticeId + " " + statusId}
       >
         {submitLabel ??
           (kind === "catalogue" ? copy.readSelection : copy.readLink)}

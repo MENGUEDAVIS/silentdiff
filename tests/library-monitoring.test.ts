@@ -156,6 +156,58 @@ describe.skipIf(!database)("Shared library", () => {
       await pool.query("DELETE FROM research_maps WHERE domain=$1", [domain]);
     }
   });
+  it("shares regional support links across searches but filters each reading by market", async () => {
+    const { researchOptions } = await import("@/application/research-options");
+    const domain = "regional.example.org";
+    const guide =
+      "https://support-bj." + domain + "/fr/articles/312-remboursement";
+    const rules = "https://" + domain + "/guides/refund-window";
+    const source = new URL("https://" + domain + "/");
+    const independent = source.href + "guides/corporate-branding";
+    const batch = [
+      independent,
+      guide,
+      rules,
+      source.href + "basket/new-shoes",
+      source.href + "settings/refund",
+    ].map((url) => ({ url, title: "Not stored" }));
+    const fetch = vi.fn(async () => batch);
+    try {
+      for (const area of ["BJ", "CM"]) {
+        const links = await repo.researchMaps.load(
+          domain,
+          domain,
+          start,
+          fetch,
+        );
+        expect(links.map((l) => l.url).sort()).toEqual(
+          [guide, rules, independent].sort(),
+        );
+        const pool = researchOptions(
+          source,
+          "Can I get a refund?",
+          area,
+          "refund",
+        );
+        for (const link of links) pool.offer(link.url, link.title);
+        const branding = researchOptions(
+          source,
+          "Can I use this for corporate branding?",
+          area,
+        );
+        for (const link of links) branding.offer(link.url, link.title);
+        expect(
+          branding.shortlist(new Set()).some((c) => c.url === independent),
+        ).toBe(true);
+        const offered = pool.shortlist(new Set());
+        expect(offered.every((c) => !c.title)).toBe(true);
+        expect(offered.some((c) => c.url === guide)).toBe(area === "BJ");
+      }
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      await pool.query("DELETE FROM research_maps WHERE domain=$1", [domain]);
+    }
+  });
   it("expedites a map after confirmed content change and preserves it after failure", async () => {
     const domain = "mapchanges.example.org",
       url = "https://" + domain + "/terms";

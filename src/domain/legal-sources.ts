@@ -60,10 +60,17 @@ export function followUpProduct(prior: string, current: string) {
     return priorAlias.replace(/(?:API|platform)$/iu, "App");
   return priorAlias;
 }
-export function applicableSource(s: LegalSource, prompt: string) {
+// The catalogue topic helps discover pages. A document already selected for
+// reading may cover additional topics, under the same product and area rules.
+export function applicableSource(
+  s: LegalSource,
+  prompt: string,
+  mode: "discover" | "read" = "discover",
+) {
+  const intent = legalIntent(prompt);
   const { areas, profiles } = requestedScope(prompt);
   return (
-    s.intent === legalIntent(prompt) &&
+    (s.intent === intent || (mode === "read" && !intent)) &&
     (!s.include || mentions(prompt, s.include)) &&
     !mentions(prompt, s.exclude) &&
     (!s.explicitRegion || !!areas.length) &&
