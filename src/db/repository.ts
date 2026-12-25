@@ -2,6 +2,7 @@ import { loadCompanyPages } from "@/application/company-brief";
 import { ReadingProfiles } from "./reading-profiles";
 import { ResearchMaps } from "./research-maps";
 import { rankReadingVectors } from "./reading-vectors";
+import { SuggestionStore } from "./suggestions";
 import { LibraryStore } from "./library";
 import {
   archiveReadingPages,
@@ -909,6 +910,7 @@ export class PostgresRepository {
     this.researchMaps = new ResearchMaps(db);
     this.readingProfiles = new ReadingProfiles(db);
     this.library = new LibraryStore(db);
+    this.suggestions = new SuggestionStore(db);
     this.changes = new ChangeStore(db);
     this.contextChecks = new ContextCheckStore(db);
     this.monitorNotices = new MonitorNoticeStore(db);
@@ -921,6 +923,7 @@ export class PostgresRepository {
   public readonly researchMaps: ResearchMaps;
   public readonly readingProfiles: ReadingProfiles;
   public readonly library: LibraryStore;
+  public readonly suggestions: SuggestionStore;
   public readonly changes: ChangeStore;
   public readonly contextChecks: ContextCheckStore;
   public readonly monitorNotices: MonitorNoticeStore;

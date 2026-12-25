@@ -1,0 +1,89 @@
+.panel {
+  margin: 1rem 0;
+  padding: clamp(14px, 3vw, 24px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  line-height: 1.5;
+}
+.panel :is(h2, h3, p) {
+  margin: 0;
+}
+.panel h2 {
+  font-size: 1.25rem;
+}
+.panel h3 {
+  font-size: 1.05rem;
+}
+.panel article,
+.panel article form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+.panel article {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-default);
+}
+.panel p,
+.panel small {
+  color: var(--text-secondary);
+  max-width: 62ch;
+}
+.panel small {
+  font-size: 0.88rem;
+}
+.panel p[role="alert"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.panel label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  align-content: end;
+}
+.panel :is(select, input, textarea) {
+  font-size: 1rem;
+  font-family: inherit;
+  font-weight: 400;
+  line-height: 1.4;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  min-height: 46px;
+}
+.panel button {
+  justify-self: start;
+  min-height: 44px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.panel button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.panel :is(select, input, textarea, button):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 1rem;
+}
+.actions {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
