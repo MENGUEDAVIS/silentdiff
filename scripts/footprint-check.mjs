@@ -102,8 +102,8 @@ try {
   await btn(/Tout sélectionner/).click();
   await btn(/Voir mon bilan/).click();
   assert.equal(await p.locator("article").count(), 24);
-  await btn("Effacer mon bilan").click();
-  await btn("Tout effacer").click();
+  await btn("Effacer le bilan local").click();
+  await btn("Effacer sur cet appareil").click();
   assert.equal(await btn(/Voir mon bilan/).isDisabled(), true);
   assert(
     !(
