@@ -1,3 +1,5 @@
+import { deliverRegional } from "@/application/regional-alerts";
+import { readFileSync } from "node:fs";
 import { readingContext } from "@/application/reading-context";
 import { checkLibrary } from "@/application/library-monitoring";
 import { verifiedPolicy } from "@/application/supplied-reading";
@@ -494,5 +496,142 @@ describe.skipIf(!database)("Shared library", () => {
         (t) => t.url === url,
       ),
     ).toBe(false);
+  });
+
+  it("requires reviewed versions, protects private consent and delivers once outside personal quotas", async () => {
+    const url = "https://mtn.cm/fr/subscriber-terms-and-conditions/";
+    const store = repo.library.alerts;
+    await pool.query(
+      "INSERT INTO regional_library(url) VALUES('https://unpublished.example/')",
+    );
+    expect(await store.observations(null, "en")).toEqual([]);
+    await repo.library.setRegional("mtn", true);
+    expect(await store.observations(null, "en")).toMatchObject([
+      { checked: null, change: null },
+    ]);
+    await repo.library.seedRegional({
+      canonicalUrl: url,
+      extraction: "context_dev_scrape",
+      versionId: "a".repeat(32),
+      title: "Pricing",
+      observedAt: start.toISOString(),
+      quality: "complete_capture",
+      ...normalizeDocumentText(v2.content),
+    });
+    const owner = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+      emailAlertsEnabled: true,
+    });
+    const other = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+      emailAlertsEnabled: true,
+    });
+    const pending = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: false,
+    });
+    expect(await store.consent(pending.id, url, true)).toBe(false);
+    const consent = () => store.consent(owner.id, url, true);
+    expect(await Promise.all([consent(), consent()])).toEqual([true, true]);
+    expect(await store.preferences(owner.id)).toHaveLength(1);
+    expect(await repo.listUserSubscriptions(owner.id)).toEqual([]);
+    expect(await store.observations(other.id, "fr")).toMatchObject([
+      { id: "mtn", subscribed: false, change: null },
+    ]);
+    expect(await store.observations(owner.id, "fr")).toMatchObject([
+      { subscribed: true },
+    ]);
+    await store.consent(other.id, url, true);
+    const duplicate = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+      emailAlertsEnabled: true,
+    });
+    await store.consent(duplicate.id, url, true);
+    await pool.query(
+      `WITH source AS (INSERT INTO shared_sources(company_name,domain,document_title,category,canonical_url) VALUES ('Test','camtel.cm','Terms','tos',$1) ON CONFLICT(canonical_url) DO UPDATE SET document_title=excluded.document_title RETURNING id)
+    INSERT INTO user_subscriptions(user_id,shared_source_id,expires_at) SELECT $2,id,now()+interval '1 day' FROM source`,
+      [url, duplicate.id],
+    );
+    const changed = "2030-01-02T12:00:00.012Z";
+    await repo.library.capture({
+      canonicalUrl: url,
+      extraction: "context_dev_scrape",
+      versionId: "a".repeat(32),
+      title: "Pricing",
+      observedAt: changed,
+      quality: "complete_capture",
+      ...normalizeDocumentText(v1.content),
+    });
+    expect(await store.observations(null, "en")).toMatchObject([
+      { change: null, subscribed: false },
+    ]);
+    const input = {
+      url,
+      changed,
+      fr: "Exemple de changement relu",
+      en: "Reviewed change example",
+    };
+    expect(
+      await store.publish(
+        { ...input, changed: start.toISOString() },
+        "reviewer",
+      ),
+    ).toBe(false);
+    const publish = () => store.publish(input, "reviewer");
+    expect((await Promise.all([publish(), publish()])).sort()).toEqual([
+      false,
+      true,
+    ]);
+    expect(await store.observations(null, "en")).toEqual([
+      {
+        id: "mtn",
+        checked: changed,
+        failed: false,
+        paused: false,
+        change: { date: changed, text: input.en },
+        subscribed: false,
+      },
+    ]);
+    expect(await store.due()).toHaveLength(2);
+    await pool.query(
+      "UPDATE users SET email_alerts_enabled=false WHERE id=$1",
+      [other.id],
+    );
+    expect(await store.due()).toHaveLength(1);
+    const send = vi.fn(async () => ({
+      provider: "local" as const,
+      providerMessageId: "test",
+      recipientHash: "test",
+    }));
+    const deliver = () =>
+      deliverRegional(store, config, { providerName: "local", send });
+    await Promise.all([deliver(), deliver()]);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: owner.email,
+        unsubscribeUrl: expect.stringContaining("/api/unsubscribe?"),
+      }),
+    );
+    expect(await store.due()).toHaveLength(0);
+    await repo.library.failure(url, new Date("2030-01-03"));
+    expect(await store.observations(null, "fr")).toMatchObject([
+      { checked: changed, failed: true },
+    ]);
+    expect(
+      (
+        await pool.query(
+          readFileSync("scripts/regional-diagnostics.sql", "utf8"),
+          [[url]],
+        )
+      ).rows,
+    ).toMatchObject([{ baseline: true, versions: 2, failures: 1 }]);
+    await store.consent(owner.id, url, false);
+    expect(await store.preferences(owner.id)).toEqual([]);
+    await repo.library.setRegional("mtn", false);
+    expect(await store.preferences(other.id)).toEqual([]);
   });
 });

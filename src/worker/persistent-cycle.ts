@@ -1,4 +1,8 @@
 import {
+  deliverRegional,
+  regionalMailAvailable,
+} from "@/application/regional-alerts";
+import {
   deliverWeeklyTips,
   weeklyTipsAvailable,
 } from "@/application/weekly-tips";
@@ -30,6 +34,8 @@ export async function runPersistentMonitorCycle(
   } = {},
 ) {
   const now = options.now ?? new Date();
+  await repository.suggestions.purgeExpired();
+  await repository.library.alerts.purgeExpired();
   const expired = await repository.expirePastDueSubscriptions(
     now.toISOString(),
   );
@@ -92,6 +98,21 @@ export async function runPersistentMonitorCycle(
       }),
   });
   const delivery = await deliverPendingChanges(repository, config);
+  if (!killSwitchActive && regionalMailAvailable(config)) {
+    try {
+      const regional = await deliverRegional(repository.library.alerts, config);
+      if (regional.failed)
+        errors.push({
+          sourceId: "regional",
+          message: "Regional mail delivery failed.",
+        });
+    } catch {
+      errors.push({
+        sourceId: "regional",
+        message: "Regional queue unavailable.",
+      });
+    }
+  }
   const notices = await deliverMonitorNotices(repository, config);
   if (notices.failed)
     errors.push({

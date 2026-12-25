@@ -1,4 +1,5 @@
 "use client";
+import { observatoryPath } from "@/domain/observatory-path";
 import { Cameroon } from "./Cameroon";
 import { inCameroon, type Coverage } from "@/data/cameroon";
 
@@ -645,6 +646,21 @@ export function WorkspaceClient(props: {
                 follow={() => setTab("follow")}
                 guide={() => setTab("guide")}
               />
+              <div
+                style={{
+                  display: "flex",
+                  gap: 12,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                <a
+                  href={observatoryPath(props.locale)}
+                  className="btn-pill btn-outline"
+                >
+                  {isFr ? "Observatoire du Cameroun" : "Cameroon observatory"} →
+                </a>
+              </div>
               {!props.initialCompany &&
                 inCameroon(preferences.country, props.autoCM) && (
                   <Cameroon

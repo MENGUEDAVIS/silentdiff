@@ -1,5 +1,6 @@
 "use client";
 import { Cameroon } from "./Cameroon";
+import { AdminSuggestions } from "./AdminSuggestions";
 import type { Coverage } from "@/data/cameroon";
 
 import { type ReactNode, useEffect, useState, useTransition } from "react";
@@ -785,6 +786,7 @@ export function AdminConsoleClient(props: {
                   settings.killSwitchActive
                 }
               />
+              {!props.demo && <AdminSuggestions locale={props.locale} />}
               <LibraryPanel
                 items={props.library ?? []}
                 locale={props.locale}

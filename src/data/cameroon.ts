@@ -21,6 +21,7 @@ export function inCameroon(country: string, autoCM = false) {
 }
 export type Coverage = {
   url: string;
+  published?: boolean;
   excerpts?: { kind: string; text: string }[];
   checked: string | null;
   changed: string | null;

@@ -1,3 +1,4 @@
+import { observatoryPath, regionalId } from "@/domain/observatory-path";
 import { z } from "zod";
 import type { Locale } from "@/i18n/messages";
 import {
@@ -37,6 +38,12 @@ export function authDestination(raw: unknown, locale: Locale): string | null {
   )
     return null;
   const url = new URL(raw, "https://silentdiff.example");
+  if (url.pathname === observatoryPath(locale)) {
+    const alerts = url.searchParams.getAll("alert");
+    if (!alerts.length) return observatoryPath(locale);
+    const id = regionalId(alerts[0]);
+    return id && alerts.length === 1 ? observatoryPath(locale, id) : null;
+  }
   if (url.pathname === `/${locale}/app`) {
     const tab = url.searchParams.get("tab");
     return isWorkspaceTab(tab) ? `/${locale}/app?tab=${tab}` : `/${locale}/app`;

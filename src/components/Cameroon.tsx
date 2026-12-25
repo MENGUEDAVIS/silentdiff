@@ -47,6 +47,15 @@ export function Cameroon({
     }
   }
   async function change(id: string, enabled: boolean) {
+    if (
+      !enabled &&
+      !window.confirm(
+        fr
+          ? "Retirer cette page efface ses publications, ses abonnements régionaux et les alertes en attente. Les suivis personnels restent actifs. Continuer ?"
+          : "Removing this page deletes its publications, regional subscriptions and pending alerts. Personal watches stay active. Continue?",
+      )
+    )
+      return;
     setBusy(true);
     setFailed(false);
     try {
@@ -75,8 +84,8 @@ export function Cameroon({
       <p>
         {admin
           ? fr
-            ? "Chaque page est vérifiée en commun pour les utilisateurs au Cameroun. Les lectures consomment les crédits de l’instance. Retirer une page ici conserve les suivis existants. Aucun e-mail envoyé."
-            : "Shared checks for users in Cameroon use instance credits. Removing a page here preserves existing watches. No emails are sent."
+            ? "Chaque page est vérifiée en commun pour les utilisateurs au Cameroun. Les lectures consomment les crédits de l’instance. Retirer une page ici efface ses publications et abonnements régionaux. Les suivis personnels sont conservés. Seule la publication d’un changement relu peut prévenir les abonnés régionaux."
+            : "Shared checks for users in Cameroon use instance credits. Removing a page here deletes its publications and regional subscriptions. Personal watches are kept. Publishing a reviewed change can notify regional subscribers."
           : fr
             ? "Ces pages sont suivies pour vous, sans utiliser votre quota. Retrouvez les changements ici."
             : "These shared pages don’t count toward your limit. Check here for changes."}
@@ -145,6 +154,83 @@ export function Cameroon({
                   ))}
                 </details>
               )}
+              {admin &&
+                row?.changed &&
+                !!row.excerpts?.length &&
+                (row.published ? (
+                  <small>{fr ? "Changement publié" : "Published change"}</small>
+                ) : (
+                  <details key={row.changed}>
+                    <summary>
+                      {fr
+                        ? "Relire avant publication"
+                        : "Review before publishing"}
+                    </summary>
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const fields = new FormData(e.currentTarget);
+                        setFailed(false);
+                        setBusy(true);
+                        try {
+                          const response = await fetch("/api/admin/regional", {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              id: c.id,
+                              changed: row.changed,
+                              fr: fields.get("fr"),
+                              en: fields.get("en"),
+                              confirmed: fields.has("confirmed"),
+                            }),
+                          });
+                          if (!response.ok) throw Error("Review failed");
+                          router.refresh();
+                        } catch {
+                          setFailed(true);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      <label>
+                        Français
+                        <textarea
+                          name="fr"
+                          required
+                          minLength={12}
+                          maxLength={500}
+                        />
+                      </label>
+                      <label>
+                        English
+                        <textarea
+                          name="en"
+                          required
+                          minLength={12}
+                          maxLength={500}
+                        />
+                      </label>
+                      <label>
+                        <input type="checkbox" name="confirmed" required />{" "}
+                        {fr
+                          ? "J’ai vérifié les deux versions, la portée et l’utilité de ces résumés publics sans données privées."
+                          : "I checked both versions, scope and relevance of these public summaries with no private data."}
+                      </label>
+                      <button
+                        type="submit"
+                        className="btn-pill btn-ink"
+                        disabled={
+                          demo || busy || stopped || row.failed || row.paused
+                        }
+                      >
+                        {fr
+                          ? "Publier et prévenir les inscrits"
+                          : "Publish and notify subscribers"}
+                      </button>
+                    </form>
+                  </details>
+                ))}
               {admin && (
                 <button
                   className="btn-pill btn-outline"

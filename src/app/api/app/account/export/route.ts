@@ -1,3 +1,4 @@
+import { getRuntimePostgresRepository } from "@/db/runtime";
 import { weeklyTipsPreference } from "@/application/weekly-tips";
 import { z } from "zod";
 import { readCookieFromRequest } from "@/application/auth";
@@ -28,12 +29,16 @@ export async function GET(request: Request) {
   const browser = z
     .uuid()
     .safeParse(readCookieFromRequest(request, "sd_bya")).data;
-  const [preferences, watches, answers, weeklyTips] = await Promise.all([
-    readingProfiles(config, browser).get(id),
-    listSubscriptionsForUser(id, config),
-    savedAnswers(config, id, browser).exportAll(),
-    weeklyTipsPreference(config, id),
-  ]);
+  const [preferences, watches, answers, weeklyTips, regionalAlerts] =
+    await Promise.all([
+      readingProfiles(config, browser).get(id),
+      listSubscriptionsForUser(id, config),
+      savedAnswers(config, id, browser).exportAll(),
+      weeklyTipsPreference(config, id),
+      config.demoMode
+        ? []
+        : getRuntimePostgresRepository().library.alerts.preferences(id),
+    ]);
   const {
     displayName,
     email,
@@ -53,6 +58,7 @@ export async function GET(request: Request) {
         alertLanguage,
       },
       weeklyTips,
+      regionalAlerts,
       preferences,
       subscriptions: watches.map(
         ({
