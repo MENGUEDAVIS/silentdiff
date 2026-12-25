@@ -1,3 +1,4 @@
+import type { Version as PublicVersion } from "@/application/footprint-evidence";
 import { RegionalStore } from "./regional";
 import { cameroon, type Coverage } from "@/data/cameroon";
 import { publicDomain } from "@/domain/url";
@@ -49,6 +50,22 @@ export class LibraryStore {
   readonly alerts: RegionalStore;
   constructor(private db: Client) {
     this.alerts = new RegionalStore(db);
+  }
+  async publicVersions(references: readonly { url: string; quote?: string }[]) {
+    return (
+      await this.db.query<PublicVersion>(
+        `
+      SELECT w.url,q.quote, v.sha256, v.captured_at AS captured,
+        coalesce(strpos(v.normalized_text,q.quote)>0,false) AS matches,
+        coalesce(v.captured_at BETWEEN now()-interval '24 hours' AND now()
+          AND w.mode<>'paused' AND w.failures=0 AND NOT coalesce(s.paused_by_admin,false),false) AS recent
+      FROM unnest($1::text[],$2::text[]) AS q(url,quote)
+      JOIN library_watches w ON w.url=q.url
+      LEFT JOIN reading_versions v ON v.url_hash=w.url_hash AND v.sha256=w.content_hash
+      LEFT JOIN shared_sources s ON s.canonical_url=w.url`,
+        [references.map((r) => r.url), references.map((r) => r.quote ?? null)],
+      )
+    ).rows;
   }
   async regional(withChanges = false) {
     return (
