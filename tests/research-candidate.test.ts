@@ -97,3 +97,20 @@ it.each([
 ])("does not offer private or unrelated resources %s", (url) => {
   expect(researchCandidate(root, url)).toBeUndefined();
 });
+
+it.each(["how-to-request-a-refund", "request-a-data-copy"])(
+  "allows public request instructions in %s",
+  (slug) => {
+    const url = new URL("/help/" + slug, root).href;
+    expect(researchLink(root, url)).toBe(url);
+    expect(researchCandidate(root, url)?.url).toBe(url);
+  },
+);
+it.each(["request", "requests/42", "help/Request/one", "help/%72equests"])(
+  "keeps private request segments out of both readers: %s",
+  (path) => {
+    const url = new URL("/" + path, root).href;
+    expect(researchLink(root, url)).toBeUndefined();
+    expect(researchCandidate(root, url)).toBeUndefined();
+  },
+);

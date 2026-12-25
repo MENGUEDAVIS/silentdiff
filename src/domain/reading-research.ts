@@ -356,7 +356,7 @@ const supportPath = /(?:^|[/_-])(?:help\w*|assistance|support)(?:[./_-]|$)/iu;
 const privatePath =
   /(?:^|\/)(?:book|shelf|login|auth|forms?|signin|community|forums?|users?|posts?|status|archives?|history|revisions?|versions?|accounts?|dashboard|members?|my|admin|orders?|transactions?|messages?|rooms?|basket|cart|checkout|payment|api|u|p|me|h|c|customers?|uploads-private)(?:\/|$)/iu;
 const sensitivePath =
-  /(?:^|[-_/])(?:password|signin|signup|reset|invite|token|session|auth|oauth|jsessionid|access_token|verification|credentials|secret|related|profiles?|tickets?|requests?|sign-in)(?:[-_/]|$)|\/(?:verify|private|settings|signout|logout|log-in|log-out|user-content|user-generated|shares?)(?:\/|$)|[a-z0-9]{40,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/iu;
+  /(?:^|[-_/])(?:password|signin|signup|reset|invite|token|session|auth|oauth|jsessionid|access_token|verification|credentials|secret|related|profiles?|tickets?|sign-in)(?:[-_/]|$)|\/(?:verify|private|requests?|settings|signout|logout|log-in|log-out|user-content|user-generated|shares?)(?:\/|$)|[a-z0-9]{40,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/iu;
 
 function checkedLink(
   source: URL,
