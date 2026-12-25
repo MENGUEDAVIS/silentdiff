@@ -1,3 +1,5 @@
+import { publicCheckup } from "@/application/footprint-evidence";
+import { mobileMoneySources } from "@/data/mobile-money";
 import { deliverRegional } from "@/application/regional-alerts";
 import { readFileSync } from "node:fs";
 import { readingContext } from "@/application/reading-context";
@@ -633,5 +635,62 @@ describe.skipIf(!database)("Shared library", () => {
     expect(await store.preferences(owner.id)).toEqual([]);
     await repo.library.setRegional("mtn", false);
     expect(await store.preferences(other.id)).toEqual([]);
+  });
+  it("links a public excerpt only to the matching current version without changing demand", async () => {
+    const url = mobileMoneySources.reverse;
+    const service = async () =>
+      (await publicCheckup("fr", repo.library)).find(
+        (s) => s.id === "momo.africa",
+      );
+    const quote = (await publicCheckup("fr")).find(
+      (s) => s.id === "momo.africa",
+    )?.finding?.quote;
+    expect((await service())?.finding).toBeUndefined();
+    if (!quote) throw new Error("Missing editorial quote");
+    const capture = async (content: string, at: Date) =>
+      repo.recordReadingUsage({
+        readerHash: "a".repeat(64),
+        question: "overview",
+        pages: [
+          {
+            canonicalUrl: url,
+            extraction: "context_dev_scrape",
+            versionId: "b".repeat(32),
+            observedAt: at.toISOString(),
+            quality: "complete_capture",
+            title: "Private test label",
+            ...normalizeDocumentText(content),
+            reused: false,
+          },
+        ],
+        createdAt: at.toISOString(),
+        bedrockAttempts: 0,
+        bedrockSuccesses: 0,
+        fetches: 1,
+      });
+    const content = v1.content + "\n" + quote;
+    await capture(content, new Date("2020-01-01"));
+    const entry = await service();
+    expect(entry?.finding?.version).toMatchObject({
+      sha256: normalizeDocumentText(content).sha256,
+      recent: false,
+    });
+    expect(JSON.stringify(entry)).not.toContain("Private test label");
+    expect(JSON.stringify(entry)).not.toContain(v1.content.slice(0, 30));
+    await capture(content, new Date(Date.now() - 60000));
+    expect((await service())?.finding?.version?.recent).toBe(true);
+    await repo.library.failure(url, new Date());
+    expect((await service())?.finding?.version?.recent).toBe(false);
+    await capture(v2.content, new Date());
+    expect((await service())?.finding).toBeUndefined();
+    expect((await service())?.recheck).toBe(url);
+    expect(
+      (
+        await pool.query(
+          "SELECT consultations::int AS n FROM library_watches WHERE url=$1",
+          [url],
+        )
+      ).rows,
+    ).toEqual([{ n: 3 }]);
   });
 });

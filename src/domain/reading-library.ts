@@ -1,10 +1,11 @@
 import { cameroon } from "@/data/cameroon";
-import { paymentPublishers } from "@/data/mobile-money";
+import { mobileMoneySources, paymentPublishers } from "@/data/mobile-money";
 import { PUBLIC_CATALOGUE_COMPANIES } from "@/data/catalogue";
 import { legalSource } from "./legal-sources";
 import { WHATSAPP_AI_HELP } from "./reading-privacy";
 import type { LiveQuestion } from "./reading-questions";
 const officialPaths = new Set([
+  mobileMoneySources.reverse,
   ...PUBLIC_CATALOGUE_COMPANIES.flatMap((c) =>
     c.documents.map((d) => d.officialUrl),
   ),

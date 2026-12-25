@@ -20,6 +20,7 @@ export function ReadingForm({
   kind,
   children,
   initialPrompt,
+  startWithQuestion = false,
   initialService,
   profile,
   services = [],
@@ -35,6 +36,7 @@ export function ReadingForm({
   profile?: ReadingProfile;
   services?: readonly string[];
   initialPrompt?: string;
+  startWithQuestion?: boolean;
   messaging?: boolean;
   submitLabel?: string;
   watchSummary?: string;
@@ -44,7 +46,9 @@ export function ReadingForm({
   const form = useRef<HTMLFormElement>(null);
   const statusId = useId();
   const [pending, setPending] = useState(false);
-  const [custom, setCustom] = useState(Boolean(initialPrompt));
+  const [custom, setCustom] = useState(
+    startWithQuestion || Boolean(initialPrompt),
+  );
   const [prompt, setPrompt] = useState(initialPrompt ?? "");
   const [expanded, setExpanded] = useState(false);
   const service = useRef<HTMLInputElement>(null);
@@ -363,7 +367,7 @@ export function ReadingForm({
               <input
                 type="radio"
                 name="question"
-                defaultChecked={Boolean(initialPrompt)}
+                defaultChecked={startWithQuestion || Boolean(initialPrompt)}
                 value="custom"
                 required
                 onChange={() => setCustom(true)}
