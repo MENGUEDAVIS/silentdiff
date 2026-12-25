@@ -1,5 +1,6 @@
 "use client";
 import { observatoryPath } from "@/domain/observatory-path";
+import { FootprintLink } from "@/components/FootprintLink";
 import { Cameroon } from "./Cameroon";
 import { inCameroon, type Coverage } from "@/data/cameroon";
 
@@ -654,6 +655,7 @@ export function WorkspaceClient(props: {
                   flexWrap: "wrap",
                 }}
               >
+                <FootprintLink locale={props.locale} />
                 <a
                   href={observatoryPath(props.locale)}
                   className="btn-pill btn-outline"

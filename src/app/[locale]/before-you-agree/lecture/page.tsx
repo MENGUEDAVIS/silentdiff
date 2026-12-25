@@ -1,3 +1,4 @@
+import { FootprintLink } from "@/components/FootprintLink";
 import { profileCopy } from "@/i18n/reading-profile";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -147,6 +148,9 @@ export default async function SuppliedLecturePage({
                   demo={config.demoMode}
                 />
               )}
+            {!reading.precision && hasSourcedAnswer(reading) && (
+              <FootprintLink locale={locale} />
+            )}
           </>
         ) : (
           <div className="bya-reader">

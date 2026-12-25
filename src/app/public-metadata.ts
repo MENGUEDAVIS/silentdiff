@@ -7,6 +7,7 @@ import { MESSAGES, type Locale } from "@/i18n/messages";
 export const PUBLIC_PATHS = [
   "",
   "/companies",
+  "/footprint",
   "/cameroon",
   "/docs",
   "/before-you-agree",

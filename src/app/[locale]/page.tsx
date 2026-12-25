@@ -1,4 +1,5 @@
 import { observatoryPath } from "@/domain/observatory-path";
+import { FootprintLink } from "@/components/FootprintLink";
 import type { Metadata } from "next";
 import { requestSession } from "@/application/request-session";
 import Link from "next/link";
@@ -284,6 +285,7 @@ export default async function LocalizedHomePage({
                 flexWrap: "wrap",
               }}
             >
+              <FootprintLink locale={locale} />
               <a
                 href={observatoryPath(locale)}
                 style={{
