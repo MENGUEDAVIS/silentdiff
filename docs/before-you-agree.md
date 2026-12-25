@@ -14,11 +14,11 @@ The public example is **Atelier Lumen**, a fictional publisher. Its clauses are 
 6. Tick **Pricing** and confirm a watch only after signing in. Opening the sheet does not subscribe anyone.
 7. In demo mode the watch is stored in memory until restart. No publisher is contacted and no email is sent.
 
-For a live check, search for WhatsApp, select its privacy policy and choose “How is my data used?”. Confirm to fetch the page. A direct link authorizes that page and up to two legal documents from the same site. Catalogue selections never expand. The four-reading limit applies separately to the browser and network address. The temporary result is available in the original browser and session on the same server process.
+For a live check, search for WhatsApp, select its privacy policy and choose “How is my data used?”. Use the reading button to start. A direct link can lead to related documents from the publisher. Catalogue selections never expand. The four-reading limit applies separately to the browser and network address. The temporary result is available in the original browser and session on the same server process.
 
 ## Questions from the workspace
 
-The account tab at `/{locale}/app?tab=before-you-agree` opens the same catalogue as the public search. Enter a question of 5 to 280 characters or pick a suggested topic. Free text travels in the POST body and stays in the temporary receipt. Only its category is counted in PostgreSQL. A configured model receives the question and relevant excerpts. For questions about training on private chats, a passage must discuss both training and messages. If the reader finds no such passage, the answer stays open.
+The account tab at `/{locale}/app?tab=before-you-agree` opens the same catalogue as the public search. Enter a question of 5 to 280 characters or pick a suggested topic. Free text travels in the POST body and stays in the temporary receipt. Only its category is counted in PostgreSQL. Amazon Bedrock may receive the question and the full text of public pages. For questions about training on private chats, a passage must discuss both training and messages. If the reader finds no such passage, the answer stays open.
 
 Migration `0021_reading_metrics.sql` adds visits, reading outcomes and platform token counts. A visible tab records a new visit after 30 minutes of inactivity, using a tab-local timestamp. With storage blocked the visit is skipped. Tests count accepted readings, including visits to unreadable pages. The dashboard separates tests with a complete capture from failed reads. Provider token totals cover reading, monitoring and administrator probes from this migration onward. Unreported token counts are marked as missing. Tokens do not establish the final invoice.
 
@@ -26,7 +26,7 @@ Migration `0021_reading_metrics.sql` adds visits, reading outcomes and platform 
 
 After confirmation outside demo mode, a reading can use Context.dev. Catalogue choices authorize only the selected pages. For a pasted address, SilentDiff first checks the publisher and each redirect. It requests Markdown via `/web/scrape` for accessible public pages without a query string. It compares the usable copies against the question and keeps one source text per page. For an unlisted site, `/web/search` looks for the topic on the publisher’s domain. If the search is empty, `/web/urls` can locate the document. The reader checks the resulting URL and retrieves the document before citing it. It never treats a snippet as evidence.
 
-Each reading covers at most three pages. These can trigger up to three scrapes, one search and one URL listing. Each call reserves a credit against the shared monthly allowance first, with no account or watch attached. A failed or unmeasured response keeps its reservation unless the provider confirms the cost or the error is explicitly free. A complete direct copy remains usable during provider outages.
+The research agent can run up to 15 topic searches and read up to six pages. It can stop earlier when the sources answer the question. Review uses the remaining budget. Site maps are counted separately. Each call reserves a credit against the shared monthly allowance first, with no account or watch attached. A failed or unmeasured response keeps its reservation unless the provider confirms the cost or the error is explicitly free. The reader keeps verified passages when a later request fails.
 
 ## How a conclusion is reached
 

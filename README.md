@@ -35,21 +35,7 @@ Email alerts are off at signup. You can enable them for all your watches when yo
 
 SilentDiff saves normalized text and SHA-256 fingerprints. You can review a diff with AI turned off. An optional summary can accompany the email. The software checks quotations against the diff, but cannot establish why a publisher made a change or guarantee an interpretation.
 
-**How far back can you look?** Monitoring starts with the first successful observation. Joining an existing watch does not grant access to previous alerts. Our [case study of X's terms](./docs/X_REAL_WORLD_CASE_STUDY.md) explains why earlier versions still require a separate investigation. Times are recorded in UTC. A contract may take effect on another date. SilentDiff does not provide legal advice.
-
-The [product audit](./docs/PRODUCT_CAPABILITIES_AUDIT.md), [history assessment](./docs/HISTORICAL_MONITORING_ASSESSMENT.md) and [technical roadmap](./docs/TECHNICAL_ROADMAP.md) cover the tests, limitations and cost assumptions. These reports are in French.
-
----
-
-## Screenshots
-
-<p align="center">
-  <img src="./docs/screenshots/app-home-en.png" alt="SilentDiff Radar Stage Landing Page (Light Mode, English)" width="100%" />
-</p>
-
-| Public Companies Catalogue (FR) | Authenticated Workspace (EN) |
-|---|---|
-| ![SilentDiff Companies Catalogue](./docs/screenshots/app-companies-fr.png) | ![SilentDiff Authenticated Workspace](./docs/screenshots/app-workspace-en.png) |
+**How far back can you look?** Monitoring starts with the first successful observation. Joining an existing watch does not grant access to previous alerts. Times are recorded in UTC. A contract may take effect on another date. SilentDiff does not provide legal advice.
 
 ---
 
@@ -89,7 +75,7 @@ Run `pnpm exec tsx --env-file=.env src/worker/cli.ts --interval-ms=300000` in a 
 
 Password sign-in remains available. To offer **Continue with Google** on the English and French sign-in and registration screens, create an OAuth Web application client. Set `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in your server's private configuration, then set `ENABLE_GOOGLE_OAUTH=true`. Register `http://localhost:3000/api/auth/google/callback` exactly for development. The button stays hidden in demo mode or when configuration is incomplete.
 
-On first use, Google sign-in creates a regular account if registration is open. If you already use SilentDiff with that email address, sign in as usual and link Google under **Profile & Settings**. Your watches stay with your existing account. The [setup guide](./docs/GOOGLE_AUTH_SETUP.md) covers redirect URIs, migration 0012 and the validation procedure. A tester reached the dashboard with a real Google account both locally and on the hosted instance, then confirmed receiving the email requested through the hosted profile.
+On first use, Google sign-in creates a regular account if registration is open. If you already use SilentDiff with that email address, sign in as usual and link Google under **Profile & Settings**. Your watches stay with your existing account.
 
 ### 4. Review the terms and policies before going public
 
@@ -150,7 +136,7 @@ EMAIL_FROM=alerts@yourdomain.com
 
 ## Before You Agree
 
-On [Before You Agree](./docs/before-you-agree.md), paste a public link or choose a company such as WhatsApp. Pick a question, for example “How is my data used?”, and confirm which pages to read. SilentDiff shows the original passages. Outside demo mode it archives the pages separately from accounts and watches. A paused watch does not block a reading. After confirmation, Context.dev can find and read public pages. The admin dashboard shows the credits used. Optional Bedrock explanations have their own daily limit.
+On [Before You Agree](./docs/before-you-agree.md), paste a public link or choose a company such as WhatsApp. Pick a question, for example “How is my data used?”, and confirm which pages to read. SilentDiff shows the original passages. Outside demo mode it archives the pages separately from accounts and watches. A paused watch does not block a reading. Starting a reading lets Context.dev find and read public pages. Amazon Bedrock may receive your question and the full text of those pages. The admin dashboard shows the credits used. Optional Bedrock explanations have their own daily limit.
 
 Set `ENABLE_BEFORE_YOU_AGREE=false` to hide the pages. Lightsail enables the reader by default. Other deployments must enable it outside demo mode. Details, limits and the five-minute local check are in [docs/before-you-agree.md](./docs/before-you-agree.md).
 
@@ -185,14 +171,14 @@ src/
   components/    Reusable React UI components (RadarLogo, RadarDiscovery, EditorialShowcase, ThemeToggle)
   app/           Next.js App Router localized public routes, SEO (robots, sitemap), protected /app workspace, API routes
 tests/           Behavioral unit, security (OWASP A01/A10/LLM01), concurrency, and contract test suites
-docs/            Architecture Decision Records (ADRs), threat model, design system, Context.dev audit, build journal
+docs/            Architecture Decision Records (ADRs), threat model, design system
 ```
 
 ---
 
 ## Security & Engineering Standards
 
-See [SECURITY.md](./SECURITY.md) and [AGENTS.md](./AGENTS.md) for project rules. The [audit](./docs/PRODUCT_CAPABILITIES_AUDIT.md) describes their current coverage and outstanding risks.
+See [SECURITY.md](./SECURITY.md) and [AGENTS.md](./AGENTS.md) for project rules.
 
 - User sessions are signed and new persistent user sessions can be revoked. Private comparisons check membership at detection time.
 - The HTTPS reader checks URLs and DNS results before each connection and redirect.

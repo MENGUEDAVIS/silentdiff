@@ -37,3 +37,21 @@ design/prototypes/
 design/v2/
 design/v3/
 Capture*.png
+
+# Local portfolio, campaign results and working notes
+/docs/screenshots/
+/portfolio/
+/SilentDiff-Portfolio*/
+/WhatsApp Video*.mp4
+/image.png
+/SilentDiff-Before-You-Agree.md
+/docs/GOOGLE_AUTH_SETUP.md
+/docs/HISTORICAL_MONITORING_ASSESSMENT.md
+/docs/PRODUCT_CAPABILITIES_AUDIT.md
+/docs/TECHNICAL_ROADMAP.md
+/docs/X_REAL_WORLD_CASE_STUDY.md
+/docs/before-you-agree-recherche.md
+/docs/bya-*
+/docs/context-et-silentdiff.md
+/docs/validation-silent-tips.md
+/scripts/connection-list/
