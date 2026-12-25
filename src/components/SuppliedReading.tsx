@@ -77,11 +77,13 @@ export function SuppliedReading({
                 ))
               )}
             </fieldset>
-            <label className="bya-check">
-              <input type="checkbox" name="consent" value="yes" required />
-              {scope.agree}
-            </label>
-            <button type="submit" className="btn-pill btn-accent bya-submit">
+            <span className="bya-consent-note">{scope.agree}</span>
+            <button
+              type="submit"
+              name="consent"
+              value="yes"
+              className="btn-pill btn-accent bya-submit"
+            >
               {copy.submit} →
             </button>
           </ReadingContinuation>
@@ -456,11 +458,13 @@ export function SuppliedReading({
               />
               <small>{labels.questionPrivacy}</small>
               <ReadingContextFields profile={profile} locale={locale} />
-              <label className="bya-check">
-                <input type="checkbox" name="consent" value="yes" required />
-                <span>{scope.agree}</span>
-              </label>
-              <button className="btn-pill btn-accent bya-submit" type="submit">
+              <span className="bya-consent-note">{scope.agree}</span>
+              <button
+                type="submit"
+                name="consent"
+                value="yes"
+                className="btn-pill btn-accent bya-submit"
+              >
                 {scope.ask}
               </button>
             </ReadingContinuation>

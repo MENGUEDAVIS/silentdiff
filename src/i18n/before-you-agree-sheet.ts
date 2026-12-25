@@ -1,7 +1,8 @@
+import { MAX_READING_PAGES } from "@/domain/reading-questions";
 import type { Locale } from "@/i18n/messages";
 
 const providersFR =
-  "Context.dev peut recevoir le nom du service, son domaine, le thème et les liens publics. Amazon Bedrock peut recevoir ma question et le texte intégral des pages publiques.";
+  "Context.dev peut recevoir le nom du service, son domaine, le thème et les liens publics. Le texte de votre question ne lui est pas envoyé.";
 const fr = {
   example: "Exemple fictif",
   changeOffer: "Changer d’offre",
@@ -19,15 +20,14 @@ const fr = {
     n === 1
       ? "Un autre document reste à confirmer."
       : `${n} autres documents restent à confirmer.`,
-  chooseDocuments: "Sélectionnez une à trois pages.",
+  chooseDocuments: `Sélectionnez de 1 à ${MAX_READING_PAGES} pages.`,
   selection: (n: number) =>
     n === 0
       ? "Aucune page sélectionnée"
       : n === 1
         ? "1 page sélectionnée"
         : `${n} pages sélectionnées`,
-  atMostThree:
-    "Retirez une page pour en choisir une autre. Vous pouvez en lire trois à la fois.",
+  selectionLimit: `Sélectionnez au maximum ${MAX_READING_PAGES} pages.`,
   custom: "Poser ma propre question",
   moreQuestions: "Afficher les autres questions",
   merchantHint:
@@ -45,18 +45,15 @@ const fr = {
   question: "Que voulez-vous savoir ?",
   overview: "Voir toutes les questions",
   aiAnswer: "Explication de Bedrock à vérifier dans les passages cités",
-  howItWorks: "Comment fonctionne la lecture ?",
-  providerConsent: providersFR,
+  howItWorks: "Comment ça marche ?",
+  providerConsent:
+    "Context.dev lit les pages publiques. Amazon Bedrock peut recevoir votre question et leur texte intégral.",
   archive:
+    `Jusqu’à ${MAX_READING_PAGES} pages publiques par lecture. ` +
     providersFR +
-    " Context.dev utilise ces informations pour trouver et lire les documents. Le texte de ma question ne lui est pas envoyé. SilentDiff archive les pages sans les relier à mon compte et utilise un code pour compter chaque navigateur une seule fois.",
-  catalogueConsent:
-    "J’autorise la lecture des pages sélectionnées, qui pourront être conservées et revérifiées sans m’abonner.",
-  required: "(Obligatoire)",
-  linkConsent:
-    "J’autorise SilentDiff à lire cette page publique et jusqu’à deux pages du même service sur ses conditions, ses tarifs ou la confidentialité. La bibliothèque peut conserver ces pages et les revérifier sans m’abonner.",
+    " SilentDiff peut archiver et revérifier ces pages sans les relier à votre compte ni activer le suivi. Un code permet de compter chaque navigateur une seule fois.",
   readSelection: "Lire ma sélection",
-  readLink: "Lire cette page",
+  readLink: "Lancer la lecture",
   world: "Monde",
   otherRegions: "Autres pays",
   documents: "Documents disponibles",
@@ -100,7 +97,7 @@ const fr = {
 };
 
 const providersEN =
-  "Context.dev may receive the service name, domain, topic and public links. Amazon Bedrock may receive my question and the full text of the public pages.";
+  "Context.dev may receive the service name, domain, topic and public links. It does not receive your question.";
 const en: typeof fr = {
   example: "Fictional example",
   changeOffer: "Change plan",
@@ -118,15 +115,14 @@ const en: typeof fr = {
     n === 1
       ? "One more document needs confirmation."
       : `${n} more documents need confirmation.`,
-  chooseDocuments: "Select one to three pages.",
+  chooseDocuments: `Select 1 to ${MAX_READING_PAGES} pages.`,
   selection: (n: number) =>
     n === 0
       ? "No pages selected"
       : n === 1
         ? "1 page selected"
         : `${n} pages selected`,
-  atMostThree:
-    "Remove a page to select another. You can read up to three at a time.",
+  selectionLimit: `Select up to ${MAX_READING_PAGES} pages.`,
   custom: "Ask my own question",
   moreQuestions: "Show more questions",
   merchantHint:
@@ -144,18 +140,15 @@ const en: typeof fr = {
   question: "What would you like to know?",
   overview: "See all questions",
   aiAnswer: "Bedrock explanation — check the cited passages",
-  howItWorks: "How does reading work?",
-  providerConsent: providersEN,
+  howItWorks: "How does it work?",
+  providerConsent:
+    "Context.dev reads public pages. Amazon Bedrock may receive your question and their full text.",
   archive:
+    `Up to ${MAX_READING_PAGES} public pages per reading. ` +
     providersEN +
-    " Context.dev uses this information to find and read the documents. It does not receive the text of my question. SilentDiff archives pages without linking them to my account and uses a code to count each browser once.",
-  catalogueConsent:
-    "Read the selected pages. The library may store and recheck them without subscribing me.",
-  required: "(Required)",
-  linkConsent:
-    "I agree to SilentDiff reading this public page and up to two related terms, pricing or privacy pages from the same service. The library may store and recheck these pages without subscribing me.",
+    " SilentDiff may store and recheck these pages without linking them to your account or starting monitoring. A code counts each browser once.",
   readSelection: "Read selected pages",
-  readLink: "Read this page",
+  readLink: "Start reading",
   world: "Worldwide",
   otherRegions: "Other regions",
   documents: "Available documents",
