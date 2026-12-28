@@ -2,6 +2,12 @@
 
 This file defines mandatory rules for all coding agents and human contributors working in this repository.
 
+## Mobile development
+
+Always manage Flutter SDK versions with FVM. From the mobile app directory, run `fvm install` to install the version pinned in `.fvmrc`. When creating the app or upgrading Flutter, run `fvm use <version>` with an exact stable release and commit `.fvmrc` so every contributor and CI job uses the same SDK.
+
+Run Flutter and Dart commands through `fvm flutter` and `fvm dart`, including in scripts and CI. Point the IDE at `.fvm/flutter_sdk` and keep the generated `.fvm/` directory out of Git.
+
 ## 1. Mandatory Git Identity & Version Control Policy
 
 This rule is non-negotiable across all branches and sessions unless explicitly overridden by the repository owner.
