@@ -864,6 +864,37 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       await deliverPendingChanges(repo, config, { sourceId, email }),
     ).toEqual({ sent: 2, failed: 0 });
   });
+  it("checks consent again after a lost acknowledgement and concurrent restarts", async () => {
+    const { userId, other, sourceId, capture } = await setup();
+    await capture(v2.content);
+    const [change] = await repo.changes.listForUser(userId);
+    const mail = new LocalEmailProvider();
+    const email = {
+      providerName: mail.providerName,
+      send: async (message: EmailMessage) => {
+        await mail.send(message);
+        throw new Error("Acknowledgement lost");
+      },
+    };
+    expect(
+      await deliverPendingChanges(repo, config, { sourceId, email }),
+    ).toEqual({ failed: 2, sent: 0 });
+    const previous = mail.sent.find(
+      (message) => message.to === other + "@example.com",
+    );
+    expect(previous?.notificationKey).toBeTruthy();
+    await repo.updateUserProfile({ userId, emailAlertsEnabled: false });
+    await pool.query(
+      "UPDATE change_recipients SET next_attempt_at=NOW() WHERE change_id=$1",
+      [change?.id],
+    );
+    const retry = new LocalEmailProvider();
+    const resume = () =>
+      deliverPendingChanges(repo, config, { sourceId, email: retry });
+    await Promise.all([resume(), resume()]);
+    expect(retry.sent).toEqual([previous]);
+  });
+
   it("retries only failed recipients with the same message and a single-use opt-out link", async () => {
     const { sourceId, userId, capture } = await setup();
     await capture(v2.content);
