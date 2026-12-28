@@ -27,3 +27,17 @@ export async function readBoundedBody(
     reader.releaseLock();
   }
 }
+
+export async function readBoundedJson(
+  request: Request,
+  maxBytes: number,
+): Promise<unknown> {
+  const body = await readBoundedBody(request, maxBytes);
+  if (!body) return null;
+  try {
+    return JSON.parse(body.toString("utf8"));
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}

@@ -1,6 +1,9 @@
 import { GET as exportAccount } from "@/app/api/app/account/export/route";
 import { POST as testAlert } from "@/app/api/app/profile/test-alert/route";
-import { GET as getProfile } from "@/app/api/app/profile/route";
+import {
+  GET as getProfile,
+  PATCH as updateProfile,
+} from "@/app/api/app/profile/route";
 import { GET as getWatches } from "@/app/api/app/subscriptions/route";
 import { getSharedLocalEmailProvider } from "@/adapters/email";
 import { POST as forgotPassword } from "@/app/api/auth/forgot-password/route";
@@ -176,6 +179,126 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
       token,
     };
   }
+
+  it("rotates a password session, expires previous devices, legacy cookies and recovery links", async () => {
+    const { user, password, token, session } = await existing();
+    const second = tokenOf(
+      await nativeLogin(
+        post("/api/auth/request-link", {
+          mode: "login",
+          locale: "en",
+          email: identity.email,
+          password,
+        }),
+      ),
+    );
+    const legacy = signSessionToken(
+      {
+        role: "user",
+        userId: user.id,
+        email: identity.email,
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      },
+      secret,
+    );
+    const check = (value: string) => sessionForConfig(value, loadConfig());
+    expect(await check(legacy)).toBeTruthy();
+    const hash = hashSingleUseToken(random());
+    await repo.storeAuthToken({
+      userId: user.id,
+      tokenHash: hash,
+      purpose: "reset_password",
+      expiresAtIso: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const edit = (currentPassword: string) =>
+      updateProfile(
+        new Request(origin + "/api/app/profile", {
+          method: "PATCH",
+          headers: {
+            origin,
+            cookie: session,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ currentPassword, newPassword: random() }),
+        }),
+      );
+    expect((await edit(random())).status).toBe(400);
+    expect(await check(second)).toBeTruthy();
+    const updated = await edit(password);
+    expect(updated.status).toBe(200);
+    const next = tokenOf(updated);
+    expect((await check(next))?.userId).toBe(user.id);
+    for (const old of [token, second, legacy])
+      expect(await check(old)).toBeNull();
+    expect(
+      await repo.resetPasswordWithAuthToken(
+        hash,
+        hashPassword(random()),
+        new Date().toISOString(),
+      ),
+    ).toBeNull();
+    expect((await check(next))?.userId).toBe(user.id);
+  });
+
+  it("rolls back a password change and revocations when the new session cannot be stored", async () => {
+    const { user, password, token } = await existing();
+    const auth = new PostgresUserAuthStore(repo);
+    await expect(
+      auth.updateUserProfile({
+        userId: user.id,
+        currentPassword: password,
+        newPassword: random(),
+        rotate: async () => {
+          throw Error("session unavailable");
+        },
+      }),
+    ).rejects.toThrow("session unavailable");
+    expect((await sessionForConfig(token, loadConfig()))?.userId).toBe(user.id);
+    expect(
+      (await repo.findUserById(user.id))?.passwordHash === user.passwordHash,
+    ).toBe(true);
+  });
+
+  it("scopes profile writes to the signed-in owner and keeps responses private", async () => {
+    const { session, user } = await existing();
+    const other = await repo.createUser({
+      email: random() + "@example.org",
+      displayName: "Second reader",
+      emailVerified: true,
+    });
+    const url = origin + "/api/app/profile";
+    const edit = (data: unknown, site = origin) =>
+      updateProfile(
+        new Request(url, {
+          method: "PATCH",
+          headers: {
+            cookie: session,
+            origin: site,
+            "Content-Type": "application/json; charset=utf-8",
+          },
+          body: JSON.stringify(data),
+        }),
+      );
+    expect(
+      (await edit({ displayName: "Reader" }, "https://other.example")).status,
+    ).toBe(403);
+    expect(
+      (await edit({ displayName: "Reader", userId: other.id })).status,
+    ).toBe(400);
+    const response = await edit({ displayName: "Reader" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const read = await getProfile(
+      new Request(url, { headers: { cookie: session } }),
+    );
+    expect(read.headers.get("cache-control")).toContain("no-store");
+    const { profile } = await read.json();
+    expect(profile).toMatchObject({ id: user.id, displayName: "Reader" });
+    expect(profile).not.toHaveProperty("passwordHash");
+    expect((await repo.findUserById(other.id))?.displayName).toBe(
+      "Second reader",
+    );
+  });
 
   it("reads the incoming session in the account APIs and sends a test only to its verified owner", async () => {
     const { session, user } = await existing();
@@ -828,7 +951,7 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
   });
 
   it("keeps exports and shared subscriptions isolated across two complete account deletions", async () => {
-    const register = async (country: string) => {
+    const register = async (country: string, product: string) => {
       identity = {
         ...identity,
         subject: randomUUID(),
@@ -841,16 +964,26 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
         ...(await repo.readingProfiles.get(user.id)),
         country,
       });
+      const saved = await repo.footprints.save(user.id, null, [product]);
+      if (!saved) throw Error("Missing selection");
       const download = () =>
         exportAccount(
           new Request(origin + "/api/app/account/export", {
             headers: { cookie: SESSION_COOKIE_NAME + "=" + token },
           }),
         );
-      return { user, token, identity, download, country };
+      return {
+        user,
+        token,
+        identity,
+        download,
+        country,
+        product,
+        savedAt: saved.savedAt.toISOString(),
+      };
     };
-    const a = await register("CM"),
-      b = await register("CA");
+    const a = await register("CM", "youtube.com"),
+      b = await register("CA", "whatsapp.com");
     await watchTogether(a.user.id, b.user.id);
     const check = async (current: typeof a, other: typeof a) => {
       const response = await current.download();
@@ -860,6 +993,12 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
         profile: { email: current.identity.email },
         preferences: { country: current.country },
       });
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(data.footprint).toEqual({
+        products: [current.product],
+        savedAt: current.savedAt,
+      });
+      expect(JSON.stringify(data)).not.toContain(other.product);
       expect(data.subscriptions).toHaveLength(1);
       expect(JSON.stringify(data)).not.toContain(other.identity.email);
     };
@@ -875,6 +1014,7 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
       expect((await repo.readingProfiles.get(current.user.id)).country).toBe(
         "",
       );
+      expect(await repo.footprints.get(current.user.id)).toBeNull();
       expect(await repo.listUserSubscriptions(current.user.id)).toHaveLength(0);
     };
     await check(a, b);

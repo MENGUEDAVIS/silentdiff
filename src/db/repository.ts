@@ -297,7 +297,7 @@ const LocaleSchema = z.enum(["en", "fr"]);
 
 const IsoTimestampSchema = z.string().datetime({ offset: true });
 
-export const UpdateInstanceSettingsSchema = z.object({
+export const UpdateInstanceSettingsSchema = z.strictObject({
   monthlyCreditCap: z.number().int().min(0).max(2147483647).optional(),
   maxActiveMonitors: z.number().int().min(1).max(2147483647).optional(),
   defaultWindowDays: z.number().int().min(7).max(90).optional(),
@@ -345,6 +345,11 @@ export const UpdateUserProfileSchema = z.object({
   emailAlertsEnabled: z.boolean().optional(),
   passwordHash: z.string().min(1).optional(),
 });
+
+export type RotateUserSession = (
+  user: Pick<UserRecord, "id" | "email">,
+  sessions: UserSessionStore,
+) => Promise<void>;
 
 export type UpdateUserProfileInput = z.infer<typeof UpdateUserProfileSchema>;
 
@@ -1239,27 +1244,55 @@ export class PostgresRepository {
 
   public async updateUserProfile(
     input: UpdateUserProfileInput,
+    change?: { previousHash: string; rotate?: RotateUserSession },
   ): Promise<UserRecord | null> {
     const validated = parseOrThrow(UpdateUserProfileSchema, input);
-    const result = await this.db.query<UserRow>(
-      `UPDATE users
+    const write = async (client: DbQueryClient) => {
+      const result = await client.query<UserRow>(
+        `UPDATE users
        SET display_name = COALESCE($2, display_name),
            alert_language = COALESCE($3, alert_language),
            email_alerts_enabled = COALESCE($4, email_alerts_enabled),
            password_hash = COALESCE($5, password_hash),
+           password_changed_at = CASE WHEN $5::text IS NULL THEN password_changed_at ELSE NOW() END,
            updated_at = NOW()
-       WHERE id = $1 AND status='active'
+       WHERE id = $1 AND status='active' AND role='user'
+         AND ($5::text IS NULL OR password_hash=$6)
        RETURNING ${USER_SELECT_COLUMNS}`,
-      [
-        validated.userId,
-        validated.displayName ?? null,
-        validated.alertLanguage ?? null,
-        validated.emailAlertsEnabled ?? null,
-        validated.passwordHash ?? null,
-      ],
+        [
+          validated.userId,
+          validated.displayName ?? null,
+          validated.alertLanguage ?? null,
+          validated.emailAlertsEnabled ?? null,
+          validated.passwordHash ?? null,
+          change?.previousHash ?? null,
+        ],
+      );
+      const row = result.rows[0];
+      return row ? mapUser(row) : null;
+    };
+    if (!validated.passwordHash) return write(this.db);
+    return this.db.withTransaction(async (tx) => {
+      const user = await write(tx);
+      if (!user) return null;
+      await this.revokePasswordAccess(tx, user.id);
+      await change?.rotate?.(
+        { id: user.id, email: user.email },
+        new UserSessionStore(tx),
+      );
+      return user;
+    });
+  }
+
+  private async revokePasswordAccess(tx: DbQueryClient, id: string) {
+    await tx.query(
+      "DELETE FROM auth_tokens WHERE user_id=$1 AND purpose='reset_password' AND consumed_at IS NULL",
+      [id],
     );
-    const row = result.rows[0];
-    return row ? mapUser(row) : null;
+    await tx.query(
+      "UPDATE sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",
+      [id],
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -2939,7 +2972,7 @@ export class PostgresRepository {
       // third-party Google identity. Preserve only links already confirmed.
       const userResult = await tx.query<UserRow>(
         `UPDATE users
-         SET password_hash = $2,
+         SET password_hash = $2, password_changed_at = NOW(),
              google_user_id = CASE WHEN email_verified AND email_verified_at IS NOT NULL THEN google_user_id END,
              google_picture_url = CASE WHEN email_verified AND email_verified_at IS NOT NULL THEN google_picture_url END,
              email_verified = TRUE,
@@ -2960,13 +2993,10 @@ export class PostgresRepository {
       // earlier clock cannot redeem a superseded token. Keep the receipt above.
       await tx.query(
         `DELETE FROM auth_tokens WHERE user_id=$1
-           AND purpose IN ('reset_password','verify_email') AND consumed_at IS NULL`,
+           AND purpose='verify_email' AND consumed_at IS NULL`,
         [user.id],
       );
-      await tx.query(
-        "UPDATE sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",
-        [user.id],
-      );
+      await this.revokePasswordAccess(tx, user.id);
       return mapUser(user);
     });
   }

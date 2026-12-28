@@ -1,3 +1,4 @@
+import { isSameOriginJson } from "./http";
 import { sessionCookie } from "@/application/request-session";
 import { verifySessionToken } from "@/application/auth";
 import { hashPassword, verifyPassword } from "@/application/passwords";
@@ -54,6 +55,13 @@ export async function requireAdmin(request?: Request) {
   );
   return account?.id === session.userId
     ? { profile: publicProfile(account), config }
+    : null;
+}
+
+export async function requireAdminMutation(request: Request) {
+  const auth = await requireAdmin(request);
+  return auth && isSameOriginJson(request, auth.config.appBaseUrl)
+    ? auth
     : null;
 }
 

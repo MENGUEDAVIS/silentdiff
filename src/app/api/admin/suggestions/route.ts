@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/application/admin";
+import { requireAdminMutation, requireAdmin } from "@/application/admin";
 import { suggestionBody } from "@/application/suggestions";
 import { reviewSchema } from "@/domain/suggestions";
 import { getRuntimePostgresRepository } from "@/db/runtime";
@@ -35,13 +35,8 @@ export async function GET(request: Request) {
   });
 }
 export async function PATCH(request: Request) {
-  const auth = await requireAdmin(request);
-  if (
-    !auth ||
-    auth.config.demoMode ||
-    request.headers.get("origin") !== auth.config.appBaseUrl
-  )
-    return new Response(null, { status: 403 });
+  const auth = await requireAdminMutation(request);
+  if (!auth || auth.config.demoMode) return new Response(null, { status: 403 });
   const change = reviewSchema.safeParse(await suggestionBody(request));
   if (!change.success) return new Response(null, { status: 400 });
   const saved = await getRuntimePostgresRepository().suggestions.review(
