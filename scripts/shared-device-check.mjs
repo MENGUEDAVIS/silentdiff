@@ -6,14 +6,20 @@ import { createRequire } from "node:module";
 import { argv } from "node:process";
 import console from "node:console";
 
-const [modulePath = "playwright", executablePath, port = "3177"] =
-  argv.slice(2);
-assert(/^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
-const origin = `http://127.0.0.1:${port}`;
-const { chromium } = createRequire(import.meta.url)(modulePath);
-const browser = await chromium.launch({
+const [
+  modulePath = "playwright",
   executablePath,
-  ignoreDefaultArgs: ["--disable-back-forward-cache"],
+  port = "3177",
+  engine = "chromium",
+] = argv.slice(2);
+assert(/^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
+const origin = `http://localhost:${port}`;
+assert(["chromium", "webkit"].includes(engine));
+const launcher = createRequire(import.meta.url)(modulePath)[engine];
+const browser = await launcher.launch({
+  executablePath: executablePath || undefined,
+  ignoreDefaultArgs:
+    engine === "chromium" ? ["--disable-back-forward-cache"] : undefined,
 });
 try {
   const context = await browser.newContext({
@@ -60,6 +66,7 @@ try {
   await other.getByRole("button", menu).click();
   await other.locator(signOut).click();
   await other.waitForURL(origin + "/fr");
+  await page.bringToFront();
   await page.goBack();
   await page.waitForURL(origin + "/fr/login");
   assert.equal(await page.locator(signOut).count(), 0);

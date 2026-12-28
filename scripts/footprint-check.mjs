@@ -15,7 +15,7 @@ assert(/^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
 assert(["chromium", "webkit"].includes(engine));
 const browser = createRequire(import.meta.url)(modulePath)[engine];
 await mkdir(".reports/footprint", { recursive: true });
-const b = await browser.launch({ executablePath });
+const b = await browser.launch({ executablePath: executablePath || undefined });
 try {
   const ctx = await b.newContext({
     isMobile: true,
