@@ -109,8 +109,13 @@ async function googleRequest(
   });
 }
 
+export class GoogleKeysUnavailable extends Error {}
+
 const googleKeys = createRemoteJWKSet(new URL(CERTS), {
-  [customFetch]: (_url, { signal }) => googleRequest(CERTS, signal),
+  [customFetch]: (_url, { signal }) =>
+    googleRequest(CERTS, signal).catch(() => {
+      throw new GoogleKeysUnavailable();
+    }),
 });
 
 const claimsSchema = z.object({
@@ -150,6 +155,7 @@ export async function verifyGoogleIdToken(
   nonce: string,
   keys: JWTVerifyGetKey = googleKeys,
   now = new Date(),
+  androidClientId?: string,
 ): Promise<GoogleIdentity> {
   const { payload } = await jwtVerify(token, keys, {
     algorithms: ["RS256"],
@@ -162,8 +168,10 @@ export async function verifyGoogleIdToken(
   const claims = claimsSchema.parse(payload);
   if (
     claims.nonce !== nonce ||
-    ((claims.azp !== undefined || Array.isArray(payload.aud)) &&
-      claims.azp !== clientId)
+    (androidClientId !== undefined
+      ? claims.azp !== androidClientId || payload.aud !== clientId
+      : (claims.azp !== undefined || Array.isArray(payload.aud)) &&
+        claims.azp !== clientId)
   )
     throw new Error("Google identity does not match this request.");
   const email = claims.email.toLowerCase();

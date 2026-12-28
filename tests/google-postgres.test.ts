@@ -30,6 +30,10 @@ import {
   vi,
 } from "vitest";
 import * as oidc from "@/adapters/google-oidc";
+import {
+  GET as capability,
+  POST as mobile,
+} from "@/app/api/auth/google/mobile/route";
 import { POST as start } from "@/app/api/auth/google/start/route";
 import { GET as callback } from "@/app/api/auth/google/callback/route";
 import { POST as nativeLogin } from "@/app/api/auth/request-link/route";
@@ -185,6 +189,262 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
       token,
     };
   }
+
+  const mobilePath = "/api/auth/google/mobile";
+  const android = "android.apps.googleusercontent.com";
+  const mobileStart = { phase: "start", mode: "register", locale: "fr" };
+  async function beginAndroid(mode = "register") {
+    const response = await mobile(post(mobilePath, { ...mobileStart, mode }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.has("set-cookie")).toBe(false);
+    const data: unknown = await response.json();
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("nonce" in data) ||
+      typeof data.nonce !== "string"
+    )
+      throw new Error("Missing Android nonce");
+    expect(Object.keys(data).sort()).toEqual(["clientId", "nonce"]);
+    expect(/^[A-Za-z0-9_-]{43}$/.test(data.nonce)).toBe(true);
+    return {
+      phase: "finish",
+      mode,
+      locale: "fr",
+      nonce: data.nonce,
+      idToken: random(),
+    };
+  }
+
+  it("reports Android configuration without starting a flow or issuing a session", async () => {
+    const beginFlow = vi.spyOn(repo.google, "beginAndroid");
+    async function probe(available: boolean) {
+      const res = capability();
+      expect(res.status).toBe(available ? 200 : 503);
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      expect(res.headers.has("set-cookie")).toBe(false);
+      expect(await res.json()).toEqual({ available });
+    }
+    for (const id of ["", "invalid", "local.apps.googleusercontent.com"]) {
+      vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", id);
+      await probe(false);
+    }
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    await probe(true);
+    vi.stubEnv("APP_BASE_URL", "http://localhost:3000");
+    await probe(false);
+    vi.stubEnv("APP_BASE_URL", origin);
+    vi.stubEnv("ENABLE_GOOGLE_OAUTH", "false");
+    await probe(false);
+    vi.stubEnv("ENABLE_GOOGLE_OAUTH", "invalid");
+    await probe(false);
+    expect(beginFlow).not.toHaveBeenCalled();
+  });
+
+  it("disables Android OAuth without explicit configuration and rejects bad origins, cookies and malformed requests", async () => {
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", "");
+    const attempt = () => mobile(post(mobilePath, mobileStart));
+    expect((await attempt()).status).toBe(503);
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", "local.apps.googleusercontent.com");
+    expect((await attempt()).status).toBe(503);
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    expect(
+      (await mobile(post(mobilePath, mobileStart, "", "https://other.example")))
+        .status,
+    ).toBe(403);
+    expect((await mobile(post(mobilePath, mobileStart, "a=b"))).status).toBe(
+      403,
+    );
+    const malformed: Record<string, string>[] = [
+      { mode: "link" },
+      { locale: "invalid" },
+      { other: "extra" },
+      { phase: "finish" },
+      { idToken: "x".repeat(21000) },
+    ];
+    for (const extra of malformed) {
+      expect(
+        (await mobile(post(mobilePath, { ...mobileStart, ...extra }))).status,
+      ).toBe(400);
+    }
+    const body = new URLSearchParams(mobileStart);
+    body.append("mode", "login");
+    expect(
+      (
+        await mobile(
+          new Request(origin + mobilePath, {
+            method: "POST",
+            headers: { origin },
+            body,
+          }),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("limits parallel Android challenges per network without affecting web or charging for a probe", async () => {
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    const attempt = (ip = "192.0.2.1") => {
+      const request = post(mobilePath, mobileStart);
+      request.headers.set("x-forwarded-for", ip);
+      return mobile(request);
+    };
+    const replies = await Promise.all(
+      Array.from({ length: 31 }, () => attempt()),
+    );
+    expect(replies.filter((r) => r.status === 200)).toHaveLength(30);
+    const denied = replies.find((r) => r.status === 429);
+    expect(denied?.headers.get("retry-after")).toBe("60");
+    expect(denied?.headers.has("set-cookie")).toBe(false);
+    expect((await attempt("192.0.2.2")).status).toBe(200);
+    expect(capability().status).toBe(200);
+    expect((await begin()).response.status).toBe(303);
+    await db.query(
+      "UPDATE google_oauth_flows SET expires_at=NOW()-INTERVAL '1 second' WHERE fingerprint LIKE 'android-rate:%'",
+    );
+    expect((await attempt()).status).toBe(200);
+  });
+
+  it("binds Android consent to mode and language, consumes once and issues a revocable account session", async () => {
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    const verify = vi
+      .spyOn(oidc, "verifyGoogleIdToken")
+      .mockResolvedValue(identity);
+    const finish = await beginAndroid();
+    for (const patch of [{ mode: "login" }, { locale: "en" }]) {
+      expect(
+        (await mobile(post(mobilePath, { ...finish, ...patch }))).status,
+      ).toBe(403);
+    }
+    expect(verify.mock.calls.length).toBe(0);
+    const replies = await Promise.all([
+      mobile(post(mobilePath, finish)),
+      mobile(post(mobilePath, finish)),
+    ]);
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 403]);
+    expect(verify.mock.calls.length).toBe(1);
+    const args = verify.mock.calls[0];
+    expect(
+      args?.[2] === finish.nonce &&
+        args[0] === finish.idToken &&
+        args[5] === android,
+    ).toBe(true);
+    const success = replies.find((r) => r.status === 200);
+    if (!success) throw new Error("Missing successful registration");
+    expect(await success.json()).toEqual({
+      ok: true,
+      profileId: (await repo.findUserByEmail(identity.email))?.id,
+    });
+    const cookie = success.cookies.get(SESSION_COOKIE_NAME);
+    expect(cookie?.httpOnly && cookie.secure && cookie.maxAge === 43200).toBe(
+      true,
+    );
+    const token = tokenOf(success);
+    expect((await sessionForConfig(token, loadConfig()))?.role).toBe("user");
+    await logout(
+      post("/api/auth/logout", {}, SESSION_COOKIE_NAME + "=" + token),
+    );
+    expect((await sessionForConfig(token, loadConfig())) === null).toBe(true);
+    expect(
+      (await mobile(post(mobilePath, await beginAndroid("login")))).status,
+    ).toBe(200);
+  });
+
+  it("uses the linked web profile on Android, with independent session revocation and expiry", async () => {
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    vi.spyOn(oidc, "verifyGoogleIdToken").mockResolvedValue(identity);
+    const web = tokenOf(await finish(await begin("register")));
+    const response = await mobile(
+      post(mobilePath, await beginAndroid("login")),
+    );
+    const native = tokenOf(response);
+    const config = loadConfig();
+    const expected = await repo.findUserByEmail(identity.email);
+    if (!expected) throw new Error("Missing web account");
+    expect(await response.json()).toEqual({ ok: true, profileId: expected.id });
+    const profile = (token: string) =>
+      getProfile(
+        new Request(origin + "/api/app/profile", {
+          headers: { origin, cookie: SESSION_COOKIE_NAME + "=" + token },
+        }),
+      );
+    for (const token of [web, native]) {
+      expect((await sessionForConfig(token, config))?.userId).toBe(expected.id);
+      expect(await (await profile(token)).json()).toMatchObject({
+        profile: { id: expected.id, email: identity.email },
+      });
+    }
+    expect(
+      (
+        await db.query("SELECT id FROM users WHERE google_user_id=$1", [
+          identity.subject,
+        ])
+      ).rowCount,
+    ).toBe(1);
+    expect(await repo.listUserSubscriptions(expected.id)).toHaveLength(0);
+    await logout(
+      post("/api/auth/logout", {}, SESSION_COOKIE_NAME + "=" + native),
+    );
+    expect((await profile(native)).status).toBe(403);
+    expect((await profile(web)).status).toBe(200);
+    await db.query(
+      "UPDATE sessions SET expires_at=NOW()-INTERVAL '1 minute' WHERE user_id=$1",
+      [expected.id],
+    );
+    expect((await profile(web)).status).toBe(403);
+  });
+
+  it("verifies a third-party mailbox only on first registration and reuses its linked Google account", async () => {
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    identity.authoritative = false;
+    vi.spyOn(oidc, "verifyGoogleIdToken").mockResolvedValue(identity);
+    const first = await mobile(post(mobilePath, await beginAndroid()));
+    const user = await repo.findUserByEmail(identity.email);
+    expect(await first.json()).toEqual({
+      ok: true,
+      verification: "sent",
+      profileId: user?.id,
+    });
+    expect(user?.emailVerified).toBe(false);
+    const again = await mobile(post(mobilePath, await beginAndroid()));
+    expect(await again.json()).toEqual({ ok: true, profileId: user?.id });
+    expect(
+      (await sessionForConfig(tokenOf(again), loadConfig()))?.userId ===
+        user?.id,
+    ).toBe(true);
+  });
+
+  it("reports Google key unavailability without issuing a session or allowing reuse", async () => {
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    vi.spyOn(oidc, "verifyGoogleIdToken").mockRejectedValue(
+      new oidc.GoogleKeysUnavailable(),
+    );
+    const finish = await beginAndroid();
+    const failed = await mobile(post(mobilePath, finish));
+    expect(failed.status).toBe(503);
+    expect(failed.headers.has("set-cookie")).toBe(false);
+    expect((await mobile(post(mobilePath, finish))).status).toBe(403);
+  });
+
+  it("does not create an account on login, link by email or reuse a failed Android attempt", async () => {
+    vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", android);
+    const verify = vi
+      .spyOn(oidc, "verifyGoogleIdToken")
+      .mockResolvedValue(identity);
+    const first = await beginAndroid("login");
+    verify.mockRejectedValueOnce(new Error("provider rejected token"));
+    for (const input of [first, first, await beginAndroid("login")]) {
+      const reply = await mobile(post(mobilePath, input));
+      expect(reply.status).toBe(403);
+      expect(reply.headers.has("set-cookie")).toBe(false);
+    }
+    expect(verify.mock.calls.length).toBe(2);
+    await existing();
+    const conflict = await mobile(post(mobilePath, await beginAndroid()));
+    expect(conflict.status).toBe(409);
+    expect(conflict.headers.has("set-cookie")).toBe(false);
+  });
 
   it("keeps operator sessions separate, revokes individual logouts and closes every device on recovery", async () => {
     const email = randomUUID() + "@example.test",

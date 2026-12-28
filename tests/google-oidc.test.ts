@@ -109,6 +109,30 @@ describe("Google ID token and server code exchange", () => {
     });
   });
 
+  it("accepts only the configured Android presenter for the web audience and correct nonce", async () => {
+    const android = "android.apps.googleusercontent.com";
+    const mobile = async (patch: Record<string, unknown>) =>
+      verifyGoogleIdToken(
+        await signed(patch),
+        client.clientId,
+        challenge.nonce,
+        keys,
+        new Date(),
+        android,
+      );
+    expect((await mobile({ azp: android })).subject).toBe("stable-subject");
+    for (const patch of [
+      {},
+      { azp: client.clientId },
+      { azp: android, aud: android },
+      { azp: android, aud: [client.clientId, "other"] },
+      { azp: android, nonce: "wrong" },
+    ]) {
+      await expect(mobile(patch)).rejects.toThrow();
+    }
+    await expect(verify({ azp: android })).rejects.toThrow();
+  });
+
   it.each([
     ["wrong issuer", { iss: "https://id.example.test" }],
     ["wrong audience", { aud: "a-different-client" }],

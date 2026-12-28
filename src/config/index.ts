@@ -50,6 +50,7 @@ const RawEnvSchema = z.object({
   CONTEXT_DEV_WEBHOOK_SECRET: z.string().optional(),
   CONTEXT_OAUTH_CLIENT_ID: z.string().optional(),
   CONTEXT_OAUTH_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_ANDROID_CLIENT_ID: z.string().trim().optional(),
   GOOGLE_OAUTH_CLIENT_ID: z.string().trim().optional(),
   GOOGLE_OAUTH_CLIENT_SECRET: z.string().trim().optional(),
   CRON_SECRET: z.string().optional(),
@@ -84,6 +85,7 @@ const RawEnvSchema = z.object({
 
 export interface GoogleOAuthConfig {
   readonly clientId: string;
+  readonly androidClientId?: string;
   readonly clientSecret: string;
   readonly redirectUri: string;
 }
@@ -259,6 +261,13 @@ export function loadConfig(
   const origin = new URL(appBaseUrl);
   const clientId = parsed.data.GOOGLE_OAUTH_CLIENT_ID;
   const clientSecret = parsed.data.GOOGLE_OAUTH_CLIENT_SECRET;
+  const androidId = parsed.data.GOOGLE_ANDROID_CLIENT_ID;
+  const androidClientId =
+    androidId &&
+    androidId !== clientId &&
+    /^[a-zA-Z0-9_-]{1,200}\.apps\.googleusercontent\.com$/.test(androidId)
+      ? androidId
+      : undefined;
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
   const googleOAuth =
     enableGoogleOAuth &&
@@ -269,6 +278,7 @@ export function loadConfig(
     (origin.protocol === "https:" || local)
       ? Object.freeze({
           clientId,
+          androidClientId,
           clientSecret,
           redirectUri: appBaseUrl + "/api/auth/google/callback",
         })

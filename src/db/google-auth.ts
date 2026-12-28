@@ -30,6 +30,32 @@ export class GoogleAuthStore {
     );
   }
 
+  // Rate slots expire independently of the challenge. Consuming a challenge
+  // cannot release a slot. The prefix is disjoint from all token digests.
+  async beginAndroid(fingerprint: string, network: string) {
+    const key = "android-rate:" + network;
+    const slots = Array.from({ length: 30 }, (_, i) => key + ":" + i);
+    return this.db.withTransaction(async (tx) => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [key]);
+      await tx.query(
+        "DELETE FROM google_oauth_flows WHERE expires_at <= NOW()",
+      );
+      const result = await tx.query(
+        `INSERT INTO google_oauth_flows(fingerprint,expires_at)
+         SELECT slot, NOW() + INTERVAL '1 minute' FROM unnest($1::text[]) AS slots(slot)
+         WHERE NOT EXISTS (SELECT 1 FROM google_oauth_flows WHERE fingerprint=slot)
+         LIMIT 1`,
+        [slots],
+      );
+      if (result.rowCount !== 1) return false;
+      await tx.query(
+        "INSERT INTO google_oauth_flows(fingerprint,expires_at) VALUES ($1, NOW() + INTERVAL '5 minutes')",
+        [fingerprint],
+      );
+      return true;
+    });
+  }
+
   async consume(fingerprint: string) {
     const result = await this.db.query(
       "DELETE FROM google_oauth_flows WHERE fingerprint=$1 AND expires_at>NOW()",
@@ -43,6 +69,7 @@ export class GoogleAuthStore {
     locale: Locale,
     link: { userId: string; sessionHash: string } | undefined,
     issue: (user: Account, sessions: UserSessionStore) => Promise<void>,
+    allowCreation = true,
   ): Promise<GoogleAccountResult> {
     const { subject, email, name, picture, authoritative } = identity;
     const unavailable = {
@@ -73,7 +100,7 @@ export class GoogleAuthStore {
       );
       const account = rows[0];
       if (!account) {
-        if (link) return unavailable;
+        if (link || !allowCreation) return unavailable;
         const settings = await tx.query<{ allow_public_signups: boolean }>(
           "SELECT allow_public_signups FROM instance_settings WHERE id=1 FOR SHARE",
         );
