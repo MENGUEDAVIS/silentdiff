@@ -880,9 +880,16 @@ it("follows a public Markdown reference chosen by the planner and cites the fina
   });
   expect(calls).toEqual([guide, destination]);
   expect(ledger.settleWebCredits).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(plan.mock.calls[0]?.[1] ?? "{}").candidates).toEqual([
-    expect.objectContaining({ path: "/help/review-policy" }),
+  const candidates = JSON.parse(plan.mock.calls[0]?.[1] ?? "{}").candidates;
+  expect(candidates).toEqual([
+    expect.objectContaining({
+      id: 0,
+      host: new URL(destination).hostname,
+      kind: "policy",
+    }),
   ]);
+  expect(candidates[0]).not.toHaveProperty("path");
+  expect(candidates[0]).not.toHaveProperty("url");
   const doc = pages[1];
   if (!doc) throw Error("Missing linked policy");
   expect(doc.normalizedText.length).toBeGreaterThan(480000);
