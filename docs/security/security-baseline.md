@@ -49,3 +49,20 @@ V = vérifié sur les cas indiqués. P = partiellement vérifié. C = à complé
 | 19 Suivi | Maintenir preuves et décisions dans les PR | C | Modèle de PR et journal | P3 pérenniser les tests | Revue du modèle par les contributeurs | S12 | P | Règles proposées à adopter |
 
 Aucune observation de cette passe ne justifie une qualification P0. Cela ne permet pas d’exclure un incident ou un risque hors des contrôles examinés.
+
+## Mise à jour S2.5 et S3 du 28 décembre 2026
+
+[Journal, commandes et limites](lot-03.md) · [Matrice des données sortantes](model-data.md). Statuts limités aux preuves indiquées. Les lots ci-dessous sont des regroupements de commits locaux sans PR publiée.
+
+| ID et domaine | Contrôle attendu | État initial | Preuve disponible | Priorité motivée | Correction et test | Lot | État final | Limites |
+|---|---|---|---|---|---|---|---|---|
+| INT, intégration | Conserver les deux historiques et les actifs | Partiellement vérifié | Deux et quatre commits distincts | P1, l’image conditionne le bilan | Fusion locale, buildx, empreintes, migration-preservation | S2.5 | Vérifié localement | CI et déploiement non exécutés |
+| ADM, identité | Révocation effective et récupération | À compléter | Cookie signé et contrôle de rôle | P1, accès durable à la console après rotation à éviter | Registre distinct et déclencheur, google-postgres et admin-settings-persistence | S3.1 | Vérifié en intégration PostgreSQL | Réauthentification des réglages et attribution des actions à compléter |
+| IA, confidentialité | Limiter le contexte et vérifier les citations | Partiellement vérifié | Explication de changement déjà réduite | P1, chaque question libre peut contenir des détails personnels | Sélection et masque commun, reading-answer, reading-context, research-agent | S3.2 | Partiellement vérifié | Détection heuristique, traces et contrats distants inconnus |
+| BUD, coûts | Aucun double règlement ni libération implicite | Partiellement vérifié | Plafond transactionnel | P1, une coupure rend le débit incertain | Expiration bornée, reçus tardifs, postgres-monitoring et migration-preservation | S3.3 | Vérifié en intégration sur scénarios synthétiques | Rapprochement externe manuel et worker requis |
+| MAIL, reprises | Respecter le retrait avant réémission | Partiellement vérifié | Baux, clé et relecture des droits | P1, un message transmis ne peut être rappelé | Perte de confirmation puis deux reprises, postgres-monitoring | S3.4 | Vérifié en intégration locale | Déduplication distante non vérifiée |
+| MOB, appareil partagé | Ne pas restaurer l’ancien inventaire | Partiellement vérifié | Chromium du lot 02 | P2, cache et historique sur appareil partagé | Quatre scripts et deux moteurs, footprint-save | S3.5 | Partiellement vérifié | WebKit hors ligne dans l’application, Safari, iOS et PWA installée |
+| OPS, continuité | Disposer d’une trace durable, d’un relais d’alerte et d’une reprise | Non vérifiable localement | Inventaire restreint en lecture seule | P1, délai de détection et de reprise | Relevé administratif privé et exercice préparé | S3.6 | Partiellement vérifié sur infrastructure autorisée | Décisions et exercice séparés, aucun changement |
+| SUIVI, documentation | Tracer les preuves et le rollback | À compléter | Dossier du lot 02 | P3, reproductibilité | Registre, matrice des flux et contrat Flutter | S3.7 | Documenté | Réviser au prochain changement de fournisseur |
+
+Contrôles finaux réussis avec `pnpm typecheck --incremental false`, `pnpm lint` et `pnpm format:check`. La suite PostgreSQL inclut les tests unitaires. Les observations AWS et les volumes de consommation du compte restent dans la note privée. Aucune certification déduite de ces mesures.
