@@ -27,7 +27,9 @@ export class UserSessionStore {
   async legacyActive(userId: string, email: string, issuedAt: number) {
     const result = await this.db.query(
       `SELECT 1 FROM users u WHERE u.id=$1 AND u.email_normalized=$2
-       AND u.status='active' AND u.role='user' AND NOT EXISTS (
+       AND u.status='active' AND u.role='user'
+       AND (u.password_changed_at IS NULL OR u.password_changed_at < to_timestamp($3))
+       AND NOT EXISTS (
          SELECT 1 FROM auth_tokens t WHERE t.user_id=u.id AND t.purpose='reset_password'
            AND t.consumed_at >= to_timestamp($3)
        )`,

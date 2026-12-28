@@ -34,8 +34,19 @@ const nextConfig = {
         ],
       },
       {
-        source: "/:locale(en|fr)/app/:path*",
-        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+        source: "/:locale(en|fr)/:area(app|admin)/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
+      {
+        source: "/:locale(en|fr)/footprint",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        source: "/api/:area(app|admin|auth)/:path*",
+        headers: [{ key: "Cache-Control", value: "private, no-store" }],
       },
       {
         source: "/:locale(en|fr)/:auth(login|reset-password|forgot-password)",

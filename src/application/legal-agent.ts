@@ -1,3 +1,4 @@
+import { modelInput } from "@/domain/model-input";
 import type { ReviewTarget } from "./review-target";
 import {
   explicitCutoff,
@@ -207,7 +208,7 @@ export async function researchDecision(
           links,
           fixed,
         ),
-        JSON.stringify(input),
+        modelInput(input),
       ),
     );
     if (
@@ -320,11 +321,7 @@ export async function researchDecision(
         .record(z.string(), z.boolean())
         .safeParse(
           parseModelJson(
-            await invoke(
-              instruction,
-              JSON.stringify({ ...context, claims }),
-              keys,
-            ),
+            await invoke(instruction, modelInput({ ...context, claims }), keys),
           ),
         );
       if (!result.success) return stop("format");
@@ -340,7 +337,7 @@ export async function researchDecision(
         await invoke(
           review +
             ' Action must be explicitly available to this user. Missing sections are false. Output JSON only {"answer":true,"impact":false,"action":false} with your actual booleans.',
-          JSON.stringify({
+          modelInput({
             ...context,
             claims: {
               answer: parsed.data.answer,

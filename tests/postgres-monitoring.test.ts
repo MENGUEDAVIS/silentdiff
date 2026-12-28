@@ -864,6 +864,37 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       await deliverPendingChanges(repo, config, { sourceId, email }),
     ).toEqual({ sent: 2, failed: 0 });
   });
+  it("checks consent again after a lost acknowledgement and concurrent restarts", async () => {
+    const { userId, other, sourceId, capture } = await setup();
+    await capture(v2.content);
+    const [change] = await repo.changes.listForUser(userId);
+    const mail = new LocalEmailProvider();
+    const email = {
+      providerName: mail.providerName,
+      send: async (message: EmailMessage) => {
+        await mail.send(message);
+        throw new Error("Acknowledgement lost");
+      },
+    };
+    expect(
+      await deliverPendingChanges(repo, config, { sourceId, email }),
+    ).toEqual({ failed: 2, sent: 0 });
+    const previous = mail.sent.find(
+      (message) => message.to === other + "@example.com",
+    );
+    expect(previous?.notificationKey).toBeTruthy();
+    await repo.updateUserProfile({ userId, emailAlertsEnabled: false });
+    await pool.query(
+      "UPDATE change_recipients SET next_attempt_at=NOW() WHERE change_id=$1",
+      [change?.id],
+    );
+    const retry = new LocalEmailProvider();
+    const resume = () =>
+      deliverPendingChanges(repo, config, { sourceId, email: retry });
+    await Promise.all([resume(), resume()]);
+    expect(retry.sent).toEqual([previous]);
+  });
+
   it("retries only failed recipients with the same message and a single-use opt-out link", async () => {
     const { sourceId, userId, capture } = await setup();
     await capture(v2.content);
@@ -2526,6 +2557,64 @@ describe.skipIf(!database)("PostgreSQL monitoring", () => {
       },
     ]);
   });
+  it("keeps the monitor envelope until UTC month rollover", async () => {
+    const now = new Date("2011-05-31T23:59:59Z");
+    const token = randomUUID();
+    const { reservationId } = await repo.reserveMonitorCredits(
+      "https://example.org/terms",
+      now,
+      token,
+    );
+    const status = async () =>
+      (
+        await pool.query<{ status: string }>(
+          "SELECT status FROM budget_ledger WHERE id=$1",
+          [reservationId],
+        )
+      ).rows[0]?.status;
+    await repo.expireCreditReservations(now);
+    expect(await status()).toBe("reserved");
+    await repo.expireCreditReservations(new Date(now.getTime() + 1000));
+    expect(await status()).toBe("unconfirmed");
+    await repo.endUnboundCreation(token, "refused");
+    expect(await status()).toBe("refunded");
+  });
+
+  it("retains uncertain spend until a late receipt and only settles once", async () => {
+    const now = new Date("2010-05-01T12:00:00Z");
+    const limited = new PostgresRepository(pool, {
+      monthlyCreditCap: 1,
+      killSwitchActive: false,
+    });
+    const reserve = () => limited.reserveReadingCredits("example.org", now);
+    const { reservationId: id } = await reserve();
+    await pool.query("UPDATE budget_ledger SET created_at=$2 WHERE id=$1", [
+      id,
+      now,
+    ]);
+    const expire = () =>
+      limited.expireCreditReservations(new Date(now.getTime() + 3600000));
+    expect(await limited.expireCreditReservations(now)).toBe(0);
+    expect((await Promise.all([expire(), expire()])).sort()).toEqual([0, 1]);
+    expect(
+      (
+        await pool.query(
+          "SELECT status,credits_actual FROM budget_ledger WHERE id=$1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([{ status: "unconfirmed", credits_actual: null }]);
+    await expect(reserve()).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+    await limited.settleWebCredits(id, 0);
+    const paid = (await reserve()).reservationId;
+    const settle = () => limited.settleWebCredits(paid, 1);
+    await Promise.all([settle(), settle()]);
+    await expect(limited.settleWebCredits(paid, 0)).rejects.toMatchObject({
+      code: "BUDGET_EXCEEDED",
+    });
+    await expect(reserve()).rejects.toMatchObject({ code: "BUDGET_EXCEEDED" });
+  });
+
   it("reserves anonymous Context.dev readings independently against the shared monthly cap", async () => {
     const now = new Date("2037-02-28T22:00:00Z");
     const limited = new PostgresRepository(pool, {

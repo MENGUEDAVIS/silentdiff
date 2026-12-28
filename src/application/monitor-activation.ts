@@ -391,8 +391,8 @@ export async function activateSelectedDocuments(params: {
             snapshot: verified.get(activation.sourceUrl),
           });
           activated.push(activation);
-        } catch (error) {
-          console.error("Initial monitor capture failed.", error);
+        } catch {
+          console.error("Initial monitor capture failed.");
           failed.push({
             sourceUrl: activation.sourceUrl,
             code: "INITIAL_BASELINE_UNAVAILABLE",

@@ -1,3 +1,5 @@
+import { AdminSessionStore } from "./admin-sessions";
+import { SavedFootprints } from "./footprints";
 import { loadCompanyPages } from "@/application/company-brief";
 import { ReadingProfiles } from "./reading-profiles";
 import { ResearchMaps } from "./research-maps";
@@ -296,7 +298,7 @@ const LocaleSchema = z.enum(["en", "fr"]);
 
 const IsoTimestampSchema = z.string().datetime({ offset: true });
 
-export const UpdateInstanceSettingsSchema = z.object({
+export const UpdateInstanceSettingsSchema = z.strictObject({
   monthlyCreditCap: z.number().int().min(0).max(2147483647).optional(),
   maxActiveMonitors: z.number().int().min(1).max(2147483647).optional(),
   defaultWindowDays: z.number().int().min(7).max(90).optional(),
@@ -344,6 +346,11 @@ export const UpdateUserProfileSchema = z.object({
   emailAlertsEnabled: z.boolean().optional(),
   passwordHash: z.string().min(1).optional(),
 });
+
+export type RotateUserSession = (
+  user: Pick<UserRecord, "id" | "email">,
+  sessions: UserSessionStore,
+) => Promise<void>;
 
 export type UpdateUserProfileInput = z.infer<typeof UpdateUserProfileSchema>;
 
@@ -910,6 +917,7 @@ export class PostgresRepository {
     this.researchMaps = new ResearchMaps(db);
     this.readingProfiles = new ReadingProfiles(db);
     this.library = new LibraryStore(db);
+    this.footprints = new SavedFootprints(db);
     this.suggestions = new SuggestionStore(db);
     this.changes = new ChangeStore(db);
     this.contextChecks = new ContextCheckStore(db);
@@ -918,11 +926,13 @@ export class PostgresRepository {
     this.accountDeletion = new AccountDeletionStore(db);
     this.google = new GoogleAuthStore(db);
     this.sessions = new UserSessionStore(db);
+    this.adminSessions = new AdminSessionStore(db);
   }
 
   public readonly researchMaps: ResearchMaps;
   public readonly readingProfiles: ReadingProfiles;
   public readonly library: LibraryStore;
+  public readonly footprints: SavedFootprints;
   public readonly suggestions: SuggestionStore;
   public readonly changes: ChangeStore;
   public readonly contextChecks: ContextCheckStore;
@@ -931,6 +941,7 @@ export class PostgresRepository {
   public readonly accountDeletion: AccountDeletionStore;
   public readonly google: GoogleAuthStore;
   public readonly sessions: UserSessionStore;
+  public readonly adminSessions: AdminSessionStore;
 
   private effectiveSettings(row: InstanceSettingsRow): InstanceSettingsRecord {
     const settings = mapInstanceSettings(row);
@@ -986,6 +997,7 @@ export class PostgresRepository {
 
   public async updateInstanceSettings(
     patch: UpdateInstanceSettingsInput,
+    operator?: { id: string; passwordHash: string; tokenHash: string },
   ): Promise<InstanceSettingsRecord> {
     const validated = parseOrThrow(UpdateInstanceSettingsSchema, patch);
     if (
@@ -994,7 +1006,7 @@ export class PostgresRepository {
     ) {
       if (this.db === this.pool) {
         return this.withContextMonitorLocks([], (locked) =>
-          locked.updateInstanceSettings(validated),
+          locked.updateInstanceSettings(validated, operator),
         );
       }
       const { rows } = await this.db.query<{ active: number }>(
@@ -1008,22 +1020,37 @@ export class PostgresRepository {
       }
     }
     const result = await this.db.query<InstanceSettingsRow>(
-      `UPDATE instance_settings
+      `WITH authorized AS (
+         SELECT a.id FROM admins a JOIN admin_sessions s ON s.admin_id=a.id
+         WHERE a.id=$6 AND a.password_hash=$7 AND s.token_hash=$8 AND s.expires_at>now()
+         FOR UPDATE OF a,s
+       ), changed AS (
+       UPDATE instance_settings
        SET monthly_credit_cap = COALESCE($1, monthly_credit_cap),
            max_active_monitors = COALESCE($2, max_active_monitors),
            default_window_days = COALESCE($3, default_window_days),
            allow_public_signups = COALESCE($4, allow_public_signups),
            kill_switch_active = COALESCE($5, kill_switch_active),
            updated_at = NOW()
-       WHERE id = 1
+       WHERE id = 1 AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM authorized))
        RETURNING id, monthly_credit_cap, max_active_monitors, default_window_days,
-                 allow_public_signups, kill_switch_active, updated_at`,
+                 allow_public_signups, kill_switch_active, updated_at
+       ), logged AS (
+         INSERT INTO audit_events(actor_id,action,target_type,target_id,metadata_json)
+         SELECT authorized.id,'admin.settings_changed','instance_settings',changed.id::text,
+                jsonb_build_object('fields',$9::text[])
+         FROM authorized CROSS JOIN changed
+       ) SELECT * FROM changed`,
       [
         validated.monthlyCreditCap ?? null,
         validated.maxActiveMonitors ?? null,
         validated.defaultWindowDays ?? null,
         validated.allowPublicSignups ?? null,
         validated.killSwitchActive ?? null,
+        operator?.id ?? null,
+        operator?.passwordHash ?? null,
+        operator?.tokenHash ?? null,
+        Object.keys(validated),
       ],
     );
     const row = result.rows[0];
@@ -1082,6 +1109,7 @@ export class PostgresRepository {
 
   public async updateAdminProfile(
     input: UpdateAdminProfileInput,
+    expectedHash?: string,
   ): Promise<AdminRecord | null> {
     const validated = parseOrThrow(UpdateAdminProfileSchema, input);
     const result = await this.db.query<AdminRow>(
@@ -1089,12 +1117,13 @@ export class PostgresRepository {
        SET display_name = COALESCE($2, display_name),
            password_hash = COALESCE($3, password_hash),
            updated_at = NOW()
-       WHERE id = $1
+       WHERE id = $1 AND ($4::text IS NULL OR password_hash=$4)
        RETURNING id, email, display_name, password_hash, created_at, updated_at`,
       [
         validated.adminId,
         validated.displayName ?? null,
         validated.passwordHash ?? null,
+        expectedHash ?? null,
       ],
     );
     const row = result.rows[0];
@@ -1236,27 +1265,55 @@ export class PostgresRepository {
 
   public async updateUserProfile(
     input: UpdateUserProfileInput,
+    change?: { previousHash: string; rotate?: RotateUserSession },
   ): Promise<UserRecord | null> {
     const validated = parseOrThrow(UpdateUserProfileSchema, input);
-    const result = await this.db.query<UserRow>(
-      `UPDATE users
+    const write = async (client: DbQueryClient) => {
+      const result = await client.query<UserRow>(
+        `UPDATE users
        SET display_name = COALESCE($2, display_name),
            alert_language = COALESCE($3, alert_language),
            email_alerts_enabled = COALESCE($4, email_alerts_enabled),
            password_hash = COALESCE($5, password_hash),
+           password_changed_at = CASE WHEN $5::text IS NULL THEN password_changed_at ELSE NOW() END,
            updated_at = NOW()
-       WHERE id = $1 AND status='active'
+       WHERE id = $1 AND status='active' AND role='user'
+         AND ($5::text IS NULL OR password_hash=$6)
        RETURNING ${USER_SELECT_COLUMNS}`,
-      [
-        validated.userId,
-        validated.displayName ?? null,
-        validated.alertLanguage ?? null,
-        validated.emailAlertsEnabled ?? null,
-        validated.passwordHash ?? null,
-      ],
+        [
+          validated.userId,
+          validated.displayName ?? null,
+          validated.alertLanguage ?? null,
+          validated.emailAlertsEnabled ?? null,
+          validated.passwordHash ?? null,
+          change?.previousHash ?? null,
+        ],
+      );
+      const row = result.rows[0];
+      return row ? mapUser(row) : null;
+    };
+    if (!validated.passwordHash) return write(this.db);
+    return this.db.withTransaction(async (tx) => {
+      const user = await write(tx);
+      if (!user) return null;
+      await this.revokePasswordAccess(tx, user.id);
+      await change?.rotate?.(
+        { id: user.id, email: user.email },
+        new UserSessionStore(tx),
+      );
+      return user;
+    });
+  }
+
+  private async revokePasswordAccess(tx: DbQueryClient, id: string) {
+    await tx.query(
+      "DELETE FROM auth_tokens WHERE user_id=$1 AND purpose='reset_password' AND consumed_at IS NULL",
+      [id],
     );
-    const row = result.rows[0];
-    return row ? mapUser(row) : null;
+    await tx.query(
+      "UPDATE sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",
+      [id],
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -2276,9 +2333,27 @@ export class PostgresRepository {
        UPDATE budget_ledger SET
          status=CASE WHEN $2='refused' THEN 'refunded' ELSE status END,
          reference_id=CASE WHEN $2='uncertain' THEN NULL ELSE reference_id END
-       WHERE id IN (SELECT reservation_id FROM ended) AND operation='monitor' AND status='reserved'`,
+       WHERE id IN (SELECT reservation_id FROM ended) AND operation='monitor' AND status IN ('reserved','unconfirmed')`,
       [watchToken, outcome],
     );
+  }
+
+  // Retain the full estimate until a receipt arrives. Monitor envelopes
+  // cover the rest of their UTC month, unlike individual web requests.
+  public async expireCreditReservations(now: Date) {
+    const result = await this.db.query(
+      `WITH due AS (
+         SELECT id FROM budget_ledger WHERE status='reserved' AND (
+           (operation IN ('reading','discovery','context_changes')
+             AND created_at <= $1::timestamptz - INTERVAL '1 hour')
+           OR (operation='monitor' AND period_month < $2)
+         ) ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED
+       )
+       UPDATE budget_ledger SET status='unconfirmed' FROM due
+       WHERE budget_ledger.id=due.id`,
+      [now, now.toISOString().slice(0, 7)],
+    );
+    return result.rowCount ?? 0;
   }
 
   public async settleWebCredits(
@@ -2290,10 +2365,20 @@ export class PostgresRepository {
     // and block subsequent reservations instead of silently undercounting.
     const result = await this.db.query<{ credits_reserved: number }>(
       `UPDATE budget_ledger SET credits_actual = $2, status = 'settled'
-       WHERE id = $1 AND operation IN ('discovery','context_changes','reading') AND status = 'reserved'
+       WHERE id = $1 AND operation IN ('discovery','context_changes','reading') AND status IN ('reserved','unconfirmed')
        RETURNING credits_reserved`,
       [reservationId, amount],
     );
+    if (!result.rows[0]) {
+      // A concurrent settlement may have committed while UPDATE waited.
+      const replay = await this.db.query(
+        `SELECT 1 FROM budget_ledger WHERE id=$1 AND status='settled'
+         AND operation IN ('discovery','context_changes','reading')
+         AND credits_actual=$2 AND credits_actual<=credits_reserved`,
+        [reservationId, amount],
+      );
+      if (replay.rowCount === 1) return;
+    }
     if (!result.rows[0] || amount > result.rows[0].credits_reserved) {
       throw new RepositoryError(
         "BUDGET_EXCEEDED",
@@ -2936,7 +3021,7 @@ export class PostgresRepository {
       // third-party Google identity. Preserve only links already confirmed.
       const userResult = await tx.query<UserRow>(
         `UPDATE users
-         SET password_hash = $2,
+         SET password_hash = $2, password_changed_at = NOW(),
              google_user_id = CASE WHEN email_verified AND email_verified_at IS NOT NULL THEN google_user_id END,
              google_picture_url = CASE WHEN email_verified AND email_verified_at IS NOT NULL THEN google_picture_url END,
              email_verified = TRUE,
@@ -2957,13 +3042,10 @@ export class PostgresRepository {
       // earlier clock cannot redeem a superseded token. Keep the receipt above.
       await tx.query(
         `DELETE FROM auth_tokens WHERE user_id=$1
-           AND purpose IN ('reset_password','verify_email') AND consumed_at IS NULL`,
+           AND purpose='verify_email' AND consumed_at IS NULL`,
         [user.id],
       );
-      await tx.query(
-        "UPDATE sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",
-        [user.id],
-      );
+      await this.revokePasswordAccess(tx, user.id);
       return mapUser(user);
     });
   }

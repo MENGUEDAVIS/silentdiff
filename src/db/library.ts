@@ -270,7 +270,7 @@ RETURNING url`,
    coalesce(costs.used,0) AS used,coalesce(costs.reserved,0) AS reserved
    FROM library_demand w JOIN reading_versions v ON v.url_hash=w.url_hash AND v.sha256=w.content_hash
    LEFT JOIN shared_sources s ON s.canonical_url=w.url
-   LEFT JOIN (SELECT split_part(reference_id,':',1) AS fingerprint,coalesce(sum(credits_reserved) FILTER(WHERE status='reserved'),0)::int AS reserved,
+   LEFT JOIN (SELECT split_part(reference_id,':',1) AS fingerprint,coalesce(sum(credits_reserved) FILTER(WHERE status IN ('reserved','unconfirmed')),0)::int AS reserved,
    coalesce(sum(credits_actual) FILTER(WHERE status='settled'),0)::int AS used FROM budget_ledger
    WHERE operation IN ('monitor','context_changes','reading') AND reference_id IS NOT NULL
    AND period_month=to_char(now() AT TIME ZONE 'UTC','YYYY-MM') GROUP BY 1) costs ON costs.fingerprint=w.fingerprint

@@ -74,6 +74,7 @@ export default async function Page({ params }: Props) {
           locale={locale}
           country={country}
           countries={countryOptions(locale)}
+          canSave={!config.demoMode}
           reading={config.flags.enableBeforeYouAgree}
           services={await publicCheckup(
             locale,

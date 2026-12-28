@@ -1,4 +1,12 @@
-import { requireAdmin, loadAdminPanel } from "@/application/admin";
+import { verifyPassword } from "@/application/passwords";
+import { sessionCookie } from "@/application/request-session";
+import { hashSingleUseToken } from "@/application/tokens";
+import { readBoundedJson } from "@/application/webhook-body";
+import {
+  requireAdminMutation,
+  requireAdmin,
+  loadAdminPanel,
+} from "@/application/admin";
 import { importPopularSources } from "@/application/popular-catalogue";
 import { POPULAR_SOURCES } from "@/data/popular-sources";
 import { NextResponse } from "next/server";
@@ -23,6 +31,7 @@ import {
 import { RepositoryError, UpdateInstanceSettingsSchema } from "@/db/repository";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import {
+  MAX_URL_LENGTH,
   belongsToDomain,
   publicDomain,
   UnsafeUrlError,
@@ -31,27 +40,30 @@ import {
 import { computeDeterministicDiff } from "@/domain/diff";
 import { loadVerifiedFixture } from "@/fixtures/registry";
 
-const AddSourceSchema = z.object({
+const AddSourceSchema = z.strictObject({
   action: z.literal("add_source"),
   name: z.string().trim().min(1).max(120),
   domain: z.string().trim().min(3).max(160),
   documentTitle: z.string().trim().min(1).max(160),
-  sourceUrl: z.string().trim().url(),
+  sourceUrl: z.string().trim().max(MAX_URL_LENGTH).url(),
   category: z.enum(["tos", "privacy", "pricing", "api"]),
 });
 
-const ToggleSourceSchema = z.object({
+const ToggleSourceSchema = z.strictObject({
   action: z.literal("toggle_source"),
   sourceId: z.string().min(1),
   paused: z.boolean().optional(),
 });
 
-const ImportSourcesSchema = z.object({
+const ImportSourcesSchema = z.strictObject({
   action: z.literal("import_popular_sources"),
-  urls: z.array(z.string().max(2048)).min(1).max(POPULAR_SOURCES.length),
+  urls: z
+    .array(z.string().max(MAX_URL_LENGTH))
+    .min(1)
+    .max(POPULAR_SOURCES.length),
 });
 
-const ProbeSchema = z.object({
+const ProbeSchema = z.strictObject({
   locale: z.enum(["fr", "en"]).default("en"),
   action: z.enum([
     "probe_context",
@@ -100,30 +112,56 @@ export async function GET(request: Request) {
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  return NextResponse.json(await loadAdminPanel(auth.config));
+  return NextResponse.json(await loadAdminPanel(auth.config), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdmin(request);
+  const auth = await requireAdminMutation(request);
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  const body: unknown = await request.json().catch(() => null);
-  const parsed = UpdateInstanceSettingsSchema.safeParse(body);
-  if (!parsed.success) {
+  const body: unknown = await readBoundedJson(request, 16 * 1024);
+  const input = UpdateInstanceSettingsSchema.extend({
+    currentPassword: z.string().min(1).optional(),
+  }).safeParse(body);
+  if (!input.success)
+    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+  const { currentPassword, ...patch } = input.data;
+  if (!Object.keys(patch).length) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
   if (auth.config.demoMode) {
     return NextResponse.json({
-      settings: updateAdminSettings(parsed.data),
+      settings: updateAdminSettings(patch),
       analytics: getAdminAnalytics(),
     });
   }
   const repository = getRuntimePostgresRepository();
   let settings;
   try {
-    settings = await repository.updateInstanceSettings(parsed.data);
+    const token = await sessionCookie(request);
+    const account = await repository.findAdminByEmail(auth.profile.email);
+    if (
+      !token ||
+      !account ||
+      account.id !== auth.profile.id ||
+      !currentPassword ||
+      !verifyPassword(currentPassword, account.passwordHash)
+    )
+      return NextResponse.json(
+        { error: "INVALID_CURRENT_PASSWORD" },
+        { status: 403 },
+      );
+    settings = await repository.updateInstanceSettings(patch, {
+      id: account.id,
+      passwordHash: account.passwordHash,
+      tokenHash: hashSingleUseToken(token),
+    });
   } catch (error) {
+    if (error instanceof RepositoryError && error.code === "NOT_FOUND")
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     if (
       error instanceof RepositoryError &&
       error.code === "ACTIVE_MONITORS_EXCEED_LIMIT"
@@ -137,8 +175,7 @@ export async function PATCH(request: Request) {
   }
 
   const pending =
-    parsed.data.killSwitchActive !== undefined ||
-    parsed.data.monthlyCreditCap !== undefined
+    patch.killSwitchActive !== undefined || patch.monthlyCreditCap !== undefined
       ? await reconcileMonitors(repository, auth.config)
       : [];
   return NextResponse.json(
@@ -154,11 +191,12 @@ export async function PATCH(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdmin(request);
+  const auth = await requireAdminMutation(request);
   if (!auth) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  const body: unknown = await request.json().catch(() => null);
+  // The console may submit the full curated catalogue in one import.
+  const body: unknown = await readBoundedJson(request, 128 * 1024);
 
   const library = z
     .object({
@@ -169,10 +207,7 @@ export async function POST(request: Request) {
     .strict()
     .safeParse(body);
   if (library.success) {
-    if (
-      auth.config.demoMode ||
-      request.headers.get("origin") !== auth.config.appBaseUrl
-    )
+    if (auth.config.demoMode)
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     const repo = getRuntimePostgresRepository();
     const { id, operation } = library.data;

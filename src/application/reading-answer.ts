@@ -1,3 +1,4 @@
+import { modelInput } from "@/domain/model-input";
 import { paymentIncident } from "@/domain/payment-incident";
 import { readDocuments } from "./document-agent";
 import { legalIntent } from "@/domain/legal-topics";
@@ -265,7 +266,7 @@ export async function answerReading(
             ? instruction +
                 " The last response had an invalid structure. Use a single supporting excerpt and valid JSON. Never repeat the question."
             : instruction,
-          JSON.stringify({
+          modelInput({
             language,
             question: prompt,
             topic: question,
@@ -385,7 +386,7 @@ export async function answerReading(
         if (!(await reserve(config.readingModelDailyCap))) return { attempts };
         const verdict = await invoke(
           reviewInstruction,
-          JSON.stringify({
+          modelInput({
             question: prompt,
             area,
             general,

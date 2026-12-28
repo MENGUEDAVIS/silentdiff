@@ -696,6 +696,20 @@ it.each([401, 402, 403, 429])("stops after map status %i", async (status) => {
   expect(await context.extract(url)).toBeNull();
   expect(request).toHaveBeenCalledOnce();
 });
+it("settles a truncated domain map once without paying for a fallback search", async () => {
+  const request = vi.fn(
+    async () =>
+      new Response('{"urls":[', { headers: { "x-credits-used": "1" } }),
+  );
+  const { context, ledger } = setup(request);
+  expect(await context.discover(url, "appeal")).toEqual([]);
+  expect(request).toHaveBeenCalledOnce();
+  expect(ledger.reserveReadingCredits).toHaveBeenCalledOnce();
+  expect(ledger.settleWebCredits).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    1,
+  );
+});
 it("searches only after mapping fails to find a relevant document", async () => {
   const actions: string[] = [];
   const { context } = setup(async (path) => {
@@ -880,9 +894,16 @@ it("follows a public Markdown reference chosen by the planner and cites the fina
   });
   expect(calls).toEqual([guide, destination]);
   expect(ledger.settleWebCredits).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(plan.mock.calls[0]?.[1] ?? "{}").candidates).toEqual([
-    expect.objectContaining({ path: "/help/review-policy" }),
+  const candidates = JSON.parse(plan.mock.calls[0]?.[1] ?? "{}").candidates;
+  expect(candidates).toEqual([
+    expect.objectContaining({
+      id: 0,
+      host: new URL(destination).hostname,
+      kind: "policy",
+    }),
   ]);
+  expect(candidates[0]).not.toHaveProperty("path");
+  expect(candidates[0]).not.toHaveProperty("url");
   const doc = pages[1];
   if (!doc) throw Error("Missing linked policy");
   expect(doc.normalizedText.length).toBeGreaterThan(480000);

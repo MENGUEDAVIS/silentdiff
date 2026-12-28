@@ -1,8 +1,9 @@
+import { readBoundedJson } from "@/application/webhook-body";
 import {
   reviewRegulation,
   discoveryBlocked,
 } from "@/application/reading-context";
-import { requireAdmin } from "@/application/admin";
+import { requireAdminMutation } from "@/application/admin";
 import { getRuntimePostgresRepository } from "@/db/runtime";
 import { cameroon } from "@/data/cameroon";
 import { z } from "zod";
@@ -12,14 +13,9 @@ const schema = z.strictObject({
   enabled: z.boolean(),
 });
 export async function PATCH(request: Request) {
-  const auth = await requireAdmin(request);
-  if (
-    !auth ||
-    auth.config.demoMode ||
-    request.headers.get("origin") !== auth.config.appBaseUrl
-  )
-    return new Response(null, { status: 403 });
-  const input = schema.safeParse(await request.json().catch(() => null));
+  const auth = await requireAdminMutation(request);
+  if (!auth || auth.config.demoMode) return new Response(null, { status: 403 });
+  const input = schema.safeParse(await readBoundedJson(request, 16 * 1024));
   if (!input.success) return new Response(null, { status: 400 });
   const repo = getRuntimePostgresRepository();
   if (
@@ -34,16 +30,11 @@ export async function PATCH(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdmin(request);
-  if (
-    !auth ||
-    auth.config.demoMode ||
-    request.headers.get("origin") !== auth.config.appBaseUrl
-  )
-    return new Response(null, { status: 403 });
+  const auth = await requireAdminMutation(request);
+  if (!auth || auth.config.demoMode) return new Response(null, { status: 403 });
   const input = z
     .strictObject({ ref: z.enum(["complaints", "payments"]) })
-    .safeParse(await request.json().catch(() => null));
+    .safeParse(await readBoundedJson(request, 16 * 1024));
   if (!input.success) return new Response(null, { status: 400 });
   const ledger = getRuntimePostgresRepository();
   const apiKey = auth.config.contextDevApiKey;
@@ -85,14 +76,9 @@ const review = z.strictObject({
   confirmed: z.literal(true),
 });
 export async function PUT(request: Request) {
-  const auth = await requireAdmin(request);
-  if (
-    !auth ||
-    auth.config.demoMode ||
-    request.headers.get("origin") !== auth.config.appBaseUrl
-  )
-    return new Response(null, { status: 403 });
-  const input = review.safeParse(await request.json().catch(() => null));
+  const auth = await requireAdminMutation(request);
+  if (!auth || auth.config.demoMode) return new Response(null, { status: 403 });
+  const input = review.safeParse(await readBoundedJson(request, 16 * 1024));
   const source = cameroon.find((c) => c.id === input.data?.id);
   if (!input.success || !source) return new Response(null, { status: 400 });
   if (!auth.config.flags.enableBeforeYouAgree || !auth.config.contextDevApiKey)

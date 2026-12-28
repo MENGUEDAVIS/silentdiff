@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const browser = z
     .uuid()
     .safeParse(readCookieFromRequest(request, "sd_bya")).data;
-  const [preferences, watches, answers, weeklyTips, regionalAlerts] =
+  const [preferences, watches, answers, weeklyTips, regionalAlerts, footprint] =
     await Promise.all([
       readingProfiles(config, browser).get(id),
       listSubscriptionsForUser(id, config),
@@ -38,6 +38,9 @@ export async function GET(request: Request) {
       config.demoMode
         ? []
         : getRuntimePostgresRepository().library.alerts.preferences(id),
+      config.demoMode
+        ? null
+        : getRuntimePostgresRepository().footprints.get(id),
     ]);
   const {
     displayName,
@@ -59,6 +62,9 @@ export async function GET(request: Request) {
       },
       weeklyTips,
       regionalAlerts,
+      footprint: footprint
+        ? { products: footprint.products, savedAt: footprint.savedAt }
+        : null,
       preferences,
       subscriptions: watches.map(
         ({

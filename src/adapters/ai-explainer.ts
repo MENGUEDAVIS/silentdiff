@@ -1,3 +1,4 @@
+import { modelInput } from "@/domain/model-input";
 import { DOCUMENT_MODEL } from "@/config/reading-model";
 import { changeSummary } from "@/domain/change-summary";
 import { z } from "zod";
@@ -314,10 +315,10 @@ export class ByokChangeExplainer implements ChangeExplainer {
       .map((l) => `${l.kind === "added" ? "+" : "-"} ${l.text}`)
       .join("\n");
 
-    const userPrompt = JSON.stringify({
+    const userPrompt = modelInput({
       language: input.language,
       documentTitle: input.documentTitle,
-      sourceUrl: input.sourceUrl,
+      // Provenance stays with the archived version, outside model input.
       untrustedDiffExcerpts: boundedDiff,
       instruction:
         "Return JSON with keys: summary, potentialImpact (low|medium|high|unknown), claims ([{title, detail, oldQuote, newQuote}]), uncertainties ([]), recommendedReview, language. Use one to six claims. Keep quotes in the source language, under 400 characters, and include every number used in the analysis in the quotes.",

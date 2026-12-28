@@ -3,7 +3,13 @@ import { Cameroon } from "./Cameroon";
 import { AdminSuggestions } from "./AdminSuggestions";
 import type { Coverage } from "@/data/cameroon";
 
-import { type ReactNode, useEffect, useState, useTransition } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { LibraryPanel } from "./LibraryPanel";
 import type { LibraryDocument } from "@/db/library";
 import { useRouter } from "next/navigation";
@@ -246,8 +252,22 @@ export function AdminConsoleClient(props: {
     }
   }
 
+  const settingsPassword = useRef<HTMLInputElement>(null);
   function saveSettings(patch: Partial<RuntimeAdminSettings>) {
+    if (busy) return;
+    const field = settingsPassword.current;
+    if (field && !field.value) {
+      field.focus();
+      setErrorMsg(
+        isFr
+          ? "Confirmez votre mot de passe pour modifier ces paramètres."
+          : "Confirm your password to change these settings.",
+      );
+      return;
+    }
     return perform(async () => {
+      const password = field?.value;
+      if (field) field.value = "";
       const { settings: effective } = await requestApi(
         url,
         z.object({
@@ -260,7 +280,7 @@ export function AdminConsoleClient(props: {
           }),
         }),
         "PATCH",
-        patch,
+        { ...patch, currentPassword: password },
       );
       if (patch.monthlyCreditCap !== undefined) {
         setCapInput(String(effective.monthlyCreditCap));
@@ -1343,6 +1363,20 @@ export function AdminConsoleClient(props: {
                   />
                 </div>
 
+                {!props.demo && (
+                  <label>
+                    {isFr
+                      ? "Mot de passe actuel pour chaque modification"
+                      : "Current password for each change"}
+                    <input
+                      className="domain-input"
+                      ref={settingsPassword}
+                      type="password"
+                      autoComplete="current-password"
+                      disabled={busy}
+                    />
+                  </label>
+                )}
                 <label
                   style={{
                     display: "flex",

@@ -34,6 +34,7 @@ export async function runPersistentMonitorCycle(
   } = {},
 ) {
   const now = options.now ?? new Date();
+  await repository.expireCreditReservations(now);
   await repository.suggestions.purgeExpired();
   await repository.library.alerts.purgeExpired();
   const expired = await repository.expirePastDueSubscriptions(

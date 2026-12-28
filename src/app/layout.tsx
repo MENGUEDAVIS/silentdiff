@@ -1,3 +1,4 @@
+import { PrivatePageHistory } from "@/components/PrivatePageHistory";
 import type { Metadata, Viewport } from "next";
 import { InstallProvider } from "@/components/InstallApp";
 import { headers } from "next/headers";
@@ -33,6 +34,7 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
+        <PrivatePageHistory />
         <InstallProvider>{children}</InstallProvider>
       </body>
     </html>

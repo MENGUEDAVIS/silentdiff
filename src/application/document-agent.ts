@@ -1,3 +1,4 @@
+import { modelInput } from "@/domain/model-input";
 import {
   targetFields,
   reviewEnums,
@@ -221,7 +222,7 @@ export const readDocuments = async (
             safety +
               guidance +
               " Inspect every paragraph independently. Return only two booleans. applicable means the document is an official policy, terms or guidance of the requested service relevant to this topic. Reject commentary, sample policies, unrelated products, news, inaccessible pages or another jurisdiction. silent means no paragraph answers even a substantive part of the question. A generic statement about improvement alone does not address AI training. If uncertain set the corresponding flag false. Never interpret silence as permission or prohibition. Return JSON matching the schema.",
-            JSON.stringify({ ...task, paragraphs: window }),
+            modelInput({ ...task, paragraphs: window }),
             Object.keys(check.shape),
           ),
         ),
@@ -243,7 +244,7 @@ export const readDocuments = async (
           parseModelJson(
             await invoke(
               locate + guidance,
-              JSON.stringify({ ...task, paragraphs: window }),
+              modelInput({ ...task, paragraphs: window }),
             ),
           ),
         );
@@ -276,7 +277,7 @@ export const readDocuments = async (
       const raw = parseDraft(
         await invoke(
           instruction,
-          JSON.stringify(
+          modelInput(
             pass
               ? { ...body, revision, previousSources: rejected?.sources }
               : body,
@@ -377,7 +378,7 @@ export const readDocuments = async (
         parseModelJson(
           await invoke(
             review + guidance,
-            JSON.stringify({
+            modelInput({
               ...task,
               draft,
               paragraphs: paragraphs.map((p) =>

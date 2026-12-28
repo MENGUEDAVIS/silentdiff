@@ -1,0 +1,32 @@
+# Quelles données quittent la lecture ?
+
+Une personne qui cherche à fermer un compte peut demander une réponse adaptée à son pays. Le pays et l’activité choisis peuvent alors faire partie de la question envoyée au modèle. La route inspect relit les préférences côté serveur avant de les utiliser. La personne peut aussi avoir écrit des détails privés dans sa question. On ne peut donc pas présenter la requête comme anonyme.
+
+## Matrice au 28 décembre 2026
+
+Dans le tableau, B désigne AWS Bedrock Converse avec AI_MODEL ou amazon.nova-lite-v1:0 par défaut. D désigne le modèle documentaire optionnel Bedrock us.openai.gpt-6.3-astra. Le modèle réellement appelé dépend de la configuration et de la branche empruntée. « Inconnue » signifie que la durée de conservation du fournisseur n’a pas été établie. Les noms de tests renvoient à tests/*.test.ts. Ils couvrent le comportement mentionné à des degrés différents.
+
+| Fonction | Fournisseur et modèle | Données, finalité et nécessité | Transformation avant envoi | Conservation | Contrôle local |
+|---|---|---|---|---|---|
+| Compréhension et traduction | B ou D selon appel | Question éventuellement précisée pour retrouver les passages correspondants | Texte masqué, traduction facultative, sortie stricte de 500 caractères maximum | Inconnue | reading-answer, reading-profile |
+| Identification du service | D | Nom saisi et candidats pour lever une ambiguïté | Domaine, titre filtré et numéro, sans URL complète | Inconnue | research-agent et lecture de service-resolution |
+| Planification et choix des documents | D | Question, service, zones, thèmes, lacunes, budget restant et aperçu des preuves pour choisir la prochaine étape | Numéros, hôtes, titres, qualité, aperçus limités, chemins retirés des candidats | Inconnue | research-agent, reading-context |
+| Découverte, recherche, carte, capture et suivi | Context.dev, API web sans modèle choisi par SilentDiff | Nom de service, requêtes thématiques, domaine ou URL nécessaires à la collecte. Un suivi requiert aussi ses paramètres de livraison | Destination validée par le parcours concerné. Une URL soumise peut contenir une requête. Le masque des modèles ne s’applique pas au transport HTTP | Inconnue pour le produit | reading-context, context-changes, monitor-activation |
+| Classement expérimental | Encodeur E5 local facultatif | Requête et extraits nécessaires au classement | Textes masqués, socket local | Aucun stockage dans le client de socket, processus à vérifier | reading-vectors, véritable classement ignoré |
+| Lecture, sélection, comparaison de marchés | B ou D | Question, thème, marché et passages admissibles pour trouver une clause | Fenêtres numérotées ou extraits et sections, sans transmettre le dossier du compte | Inconnue | document-agent, reading-answer |
+| Vérification, nouvelle tentative, reformulation et lecture juridique | B ou D | Brouillon, assertions et passages pour vérifier acteurs, délais, conditions et territoire | Schémas de sortie, identifiants locaux, refus si justification insuffisante | Inconnue | reading-answer, legal-research, document-agent |
+| Explication d’une fiche | D ou B | Résumer une règle applicable à l’entreprise | Premier élément probant requis, sujet, identifiant et résumé public dédoublonné, sans question privée | Inconnue | brief-explanation |
+| Différences, synthèse et conseil de relecture | B ou adaptateur à clé fournie | Titre, langue et lignes ajoutées ou retirées pour expliquer une évolution | Diff borné et masqué, URL de provenance conservée côté application | Inconnue | ai-usage, phase6-security-ai-email |
+| Test d’administration | B | Contrôle de disponibilité sur un exemple synthétique | Deux versions du registre de fixtures, même adaptateur de comparaison | Inconnue | admin-settings-persistence et inspection de la route settings, aucun appel réel |
+| Conseils hebdomadaires | Aucun modèle, Resend pour l’envoi | Adresse, langue, conseil du catalogue et lien de désinscription nécessaires après accord | Rotation éditoriale, sans inventaire | Inconnue chez Resend | weekly-tips, postgres-monitoring |
+| My Digital Footprint | Aucun modèle pour sélectionner et effacer | Le texte collé reste local. La sauvegarde volontaire transmet les produits confirmés. Une question explicitement lancée suit les flux ci-dessus | Aucun traitement en masse à l’import | Sélection sauvegardée jusqu’au remplacement ou effacement, sauvegardes à traiter séparément | footprint-save, footprint-check.mjs |
+
+Les autres valeurs par défaut de l’adaptateur de comparaison sont Claude Haiku 4.5 (claude-haiku-4-5-20251001), OpenAI gpt-4o-mini, Gemini gemini-2.5-flash et Grok grok-3-mini. Leur présence dans le code ne démontre aucune activation.
+
+## Preuves et limites
+
+Le sérialiseur de src/domain/model-input.ts masque les formes reconnues d’URL HTTP(S) ou www, d’adresse électronique et de jeton Bearer dans les valeurs textuelles. Il remplace chaque unité UTF-16 par une espace pour conserver la position du passage. Le document archivé, son empreinte, sa date et ses liens ne sont pas réécrits. Les tests reading-context suivent encore la référence choisie et vérifient la citation en fin de document. Les liens restent résolus par le code. Un numéro proposé par le modèle ne donne aucun droit supplémentaire.
+
+La sélection des champs précède le masquage. Ni les noms propres, ni tout identifiant libre, ni tous les secrets possibles ne sont reconnus. Les instructions restent distinctes des documents. Avant une promesse publique, confirmer les contrats de conservation par région, les traces d’invocation Bedrock, la rétention des journaux techniques, les sous-traitants et le cycle de suppression des sauvegardes.
+
+Les appels d’explication comptabilisent fournisseur, modèle, contexte, appels, jetons et valeurs absentes. Le test reading-answer vérifie aussi le cas d’une réponse rejetée. reading-context classe les interruptions. Les erreurs brutes des chemins de découverte, activation et abonnement modifiés ne sont plus transmises à la console. La CLI du worker renvoie désormais un nombre dans errors. Adapter les lecteurs externes qui attendaient un tableau. L’administration des lectures peut présenter des URL et des indicateurs agrégés. Ne pas exporter les traces, questions, liens privés, en-têtes ou corps fournisseurs dans des outils de mesure. Le proxy, les journaux de l’hébergeur et les outils externes restent à contrôler.

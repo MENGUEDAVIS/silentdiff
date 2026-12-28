@@ -99,10 +99,18 @@ export class ContextDevWebClient {
           response.status,
         );
       }
-      const raw = await readBoundedBody(response, 4 * 1024 * 1024);
-      if (!raw)
-        throw new ContextWebUnavailable("Context.dev response is too large.");
-      const responseBody: unknown = JSON.parse(raw.toString("utf8"));
+      // A completed charge can outlive a broken stream. Keep settlement
+      // outside the parse path so a ledger failure never triggers a retry.
+      let responseBody: unknown;
+      try {
+        const raw = await readBoundedBody(response, 4 * 1024 * 1024);
+        if (!raw) throw new Error("Response too large.");
+        responseBody = JSON.parse(raw.toString("utf8"));
+      } catch {
+        if (reported !== null) await settle?.(reported);
+        // A malformed success must not enable optional paid fallback calls.
+        throw new Error("Context.dev response could not be read.");
+      }
       const metadataCredits =
         typeof responseBody === "object" &&
         responseBody !== null &&

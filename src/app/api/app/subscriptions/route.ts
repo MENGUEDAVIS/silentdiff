@@ -74,8 +74,8 @@ export async function GET(request: Request) {
         subscriptions: subscriptions.map(toLiveSubscription),
         globalKillSwitch: settings.killSwitchActive,
       });
-    } catch (error) {
-      console.error("Could not load persisted user subscriptions.", error);
+    } catch {
+      console.error("Could not load persisted user subscriptions.");
       return NextResponse.json(
         { error: "SUBSCRIPTIONS_UNAVAILABLE" },
         { status: 503 },
@@ -263,7 +263,7 @@ export async function PATCH(request: Request) {
                     : 503;
         return NextResponse.json({ error: error.code }, { status });
       }
-      console.error("Could not update persisted user subscription.", error);
+      console.error("Could not update persisted user subscription.");
       return NextResponse.json(
         { error: "SUBSCRIPTION_UPDATE_FAILED" },
         { status: 503 },

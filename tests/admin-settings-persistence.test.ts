@@ -1,11 +1,16 @@
 import {
   PATCH as regional,
+  PUT as publish,
   POST as regulations,
 } from "@/app/api/admin/regional/route";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PATCH as reviewSuggestion } from "@/app/api/admin/suggestions/route";
 import { hashPassword } from "@/application/passwords";
 import { POST as login } from "@/app/api/auth/admin-login/route";
-import { GET as profile } from "@/app/api/admin/profile/route";
+import {
+  GET as profile,
+  PATCH as patchProfile,
+} from "@/app/api/admin/profile/route";
 import { signSessionToken, SESSION_COOKIE_NAME } from "@/application/auth";
 import { POPULAR_SOURCES } from "@/data/popular-sources";
 
@@ -23,6 +28,11 @@ function operatorRequest(
   options: RequestInit = {},
 ) {
   const headers = new Headers(options.headers);
+  if (options.body && !(options.body instanceof FormData)) {
+    if (!headers.has("origin")) headers.set("origin", "http://localhost:3000");
+    if (!headers.has("content-type"))
+      headers.set("content-type", "application/json");
+  }
   if (mocks.cookieValue)
     headers.set("cookie", `${SESSION_COOKIE_NAME}=${mocks.cookieValue}`);
   return new Request(url, { ...options, headers });
@@ -30,6 +40,7 @@ function operatorRequest(
 
 vi.mock("@/db/runtime", () => ({
   getRuntimePostgresRepository: () => ({
+    adminSessions: { issue: async () => true, active: async () => true },
     findAdminByEmail: mocks.findAdminByEmail,
     recordAiUsage: mocks.recordAiUsage,
     getAdminOverview: mocks.getAdminOverview,
@@ -65,6 +76,7 @@ describe("production operator access and settings", () => {
         userId: "admin-test",
         email: "admin@example.com",
         role: "instance_admin",
+        sid: "synthetic-operator-session",
         exp: Math.floor(Date.now() / 1000) + 3600,
       },
       sessionSecret,
@@ -104,6 +116,51 @@ describe("production operator access and settings", () => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it("requires a console origin and JSON before reading any operator mutation", async () => {
+    for (const [handler, method] of [
+      [patchProfile, "PATCH"],
+      [patchAdminSettings, "PATCH"],
+      [postAdminSettings, "POST"],
+      [regional, "PATCH"],
+      [regulations, "POST"],
+      [publish, "PUT"],
+      [reviewSuggestion, "PATCH"],
+    ] as const) {
+      const invalidHeaders: HeadersInit[] = [
+        { origin: "https://other.example" },
+        { origin: "null" },
+        { "content-type": "text/plain" },
+      ];
+      for (const headers of invalidHeaders) {
+        const request = operatorRequest(undefined, {
+          method,
+          headers,
+          body: "{}",
+        });
+        expect((await handler(request)).status).toBe(403);
+        expect(request.bodyUsed).toBe(false);
+      }
+      const missing = operatorRequest(undefined, { method, body: "{}" });
+      missing.headers.delete("origin");
+      expect((await handler(missing)).status).toBe(403);
+    }
+    expect(mocks.updateInstanceSettings).not.toHaveBeenCalled();
+  });
+
+  it("accepts only declared settings within the JSON budget", async () => {
+    for (const body of [
+      JSON.stringify({ allowPublicSignups: true, extra: true }),
+      " ".repeat(16384) + "{}",
+      "{",
+    ]) {
+      const response = await patchAdminSettings(
+        operatorRequest(undefined, { method: "PATCH", body }),
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(mocks.updateInstanceSettings).not.toHaveBeenCalled();
   });
 
   function probeBedrock() {
@@ -197,14 +254,20 @@ describe("production operator access and settings", () => {
       operatorRequest("http://localhost:3000/api/admin/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowPublicSignups: false }),
+        body: JSON.stringify({
+          allowPublicSignups: false,
+          currentPassword: "test passphrase",
+        }),
       }),
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith({
-      allowPublicSignups: false,
-    });
+    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith(
+      {
+        allowPublicSignups: false,
+      },
+      expect.objectContaining({ id: "admin-test" }),
+    );
     await expect(response.json()).resolves.toMatchObject({
       settings: { allowPublicSignups: false },
     });
@@ -242,11 +305,33 @@ describe("production operator access and settings", () => {
     const response = await getAdminSettings(operatorRequest());
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
     expect(mocks.getInstanceSettings).toHaveBeenCalledOnce();
     await expect(response.json()).resolves.toMatchObject({
       settings: { allowPublicSignups: false },
       library: [],
     });
+  });
+
+  it("protects the operator session on HTTPS outside production", async () => {
+    vi.stubEnv("APP_BASE_URL", "https://app.example");
+    const body = new FormData();
+    body.set("email", "admin@example.com");
+    body.set("password", "test passphrase");
+    const response = await login(
+      new Request("https://app.example/api/auth/admin-login", {
+        method: "POST",
+        body,
+      }),
+    );
+    const cookie = response.cookies.get(SESSION_COOKIE_NAME);
+    expect(cookie?.secure).toBe(true);
+    expect(cookie?.httpOnly).toBe(true);
+    expect(cookie?.sameSite).toBe("lax");
+    expect(cookie?.path).toBe("/");
+    expect(cookie?.domain).toBeUndefined();
+    expect(cookie?.maxAge).toBe(43200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("accepts the persisted password and never returns the hash", async () => {
@@ -316,10 +401,13 @@ describe("production operator access and settings", () => {
     const response = await patchAdminSettings(
       operatorRequest("https://app.example/api/admin/settings", {
         method: "PATCH",
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ ...patch, currentPassword: "test passphrase" }),
       }),
     );
-    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith(patch);
+    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith(
+      patch,
+      expect.objectContaining({ id: "admin-test" }),
+    );
     await expect(response.json()).resolves.toMatchObject({
       settings: patch,
       sharedSources: [],

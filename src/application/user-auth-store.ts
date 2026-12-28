@@ -21,7 +21,11 @@ import {
 } from "@/application/tokens";
 import { loadConfig } from "@/config";
 import { getRuntimePostgresRepository } from "@/db/runtime";
-import type { PostgresRepository, UserRecord } from "@/db/repository";
+import type {
+  PostgresRepository,
+  UserRecord,
+  RotateUserSession,
+} from "@/db/repository";
 
 export type UserProfile = Omit<UserAccountRecord, "passwordHash"> & {
   readonly googleLinked?: boolean;
@@ -71,6 +75,7 @@ export interface UserAuthStore {
     readonly emailAlertsEnabled?: boolean;
     readonly currentPassword?: string;
     readonly newPassword?: string;
+    readonly rotate?: RotateUserSession;
   }): Promise<UserProfileUpdateResult>;
   markUserEmailVerified(
     userId: string,
@@ -153,6 +158,7 @@ class InMemoryUserAuthStore implements UserAuthStore {
     readonly emailAlertsEnabled?: boolean;
     readonly currentPassword?: string;
     readonly newPassword?: string;
+    readonly rotate?: RotateUserSession;
   }): Promise<UserProfileUpdateResult> {
     return updateProfileInMemory(params);
   }
@@ -295,6 +301,7 @@ export class PostgresUserAuthStore implements UserAuthStore {
     readonly emailAlertsEnabled?: boolean;
     readonly currentPassword?: string;
     readonly newPassword?: string;
+    readonly rotate?: RotateUserSession;
   }): Promise<UserProfileUpdateResult> {
     const currentUser = await this.repository.findUserById(params.userId);
     if (currentUser?.status !== "active" || currentUser.role !== "user")
@@ -315,13 +322,18 @@ export class PostgresUserAuthStore implements UserAuthStore {
       passwordHash = hashPassword(params.newPassword);
     }
 
-    const updated = await this.repository.updateUserProfile({
-      userId: params.userId,
-      displayName: params.displayName?.trim() || undefined,
-      alertLanguage: params.alertLanguage,
-      emailAlertsEnabled: params.emailAlertsEnabled,
-      passwordHash,
-    });
+    const updated = await this.repository.updateUserProfile(
+      {
+        userId: params.userId,
+        displayName: params.displayName?.trim() || undefined,
+        alertLanguage: params.alertLanguage,
+        emailAlertsEnabled: params.emailAlertsEnabled,
+        passwordHash,
+      },
+      passwordHash && currentUser.passwordHash
+        ? { previousHash: currentUser.passwordHash, rotate: params.rotate }
+        : undefined,
+    );
     if (!updated) return { ok: false, error: "USER_NOT_FOUND" };
     return { ok: true, profile: toUserProfile(updated) };
   }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import { setSessionCookie } from "@/application/request-session";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { authenticateOperator } from "@/application/admin";
 import { loadConfig } from "@/config";
@@ -32,12 +32,12 @@ export async function POST(request: Request) {
   }
 
   const config = loadConfig();
-  const admin = await authenticateOperator(
+  const token = await authenticateOperator(
     config,
     parsed.data.email,
     parsed.data.password,
   );
-  if (!admin) {
+  if (!token) {
     return NextResponse.redirect(
       buildPublicRedirectUrl(
         `/${locale}/admin/login?error=invalid_credentials`,
@@ -46,27 +46,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const now = Math.floor(Date.now() / 1000);
-  const token = signSessionToken(
-    {
-      userId: admin.id,
-      email: admin.email,
-      role: "instance_admin",
-      exp: now + 60 * 60 * 12,
-    },
-    config.sessionSecret,
-  );
-
   const response = NextResponse.redirect(
     buildPublicRedirectUrl(`/${locale}/admin`),
     303,
   );
-  response.cookies.set(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: config.nodeEnv === "production",
-    path: "/",
-    maxAge: 60 * 60 * 12,
-  });
+  setSessionCookie(response, config, token);
   return response;
 }

@@ -1,3 +1,4 @@
+import { modelInput } from "@/domain/model-input";
 import { createConnection } from "node:net";
 
 // The worker is local, with no HTTP listener, document store or credentials.
@@ -14,7 +15,7 @@ export async function embedReading(
     8000,
   );
   try {
-    socket.write(JSON.stringify(texts) + "\n");
+    socket.write(modelInput(texts) + "\n");
     let offset = 0;
     for await (const chunk of socket) {
       if (!Buffer.isBuffer(chunk) || offset + chunk.length > bytes.length)

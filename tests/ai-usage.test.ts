@@ -13,6 +13,36 @@ const input = {
   sourceUrl: "https://example.org/pricing",
   language: "en",
 } as const;
+it.each(["bedrock", "anthropic", "openai", "gemini", "grok"] as const)(
+  "limits %s explanation requests to the change, without URL or credentials in the model payload",
+  async (provider) => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({}));
+    const explainer = new ByokChangeExplainer({
+      provider,
+      apiKey: "synthetic-provider-marker",
+      fetchImpl,
+    });
+    const sourceUrl = "https://example.org/private-path?ref=private-query";
+    const result = await explainer.explain({ ...input, sourceUrl });
+    expect(result.analysisStatus).toBe("fallback_deterministic");
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    const options = fetchImpl.mock.calls[0]?.[1];
+    expect(options?.redirect).toBe("error");
+    const payload = String(options?.body);
+    expect(payload).toContain("untrustedDiffExcerpts");
+    expect(payload).toContain(input.documentTitle);
+    for (const marker of [
+      "private-path",
+      "private-query",
+      "sourceUrl",
+      "synthetic-provider-marker",
+    ])
+      expect(payload.includes(marker)).toBe(false);
+  },
+);
+
 describe("provider usage accounting", () => {
   it.each([
     ["bedrock", { usage: { inputTokens: 78, outputTokens: 21 } }],

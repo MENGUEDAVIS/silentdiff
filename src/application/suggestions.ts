@@ -2,7 +2,7 @@ import { z } from "zod";
 import { categorySchema } from "@/domain/suggestions";
 import { countries } from "@/domain/reading-scope";
 import { publicDomain, UnsafeUrlError } from "@/domain/url";
-import { readBoundedBody } from "./webhook-body";
+import { readBoundedJson } from "./webhook-body";
 
 // Reject personal narratives, identifiers and copy-pasted messages before storage.
 // Operators see text only. The submitted domain is never resolved, linked or fetched.
@@ -68,13 +68,5 @@ export async function suggestionBody(request: Request) {
     )
   )
     return null;
-  const body = await readBoundedBody(request, 4096);
-  if (!body) return null;
-  try {
-    const value: unknown = JSON.parse(body.toString("utf8"));
-    return value;
-  } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  }
+  return readBoundedJson(request, 4096);
 }

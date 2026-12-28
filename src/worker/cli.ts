@@ -20,7 +20,9 @@ async function runCli() {
       new PostgresRepository(db, config.enforcedLimits),
       config,
     );
-    process.stdout.write(`${JSON.stringify(report)}\n`);
+    process.stdout.write(
+      `${JSON.stringify({ ...report, errors: report.errors.length })}\n`,
+    );
     if (cycleIncomplete(report)) process.exitCode = 1;
   } finally {
     await db.end();

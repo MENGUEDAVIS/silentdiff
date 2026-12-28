@@ -126,7 +126,22 @@ describe("PostgresRepository", () => {
     expect(updated.monthlyCreditCap).toBe(5000);
     expect(updated.defaultWindowDays).toBe(45);
     expect(updated.killSwitchActive).toBe(true);
-    expect(queries[1]?.values).toEqual([5000, null, 45, false, true]);
+    expect(queries[1]?.values).toEqual([
+      5000,
+      null,
+      45,
+      false,
+      true,
+      null,
+      null,
+      null,
+      [
+        "monthlyCreditCap",
+        "defaultWindowDays",
+        "allowPublicSignups",
+        "killSwitchActive",
+      ],
+    ]);
 
     await expect(
       repo.updateInstanceSettings({ defaultWindowDays: 3 }),

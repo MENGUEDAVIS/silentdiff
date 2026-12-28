@@ -66,11 +66,8 @@ export async function initializeActivatedMonitorBaseline(params: {
       try {
         await params.provider.pauseMonitor(params.activation.monitorId);
         monitorPaused = true;
-      } catch (cleanupError) {
-        console.error(
-          "Could not pause a monitor without a complete baseline.",
-          cleanupError,
-        );
+      } catch {
+        console.error("Could not pause a monitor without a complete baseline.");
       }
 
       try {
@@ -78,11 +75,8 @@ export async function initializeActivatedMonitorBaseline(params: {
           params.activation.sourceId,
           monitorPaused ? "paused" : "failed",
         );
-      } catch (cleanupError) {
-        console.error(
-          "Could not persist the failed baseline state.",
-          cleanupError,
-        );
+      } catch {
+        console.error("Could not persist the failed baseline state.");
       }
     }
 
@@ -97,11 +91,8 @@ export async function initializeActivatedMonitorBaseline(params: {
       if (!pausedSubscription || pausedSubscription.status !== "paused") {
         throw new Error("Could not pause the subscription without a baseline.");
       }
-    } catch (cleanupError) {
-      console.error(
-        "Could not pause a subscription without a baseline.",
-        cleanupError,
-      );
+    } catch {
+      console.error("Could not pause a subscription without a baseline.");
     }
     throw error;
   }

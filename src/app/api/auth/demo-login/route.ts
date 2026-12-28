@@ -1,6 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME, signSessionToken } from "@/application/auth";
+import {
+  SESSION_SECONDS,
+  setSessionCookie,
+} from "@/application/request-session";
+import { signSessionToken } from "@/application/auth";
 import { buildPublicRedirectUrl } from "@/application/http";
 import { authDestination } from "@/application/auth-destination";
 import { loadConfig } from "@/config";
@@ -36,7 +40,7 @@ export async function POST(request: Request) {
       userId: isAdmin ? "adm_primary" : "usr_local_1",
       email: isAdmin ? "admin@silentdiff.local" : "user@silentdiff.local",
       role: isAdmin ? "instance_admin" : "user",
-      exp: now + 60 * 60 * 12,
+      exp: now + SESSION_SECONDS,
     },
     config.sessionSecret,
   );
@@ -48,12 +52,6 @@ export async function POST(request: Request) {
     buildPublicRedirectUrl(destination),
     303,
   );
-  response.cookies.set(SESSION_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: config.nodeEnv === "production",
-    path: "/",
-    maxAge: 60 * 60 * 12,
-  });
+  setSessionCookie(response, config, token);
   return response;
 }

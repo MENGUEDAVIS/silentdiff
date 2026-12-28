@@ -5,12 +5,17 @@ import { createRequire } from "node:module";
 import { argv } from "node:process";
 import { mkdir } from "node:fs/promises";
 import console from "node:console";
-const [engine = "chromium", modulePath = "playwright", executablePath] =
-  argv.slice(2);
+const [
+  engine = "chromium",
+  modulePath = "playwright",
+  executablePath,
+  port = "3177",
+] = argv.slice(2);
+assert(/^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
 assert(["chromium", "webkit"].includes(engine));
 const browser = createRequire(import.meta.url)(modulePath)[engine];
 await mkdir(".reports/footprint", { recursive: true });
-const b = await browser.launch({ executablePath });
+const b = await browser.launch({ executablePath: executablePath || undefined });
 try {
   const ctx = await b.newContext({
     isMobile: true,
@@ -23,7 +28,7 @@ try {
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
   const open = async (path) => {
-    await p.goto("http://127.0.0.1:3177/" + path);
+    await p.goto(`http://127.0.0.1:${port}/` + path);
     await p.addStyleTag({ content: "nextjs-portal {display:none!important}" });
     await p.waitForTimeout(450);
   };
@@ -102,8 +107,8 @@ try {
   await btn(/Tout sélectionner/).click();
   await btn(/Voir mon bilan/).click();
   assert.equal(await p.locator("article").count(), 24);
-  await btn("Effacer mon bilan").click();
-  await btn("Tout effacer").click();
+  await btn("Effacer le bilan local").click();
+  await btn("Effacer sur cet appareil").click();
   assert.equal(await btn(/Voir mon bilan/).isDisabled(), true);
   assert(
     !(

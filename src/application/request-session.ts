@@ -14,7 +14,7 @@ import type { UserSessionStore } from "@/db/user-sessions";
 import { getUserAuthStore } from "@/application/user-auth-store";
 import type { AppConfig } from "@/config";
 
-const SESSION_SECONDS = 12 * 60 * 60;
+export const SESSION_SECONDS = 12 * 60 * 60;
 
 export function cookieOptions(config: AppConfig) {
   return {
@@ -29,6 +29,15 @@ export function cookieOptions(config: AppConfig) {
 
 export async function issueUserSession(
   response: NextResponse,
+  config: AppConfig,
+  user: { id: string; email: string },
+  sessions?: UserSessionStore,
+) {
+  const token = await createUserSession(config, user, sessions);
+  setSessionCookie(response, config, token);
+}
+
+export async function createUserSession(
   config: AppConfig,
   user: { id: string; email: string },
   sessions?: UserSessionStore,
@@ -51,6 +60,14 @@ export async function issueUserSession(
       exp,
     );
   }
+  return token;
+}
+
+export function setSessionCookie(
+  response: NextResponse,
+  config: AppConfig,
+  token: string,
+) {
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     ...cookieOptions(config),
     maxAge: SESSION_SECONDS,
@@ -68,6 +85,16 @@ export async function sessionForConfig(
     Math.floor(Date.now() / 1000),
   );
   if (!session?.role || !token) return null;
+  if (session.role === "instance_admin") {
+    if (config.demoMode) return session.sid === undefined ? session : null;
+    return session.sid &&
+      (await getRuntimePostgresRepository().adminSessions.active(
+        session.userId,
+        hashSingleUseToken(token),
+      ))
+      ? session
+      : null;
+  }
   // A signed demo cookie can survive a switch to persistent storage.
   if (
     !config.demoMode &&
