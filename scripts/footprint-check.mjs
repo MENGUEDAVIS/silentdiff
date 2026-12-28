@@ -5,8 +5,13 @@ import { createRequire } from "node:module";
 import { argv } from "node:process";
 import { mkdir } from "node:fs/promises";
 import console from "node:console";
-const [engine = "chromium", modulePath = "playwright", executablePath] =
-  argv.slice(2);
+const [
+  engine = "chromium",
+  modulePath = "playwright",
+  executablePath,
+  port = "3177",
+] = argv.slice(2);
+assert(/^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) <= 65535);
 assert(["chromium", "webkit"].includes(engine));
 const browser = createRequire(import.meta.url)(modulePath)[engine];
 await mkdir(".reports/footprint", { recursive: true });
@@ -23,7 +28,7 @@ try {
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
   const open = async (path) => {
-    await p.goto("http://127.0.0.1:3177/" + path);
+    await p.goto(`http://127.0.0.1:${port}/` + path);
     await p.addStyleTag({ content: "nextjs-portal {display:none!important}" });
     await p.waitForTimeout(450);
   };
