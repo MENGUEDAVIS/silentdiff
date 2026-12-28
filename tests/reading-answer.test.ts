@@ -53,7 +53,11 @@ const valid = {
 it("reserves before Converse and cites the original sentence without sending the URL", async () => {
   const reserve = vi.fn(async () => true);
   const answer = await answerReading(
-    await read(),
+    {
+      ...(await read()),
+      prompt:
+        "Comment utilisez-vous mes données ? reader@example.test https://example.org/hidden?private-marker=1 Bearer synthetic-marker",
+    },
     "data-collected",
     "fr",
     config,
@@ -63,6 +67,9 @@ it("reserves before Converse and cites the original sentence without sending the
       expect(String(url)).toContain("bedrock-runtime.us-east-1.amazonaws.com");
       expect(init?.redirect).toBe("error");
       expect(init?.body).not.toContain("test=private");
+      expect(String(init?.body)).not.toMatch(
+        /reader@|private-marker|synthetic-marker/,
+      );
       expect(init?.body).toContain("We use your information");
       return reply(valid);
     },

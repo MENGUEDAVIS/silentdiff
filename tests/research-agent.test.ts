@@ -50,6 +50,8 @@ it("restricts the model to offered public pages and keeps private text out of to
     { action: "map" },
     { action: "read", id: 0 },
   );
+  job.prompt +=
+    " reader@example.test https://example.org/profile?private-marker=1";
   const pages = await researchPages(job);
   expect(job.context.links.mock.calls).toEqual([
     [root, "pricing"],
@@ -60,7 +62,7 @@ it("restricts the model to offered public pages and keeps private text out of to
   ]);
   expect(pages[0]?.extraction).toBe("context_dev_scrape");
   expect(JSON.stringify(job.plan.mock.calls)).not.toMatch(
-    /foreign|secret|foo=bar|example@/u,
+    /foreign|secret|foo=bar|example@|reader@|private-marker|"path":/u,
   );
   expect(job.plan.mock.calls.at(-1)?.[1]).toContain("120 EUR");
 });

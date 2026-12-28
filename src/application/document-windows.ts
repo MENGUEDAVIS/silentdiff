@@ -1,3 +1,5 @@
+import { withoutLinks } from "@/domain/model-input";
+export { withoutLinks } from "@/domain/model-input";
 import { cite } from "@/domain/supplied-reading";
 import type { Evidence } from "@/domain/before-you-agree";
 import type { StoredReadingPage } from "./supplied-reading";
@@ -7,13 +9,6 @@ const maxWindowSize = 2 * maxSelectionSize;
 const maxWindows = 10;
 export type Paragraph = { id: number; document: number; text: string };
 type Source = { page: StoredReadingPage; evidence: Evidence };
-
-export function withoutLinks(text: string) {
-  return text.replace(
-    /(?:https?:\/\/|www\.)\S+|[^\s@]{1,128}@[^\s@]+/giu,
-    (value) => " ".repeat(value.length),
-  );
-}
 
 // Keep an exact UTF-16 offset into the stored version, even across long lines.
 // Only the numbered text goes to the model. The server owns URLs and offsets.

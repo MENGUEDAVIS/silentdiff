@@ -331,7 +331,7 @@ export async function POST(request: Request): Promise<NextResponse> {
                   : 500;
       return NextResponse.json({ error: error.code }, { status });
     }
-    console.error("Document discovery failed.", error);
+    console.error("Document discovery failed.");
     return NextResponse.json({ error: "DISCOVERY_FAILED" }, { status: 502 });
   }
 }

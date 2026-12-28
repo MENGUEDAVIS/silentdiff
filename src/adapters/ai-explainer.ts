@@ -1,3 +1,4 @@
+import { modelInput } from "@/domain/model-input";
 import { DOCUMENT_MODEL } from "@/config/reading-model";
 import { changeSummary } from "@/domain/change-summary";
 import { z } from "zod";
@@ -314,7 +315,7 @@ export class ByokChangeExplainer implements ChangeExplainer {
       .map((l) => `${l.kind === "added" ? "+" : "-"} ${l.text}`)
       .join("\n");
 
-    const userPrompt = JSON.stringify({
+    const userPrompt = modelInput({
       language: input.language,
       documentTitle: input.documentTitle,
       // Provenance stays with the archived version, outside model input.

@@ -1,3 +1,4 @@
+import { modelInput } from "@/domain/model-input";
 import { MAX_READING_PAGES } from "@/domain/reading-questions";
 import type { ReviewTarget } from "./review-target";
 import { requestedScope } from "@/domain/reading-scope";
@@ -343,7 +344,7 @@ export async function researchPages(input: {
           (recheck
             ? " A reviewer found the existing evidence insufficient for this exact question. The target.missing field specifies the unresolved aspect. Prefer suggestedSearch if it targets that aspect and no relevant unread document is already available. Use reviewGaps and targetAreas to seek a different authoritative clause for the missing topic, service and country. A partial finding needs the missing condition, not another copy of the same policy. Do not repeat a read or infer a right from silence. Finish if no suitable source remains."
             : ""),
-        JSON.stringify({
+        modelInput({
           domain: source.hostname,
           requestedService: input.requestedService,
           suggestedTopic,
@@ -361,7 +362,6 @@ export async function researchPages(input: {
             id,
             title,
             host: new URL(url).hostname,
-            path: new URL(url).pathname.slice(0, 220),
           })),
           mapped,
           searches: [...searches],
