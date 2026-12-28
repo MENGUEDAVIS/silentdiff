@@ -85,6 +85,16 @@ export async function sessionForConfig(
     Math.floor(Date.now() / 1000),
   );
   if (!session?.role || !token) return null;
+  if (session.role === "instance_admin") {
+    if (config.demoMode) return session.sid === undefined ? session : null;
+    return session.sid &&
+      (await getRuntimePostgresRepository().adminSessions.active(
+        session.userId,
+        hashSingleUseToken(token),
+      ))
+      ? session
+      : null;
+  }
   // A signed demo cookie can survive a switch to persistent storage.
   if (
     !config.demoMode &&

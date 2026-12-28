@@ -1,6 +1,12 @@
 import { isSameOriginJson } from "./http";
-import { sessionCookie } from "@/application/request-session";
-import { verifySessionToken } from "@/application/auth";
+import {
+  sessionCookie,
+  sessionForConfig,
+  SESSION_SECONDS,
+} from "@/application/request-session";
+import { randomUUID } from "node:crypto";
+import { hashSingleUseToken } from "./tokens";
+import { signSessionToken } from "@/application/auth";
 import { hashPassword, verifyPassword } from "@/application/passwords";
 import {
   authenticateAdmin,
@@ -28,21 +34,42 @@ export async function authenticateOperator(
   email: string,
   password: string,
 ) {
-  if (config.demoMode) return authenticateAdmin(email, password);
-  const account = await getRuntimePostgresRepository().findAdminByEmail(email);
-  return account && verifyPassword(password, account.passwordHash)
-    ? publicProfile(account)
-    : null;
+  const repo = config.demoMode ? null : getRuntimePostgresRepository();
+  const account = repo ? await repo.findAdminByEmail(email) : null;
+  const admin = config.demoMode
+    ? authenticateAdmin(email, password)
+    : account && verifyPassword(password, account.passwordHash)
+      ? account
+      : null;
+  if (!admin) return null;
+  const exp = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
+  const token = signSessionToken(
+    {
+      userId: admin.id,
+      email: admin.email,
+      role: "instance_admin",
+      exp,
+      sid: repo ? randomUUID() : undefined,
+    },
+    config.sessionSecret,
+  );
+  if (
+    repo &&
+    (!account ||
+      !(await repo.adminSessions.issue(
+        admin.id,
+        account.passwordHash,
+        hashSingleUseToken(token),
+        exp,
+      )))
+  )
+    return null;
+  return token;
 }
 
 export async function requireAdmin(request?: Request) {
   const config = loadConfig();
-  const token = await sessionCookie(request);
-  const session = verifySessionToken(
-    token,
-    config.sessionSecret,
-    Math.floor(Date.now() / 1000),
-  );
+  const session = await sessionForConfig(await sessionCookie(request), config);
   if (session?.role !== "instance_admin") return null;
   if (config.demoMode) {
     const profile = getAdminProfile(session.userId);
@@ -77,6 +104,7 @@ export async function changeAdminProfile(
   if (config.demoMode)
     return updateAdminProfile({ adminId: profile.id, ...input });
   const repository = getRuntimePostgresRepository();
+  let expectedHash: string | undefined;
   if (input.newPassword) {
     const account = await repository.findAdminByEmail(profile.email);
     if (
@@ -86,14 +114,18 @@ export async function changeAdminProfile(
     ) {
       return { ok: false, error: "INVALID_CURRENT_PASSWORD" };
     }
+    expectedHash = account.passwordHash;
   }
-  const updated = await repository.updateAdminProfile({
-    adminId: profile.id,
-    displayName: input.displayName,
-    passwordHash: input.newPassword
-      ? hashPassword(input.newPassword)
-      : undefined,
-  });
+  const updated = await repository.updateAdminProfile(
+    {
+      adminId: profile.id,
+      displayName: input.displayName,
+      passwordHash: input.newPassword
+        ? hashPassword(input.newPassword)
+        : undefined,
+    },
+    expectedHash,
+  );
   return updated
     ? { ok: true, profile: publicProfile(updated) }
     : { ok: false, error: "ADMIN_NOT_FOUND" };

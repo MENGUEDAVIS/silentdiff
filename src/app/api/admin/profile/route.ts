@@ -1,3 +1,4 @@
+import { clearSignIn } from "@/application/clear-sign-in";
 import { readBoundedJson } from "@/application/webhook-body";
 import {
   changeAdminProfile,
@@ -37,5 +38,11 @@ export async function PATCH(request: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
-  return NextResponse.json({ profile: result.profile });
+  const response = NextResponse.json(
+    { profile: result.profile },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+  if (parsed.data.newPassword && !auth.config.demoMode)
+    clearSignIn(response, auth.config);
+  return response;
 }

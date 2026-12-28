@@ -1,3 +1,8 @@
+import { POST as adminLogin } from "@/app/api/auth/admin-login/route";
+import {
+  GET as adminProfile,
+  PATCH as editAdmin,
+} from "@/app/api/admin/profile/route";
 import { GET as exportAccount } from "@/app/api/app/account/export/route";
 import { POST as testAlert } from "@/app/api/app/profile/test-alert/route";
 import {
@@ -179,6 +184,104 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
       token,
     };
   }
+
+  it("keeps operator sessions separate, revokes individual logouts and closes every device on recovery", async () => {
+    const email = randomUUID() + "@example.test",
+      password = random(),
+      next = random();
+    const operator = await repo.createAdmin({
+      id: randomUUID(),
+      email,
+      displayName: "Operator",
+      passwordHash: hashPassword(password),
+    });
+    const login = async (value: string) =>
+      tokenOf(
+        await adminLogin(
+          post("/api/auth/admin-login", { email, password: value }),
+        ),
+      );
+    const request = (token: string, body?: unknown) =>
+      new Request(origin + "/api/admin/profile", {
+        method: body ? "PATCH" : "GET",
+        headers: {
+          origin,
+          cookie: SESSION_COOKIE_NAME + "=" + token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const first = await login(password),
+      second = await login(password);
+    const legacy = signSessionToken(
+      {
+        userId: operator.id,
+        email,
+        role: "instance_admin",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      },
+      secret,
+    );
+    expect((await adminProfile(request(legacy))).status).toBe(403);
+    expect(
+      (await editAdmin(request(first, { displayName: "New operator name" })))
+        .status,
+    ).toBe(200);
+    const expired = await login(password);
+    await db.query(
+      "UPDATE admin_sessions SET expires_at=now() WHERE token_hash=$1",
+      [hashSingleUseToken(expired)],
+    );
+    expect((await adminProfile(request(expired))).status).toBe(403);
+    const reader = await existing();
+    expect((await adminProfile(request(reader.token))).status).toBe(403);
+    expect((await getProfile(request(first))).status).toBe(403);
+    expect((await adminProfile(request(first))).status).toBe(200);
+    await logout(
+      post("/api/auth/logout", {}, SESSION_COOKIE_NAME + "=" + first),
+    );
+    expect((await adminProfile(request(first))).status).toBe(403);
+    expect((await adminProfile(request(second))).status).toBe(200);
+    const third = await login(password);
+    expect(
+      (
+        await editAdmin(
+          request(second, { currentPassword: random(), newPassword: next }),
+        )
+      ).status,
+    ).toBe(400);
+    expect((await adminProfile(request(third))).status).toBe(200);
+    const result = await editAdmin(
+      request(second, { currentPassword: password, newPassword: next }),
+    );
+    expect(result.status).toBe(200);
+    expect(result.cookies.get(SESSION_COOKIE_NAME)?.maxAge).toBe(0);
+    for (const token of [second, third])
+      expect((await adminProfile(request(token))).status).toBe(403);
+    const fresh = await login(next);
+    await repo.updateAdminProfile({
+      adminId: operator.id,
+      passwordHash: hashPassword(random()),
+    });
+    expect((await adminProfile(request(fresh))).status).toBe(403);
+    expect((await sessionForConfig(reader.token, loadConfig()))?.userId).toBe(
+      reader.user.id,
+    );
+    const audit = await db.query<{ action: string }>(
+      "SELECT action FROM audit_events WHERE target_id=$1",
+      [operator.id],
+    );
+    expect(audit.rows.map((r) => r.action).sort()).toEqual([
+      "admin.credentials_changed",
+      "admin.credentials_changed",
+      "admin.login",
+      "admin.login",
+      "admin.login",
+      "admin.login",
+      "admin.login",
+      "admin.logout",
+    ]);
+  });
 
   it("rotates a password session, expires previous devices, legacy cookies and recovery links", async () => {
     const { user, password, token, session } = await existing();

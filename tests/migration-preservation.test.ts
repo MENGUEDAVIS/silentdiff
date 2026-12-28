@@ -77,6 +77,7 @@ it.skipIf(!database)(
           "0015_alert_preferences.sql",
           "0016_monitor_notices.sql",
           "0032_password_change.sql",
+          "0033_admin_sessions.sql",
         ]),
       );
       expect(await runMigrations(url.href)).toEqual([]);

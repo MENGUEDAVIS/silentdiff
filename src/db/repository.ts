@@ -1,3 +1,4 @@
+import { AdminSessionStore } from "./admin-sessions";
 import { SavedFootprints } from "./footprints";
 import { loadCompanyPages } from "@/application/company-brief";
 import { ReadingProfiles } from "./reading-profiles";
@@ -925,6 +926,7 @@ export class PostgresRepository {
     this.accountDeletion = new AccountDeletionStore(db);
     this.google = new GoogleAuthStore(db);
     this.sessions = new UserSessionStore(db);
+    this.adminSessions = new AdminSessionStore(db);
   }
 
   public readonly researchMaps: ResearchMaps;
@@ -939,6 +941,7 @@ export class PostgresRepository {
   public readonly accountDeletion: AccountDeletionStore;
   public readonly google: GoogleAuthStore;
   public readonly sessions: UserSessionStore;
+  public readonly adminSessions: AdminSessionStore;
 
   private effectiveSettings(row: InstanceSettingsRow): InstanceSettingsRecord {
     const settings = mapInstanceSettings(row);
@@ -1090,6 +1093,7 @@ export class PostgresRepository {
 
   public async updateAdminProfile(
     input: UpdateAdminProfileInput,
+    expectedHash?: string,
   ): Promise<AdminRecord | null> {
     const validated = parseOrThrow(UpdateAdminProfileSchema, input);
     const result = await this.db.query<AdminRow>(
@@ -1097,12 +1101,13 @@ export class PostgresRepository {
        SET display_name = COALESCE($2, display_name),
            password_hash = COALESCE($3, password_hash),
            updated_at = NOW()
-       WHERE id = $1
+       WHERE id = $1 AND ($4::text IS NULL OR password_hash=$4)
        RETURNING id, email, display_name, password_hash, created_at, updated_at`,
       [
         validated.adminId,
         validated.displayName ?? null,
         validated.passwordHash ?? null,
+        expectedHash ?? null,
       ],
     );
     const row = result.rows[0];

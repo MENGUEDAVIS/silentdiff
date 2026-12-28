@@ -26,9 +26,10 @@ export async function POST(request: Request) {
   );
   if (!config.demoMode && session?.sid && token) {
     try {
-      await getRuntimePostgresRepository().sessions.revoke(
-        hashSingleUseToken(token),
-      );
+      const repo = getRuntimePostgresRepository();
+      const store =
+        session.role === "instance_admin" ? repo.adminSessions : repo.sessions;
+      await store.revoke(hashSingleUseToken(token));
     } catch {
       response = NextResponse.json(
         { error: "SESSION_REVOCATION_FAILED" },

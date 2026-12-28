@@ -40,6 +40,7 @@ function operatorRequest(
 
 vi.mock("@/db/runtime", () => ({
   getRuntimePostgresRepository: () => ({
+    adminSessions: { issue: async () => true, active: async () => true },
     findAdminByEmail: mocks.findAdminByEmail,
     recordAiUsage: mocks.recordAiUsage,
     getAdminOverview: mocks.getAdminOverview,
@@ -75,6 +76,7 @@ describe("production operator access and settings", () => {
         userId: "admin-test",
         email: "admin@example.com",
         role: "instance_admin",
+        sid: "synthetic-operator-session",
         exp: Math.floor(Date.now() / 1000) + 3600,
       },
       sessionSecret,
