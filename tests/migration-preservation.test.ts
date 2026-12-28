@@ -58,7 +58,7 @@ it.skipIf(!database)(
       const state = async () =>
         (
           await db.query(`SELECT
-      (SELECT jsonb_agg(to_jsonb(u)-'google_user_id'-'google_picture_url' ORDER BY id) FROM users u) AS profiles,
+      (SELECT jsonb_agg(('{"password_changed_at":null}'::jsonb || (to_jsonb(u)-'google_user_id'-'google_picture_url')) ORDER BY id) FROM users u) AS profiles,
       (SELECT jsonb_agg(to_jsonb(s)-'uses_context_changes'-'recheck_at'-'failed_checks'-'last_failed_at') FROM shared_sources s) AS documents,
       (SELECT jsonb_agg(a) FROM auth_tokens a) AS links,
       (SELECT jsonb_agg(b) FROM sessions b) AS sessions,
@@ -76,6 +76,7 @@ it.skipIf(!database)(
           "0014_context_changes.sql",
           "0015_alert_preferences.sql",
           "0016_monitor_notices.sql",
+          "0032_password_change.sql",
         ]),
       );
       expect(await runMigrations(url.href)).toEqual([]);
