@@ -5,7 +5,8 @@ import { computeDeterministicDiff } from "@/domain/diff";
 
 const eligible = `u.status='active' AND u.role='user' AND u.email_verified AND u.email_verified_at IS NOT NULL AND u.email_alerts_enabled`;
 const sharedOnly = `NOT EXISTS(SELECT FROM eligible_monitor_subscriptions e WHERE e.user_id=u.id AND e.shared_source_id=s.id)`;
-const running = `w.mode<>'paused' AND w.failures=0 AND NOT coalesce(s.paused_by_admin,false) AND NOT i.kill_switch_active`;
+const refreshed = `w.failures=0`;
+const running = `w.mode<>'paused' AND ${refreshed} AND NOT coalesce(s.paused_by_admin,false) AND NOT i.kill_switch_active`;
 const urls = cameroon.map((c) => c.url);
 export class RegionalStore {
   constructor(private db: Pick<DbPool, "query" | "withTransaction">) {}
@@ -132,10 +133,14 @@ export class RegionalStore {
       .query(`DELETE FROM regional_mail m USING regional_publications p
     WHERE p.id=m.publication_id AND (m.next_attempt IS NULL OR p.reviewed_at<=now()-interval '7 days')`);
   }
+  // A failed refresh defers mail until recovery or publication expiry.
+  // Filter before LIMIT and recheck at claim time without consuming an attempt.
   async due() {
     return (
       await this.db.query<{ id: string }>(
-        `SELECT id FROM regional_mail WHERE next_attempt<=now() AND url=ANY($1::text[]) ORDER BY next_attempt LIMIT 25`,
+        `SELECT m.id FROM regional_mail m JOIN library_watches w ON w.url=m.url
+         WHERE m.next_attempt<=now() AND m.url=ANY($1::text[]) AND ${refreshed}
+         ORDER BY m.next_attempt LIMIT 25`,
         [urls],
       )
     ).rows;
@@ -155,7 +160,7 @@ export class RegionalStore {
  FROM regional_mail m JOIN regional_publications p ON p.id=m.publication_id
  JOIN users u ON u.id=m.user_id JOIN library_watches w ON w.url=m.url
  LEFT JOIN shared_sources s ON s.canonical_url=m.url JOIN instance_settings i ON i.id=1
- WHERE m.id=$1 AND m.url=ANY($3::text[])
+ WHERE m.id=$1 AND m.url=ANY($3::text[]) AND ${refreshed}
  ), claimed AS (
  UPDATE regional_mail m SET attempts=attempts+1,next_attempt=CASE WHEN t.ok AND attempts<2 THEN now()+interval '10 minutes' END
  FROM target t WHERE m.id=t.id AND m.next_attempt<=now() AND attempts<3 RETURNING t.*

@@ -546,6 +546,12 @@ describe.skipIf(!database)("Shared library", () => {
       { subscribed: true },
     ]);
     await store.consent(other.id, url, true);
+    const withdrawing = await repo.createUser({
+      email: randomUUID() + "@example.org",
+      emailVerified: true,
+      emailAlertsEnabled: true,
+    });
+    expect(await store.consent(withdrawing.id, url, true)).toBe(true);
     const duplicate = await repo.createUser({
       email: randomUUID() + "@example.org",
       emailVerified: true,
@@ -558,15 +564,17 @@ describe.skipIf(!database)("Shared library", () => {
       [url, duplicate.id],
     );
     const changed = "2030-01-02T12:00:00.012Z";
-    await repo.library.capture({
-      canonicalUrl: url,
-      extraction: "context_dev_scrape",
-      versionId: "a".repeat(32),
-      title: "Pricing",
-      observedAt: changed,
-      quality: "complete_capture",
-      ...normalizeDocumentText(v1.content),
-    });
+    const capture = (observedAt: string) =>
+      repo.library.capture({
+        canonicalUrl: url,
+        extraction: "context_dev_scrape",
+        versionId: "a".repeat(32),
+        title: "Pricing",
+        observedAt,
+        quality: "complete_capture",
+        ...normalizeDocumentText(v1.content),
+      });
+    await capture(changed);
     expect(await store.observations(null, "en")).toMatchObject([
       { change: null, subscribed: false },
     ]);
@@ -597,6 +605,16 @@ describe.skipIf(!database)("Shared library", () => {
         subscribed: false,
       },
     ]);
+    const selected = await store.due();
+    expect(selected).toHaveLength(3);
+    await repo.library.failure(url, new Date("2030-01-02T13:00:00Z"));
+    expect(await store.due()).toHaveLength(0);
+    // Another worker can observe a failed refresh after selecting the batch.
+    for (const { id } of selected)
+      expect(await store.claim(id, "a".repeat(64))).toBeUndefined();
+    await store.consent(withdrawing.id, url, false);
+    await store.purgeExpired();
+    await capture("2030-01-02T14:00:00Z");
     expect(await store.due()).toHaveLength(2);
     await pool.query(
       "UPDATE users SET email_alerts_enabled=false WHERE id=$1",
@@ -621,7 +639,7 @@ describe.skipIf(!database)("Shared library", () => {
     expect(await store.due()).toHaveLength(0);
     await repo.library.failure(url, new Date("2030-01-03"));
     expect(await store.observations(null, "fr")).toMatchObject([
-      { checked: changed, failed: true },
+      { checked: "2030-01-02T14:00:00.000Z", failed: true },
     ]);
     expect(
       (
