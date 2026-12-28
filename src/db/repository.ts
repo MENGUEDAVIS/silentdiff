@@ -2317,9 +2317,27 @@ export class PostgresRepository {
        UPDATE budget_ledger SET
          status=CASE WHEN $2='refused' THEN 'refunded' ELSE status END,
          reference_id=CASE WHEN $2='uncertain' THEN NULL ELSE reference_id END
-       WHERE id IN (SELECT reservation_id FROM ended) AND operation='monitor' AND status='reserved'`,
+       WHERE id IN (SELECT reservation_id FROM ended) AND operation='monitor' AND status IN ('reserved','unconfirmed')`,
       [watchToken, outcome],
     );
+  }
+
+  // Retain the full estimate until a receipt arrives. Monitor envelopes
+  // cover the rest of their UTC month, unlike individual web requests.
+  public async expireCreditReservations(now: Date) {
+    const result = await this.db.query(
+      `WITH due AS (
+         SELECT id FROM budget_ledger WHERE status='reserved' AND (
+           (operation IN ('reading','discovery','context_changes')
+             AND created_at <= $1::timestamptz - INTERVAL '1 hour')
+           OR (operation='monitor' AND period_month < $2)
+         ) ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED
+       )
+       UPDATE budget_ledger SET status='unconfirmed' FROM due
+       WHERE budget_ledger.id=due.id`,
+      [now, now.toISOString().slice(0, 7)],
+    );
+    return result.rowCount ?? 0;
   }
 
   public async settleWebCredits(
@@ -2331,10 +2349,20 @@ export class PostgresRepository {
     // and block subsequent reservations instead of silently undercounting.
     const result = await this.db.query<{ credits_reserved: number }>(
       `UPDATE budget_ledger SET credits_actual = $2, status = 'settled'
-       WHERE id = $1 AND operation IN ('discovery','context_changes','reading') AND status = 'reserved'
+       WHERE id = $1 AND operation IN ('discovery','context_changes','reading') AND status IN ('reserved','unconfirmed')
        RETURNING credits_reserved`,
       [reservationId, amount],
     );
+    if (!result.rows[0]) {
+      // A concurrent settlement may have committed while UPDATE waited.
+      const replay = await this.db.query(
+        `SELECT 1 FROM budget_ledger WHERE id=$1 AND status='settled'
+         AND operation IN ('discovery','context_changes','reading')
+         AND credits_actual=$2 AND credits_actual<=credits_reserved`,
+        [reservationId, amount],
+      );
+      if (replay.rowCount === 1) return;
+    }
     if (!result.rows[0] || amount > result.rows[0].credits_reserved) {
       throw new RepositoryError(
         "BUDGET_EXCEEDED",

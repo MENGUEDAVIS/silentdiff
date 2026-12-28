@@ -293,7 +293,7 @@ export async function readReadingUsage(db: DbQueryClient) {
   }>(`
     SELECT count(*)::int AS calls,
       coalesce(sum(credits_actual) FILTER (WHERE status='settled'),0)::int AS used,
-      coalesce(sum(credits_reserved) FILTER (WHERE status='reserved'),0)::int AS reserved
+      coalesce(sum(credits_reserved) FILTER (WHERE status IN ('reserved','unconfirmed')),0)::int AS reserved
     FROM budget_ledger WHERE operation='reading' AND reference_id IS NULL AND status <> 'refunded'`);
   const context = credits.rows[0];
   if (!context) throw new Error("Missing reading credit totals.");
