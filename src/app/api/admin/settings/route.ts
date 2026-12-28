@@ -1,3 +1,6 @@
+import { verifyPassword } from "@/application/passwords";
+import { sessionCookie } from "@/application/request-session";
+import { hashSingleUseToken } from "@/application/tokens";
 import { readBoundedJson } from "@/application/webhook-body";
 import {
   requireAdminMutation,
@@ -120,21 +123,45 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
   const body: unknown = await readBoundedJson(request, 16 * 1024);
-  const parsed = UpdateInstanceSettingsSchema.safeParse(body);
-  if (!parsed.success) {
+  const input = UpdateInstanceSettingsSchema.extend({
+    currentPassword: z.string().min(1).optional(),
+  }).safeParse(body);
+  if (!input.success)
+    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
+  const { currentPassword, ...patch } = input.data;
+  if (!Object.keys(patch).length) {
     return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
   }
   if (auth.config.demoMode) {
     return NextResponse.json({
-      settings: updateAdminSettings(parsed.data),
+      settings: updateAdminSettings(patch),
       analytics: getAdminAnalytics(),
     });
   }
   const repository = getRuntimePostgresRepository();
   let settings;
   try {
-    settings = await repository.updateInstanceSettings(parsed.data);
+    const token = await sessionCookie(request);
+    const account = await repository.findAdminByEmail(auth.profile.email);
+    if (
+      !token ||
+      !account ||
+      account.id !== auth.profile.id ||
+      !currentPassword ||
+      !verifyPassword(currentPassword, account.passwordHash)
+    )
+      return NextResponse.json(
+        { error: "INVALID_CURRENT_PASSWORD" },
+        { status: 403 },
+      );
+    settings = await repository.updateInstanceSettings(patch, {
+      id: account.id,
+      passwordHash: account.passwordHash,
+      tokenHash: hashSingleUseToken(token),
+    });
   } catch (error) {
+    if (error instanceof RepositoryError && error.code === "NOT_FOUND")
+      return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
     if (
       error instanceof RepositoryError &&
       error.code === "ACTIVE_MONITORS_EXCEED_LIMIT"
@@ -148,8 +175,7 @@ export async function PATCH(request: Request) {
   }
 
   const pending =
-    parsed.data.killSwitchActive !== undefined ||
-    parsed.data.monthlyCreditCap !== undefined
+    patch.killSwitchActive !== undefined || patch.monthlyCreditCap !== undefined
       ? await reconcileMonitors(repository, auth.config)
       : [];
   return NextResponse.json(

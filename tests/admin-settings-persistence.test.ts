@@ -254,14 +254,20 @@ describe("production operator access and settings", () => {
       operatorRequest("http://localhost:3000/api/admin/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowPublicSignups: false }),
+        body: JSON.stringify({
+          allowPublicSignups: false,
+          currentPassword: "test passphrase",
+        }),
       }),
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith({
-      allowPublicSignups: false,
-    });
+    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith(
+      {
+        allowPublicSignups: false,
+      },
+      expect.objectContaining({ id: "admin-test" }),
+    );
     await expect(response.json()).resolves.toMatchObject({
       settings: { allowPublicSignups: false },
     });
@@ -395,10 +401,13 @@ describe("production operator access and settings", () => {
     const response = await patchAdminSettings(
       operatorRequest("https://app.example/api/admin/settings", {
         method: "PATCH",
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ ...patch, currentPassword: "test passphrase" }),
       }),
     );
-    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith(patch);
+    expect(mocks.updateInstanceSettings).toHaveBeenCalledWith(
+      patch,
+      expect.objectContaining({ id: "admin-test" }),
+    );
     await expect(response.json()).resolves.toMatchObject({
       settings: patch,
       sharedSources: [],

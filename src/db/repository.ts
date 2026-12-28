@@ -997,6 +997,7 @@ export class PostgresRepository {
 
   public async updateInstanceSettings(
     patch: UpdateInstanceSettingsInput,
+    operator?: { id: string; passwordHash: string; tokenHash: string },
   ): Promise<InstanceSettingsRecord> {
     const validated = parseOrThrow(UpdateInstanceSettingsSchema, patch);
     if (
@@ -1005,7 +1006,7 @@ export class PostgresRepository {
     ) {
       if (this.db === this.pool) {
         return this.withContextMonitorLocks([], (locked) =>
-          locked.updateInstanceSettings(validated),
+          locked.updateInstanceSettings(validated, operator),
         );
       }
       const { rows } = await this.db.query<{ active: number }>(
@@ -1019,22 +1020,37 @@ export class PostgresRepository {
       }
     }
     const result = await this.db.query<InstanceSettingsRow>(
-      `UPDATE instance_settings
+      `WITH authorized AS (
+         SELECT a.id FROM admins a JOIN admin_sessions s ON s.admin_id=a.id
+         WHERE a.id=$6 AND a.password_hash=$7 AND s.token_hash=$8 AND s.expires_at>now()
+         FOR UPDATE OF a,s
+       ), changed AS (
+       UPDATE instance_settings
        SET monthly_credit_cap = COALESCE($1, monthly_credit_cap),
            max_active_monitors = COALESCE($2, max_active_monitors),
            default_window_days = COALESCE($3, default_window_days),
            allow_public_signups = COALESCE($4, allow_public_signups),
            kill_switch_active = COALESCE($5, kill_switch_active),
            updated_at = NOW()
-       WHERE id = 1
+       WHERE id = 1 AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM authorized))
        RETURNING id, monthly_credit_cap, max_active_monitors, default_window_days,
-                 allow_public_signups, kill_switch_active, updated_at`,
+                 allow_public_signups, kill_switch_active, updated_at
+       ), logged AS (
+         INSERT INTO audit_events(actor_id,action,target_type,target_id,metadata_json)
+         SELECT authorized.id,'admin.settings_changed','instance_settings',changed.id::text,
+                jsonb_build_object('fields',$9::text[])
+         FROM authorized CROSS JOIN changed
+       ) SELECT * FROM changed`,
       [
         validated.monthlyCreditCap ?? null,
         validated.maxActiveMonitors ?? null,
         validated.defaultWindowDays ?? null,
         validated.allowPublicSignups ?? null,
         validated.killSwitchActive ?? null,
+        operator?.id ?? null,
+        operator?.passwordHash ?? null,
+        operator?.tokenHash ?? null,
+        Object.keys(validated),
       ],
     );
     const row = result.rows[0];

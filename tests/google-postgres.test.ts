@@ -1,3 +1,4 @@
+import { PATCH as editSettings } from "@/app/api/admin/settings/route";
 import { POST as adminLogin } from "@/app/api/auth/admin-login/route";
 import {
   GET as adminProfile,
@@ -227,6 +228,25 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
       (await editAdmin(request(first, { displayName: "New operator name" })))
         .status,
     ).toBe(200);
+    const changeSettings = (currentPassword?: string) =>
+      editSettings(
+        request(first, { allowPublicSignups: false, currentPassword }),
+      );
+    const log = async () =>
+      (
+        await db.query(
+          "SELECT metadata_json FROM audit_events WHERE actor_id=$1 AND action='admin.settings_changed'",
+          [operator.id],
+        )
+      ).rows;
+    expect((await changeSettings()).status).toBe(403);
+    expect((await changeSettings(random())).status).toBe(403);
+    expect(await log()).toEqual([]);
+    expect((await changeSettings(password)).status).toBe(200);
+    expect(await log()).toEqual([
+      { metadata_json: { fields: ["allowPublicSignups"] } },
+    ]);
+    await repo.updateInstanceSettings({ allowPublicSignups: true });
     const expired = await login(password);
     await db.query(
       "UPDATE admin_sessions SET expires_at=now() WHERE token_hash=$1",
@@ -242,6 +262,17 @@ describe.skipIf(!database)("Google routes and persistent accounts", () => {
     );
     expect((await adminProfile(request(first))).status).toBe(403);
     expect((await adminProfile(request(second))).status).toBe(200);
+    await expect(
+      repo.updateInstanceSettings(
+        { allowPublicSignups: false },
+        {
+          id: operator.id,
+          passwordHash: operator.passwordHash,
+          tokenHash: hashSingleUseToken(first),
+        },
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await log()).toHaveLength(1);
     const third = await login(password);
     expect(
       (
