@@ -2,6 +2,7 @@
 
 Une personne peut consulter une politique publique, poser une question sur son activité et enregistrer la réponse. La version du texte peut servir à un autre lecteur. La question, le choix du service et la réponse personnalisée restent attachés à leur contexte privé. Cette séparation guide la revue du 28 décembre 2026.
 
+- [Quatrième lot, réglages, facturation et reprise](lot-04.md)
 - [Consolidation, troisième lot et contrat Flutter](lot-03.md)
 - [Données envoyées aux modèles et fournisseurs](model-data.md)
 - [Deuxième lot et résultats](lot-02.md)

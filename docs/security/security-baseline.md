@@ -66,3 +66,14 @@ Aucune observation de cette passe ne justifie une qualification P0. Cela ne perm
 | SUIVI, documentation | Tracer les preuves et le rollback | À compléter | Dossier du lot 02 | P3, reproductibilité | Registre, matrice des flux et contrat Flutter | S3.7 | Documenté | Réviser au prochain changement de fournisseur |
 
 Contrôles finaux réussis avec `pnpm typecheck --incremental false`, `pnpm lint` et `pnpm format:check`. La suite PostgreSQL inclut les tests unitaires. Les observations AWS et les volumes de consommation du compte restent dans la note privée. Aucune certification déduite de ces mesures.
+
+## Mise à jour du lot 04
+
+| ID et domaine | Contrôle attendu | État initial | Preuve | Priorité motivée | Modification et test | Lot | État final | Limites |
+|---|---|---|---|---|---|---|---|---|
+| ADM-04 | Reconfirmer les réglages | À compléter | Contrat de profil S3 | P1, les plafonds concernent tous les comptes | 0bcb1d8, google-postgres et admin-settings-persistence | S4 | Vérifié en intégration | Autres mutations distinctes |
+| BUD-04 | Respecter un débit déclaré après interruption | Partiellement vérifié | Registre S3 | P1, risque de nouvelle dépense | d059f82, context-changes et reading-context | S4 | Vérifié avec simulations | Pas de rapprochement avec une facture |
+| MOB-04 | Afficher une page neutre hors ligne et refuser le retour privé | Partiellement vérifié | Scripts S3 | P2, appareil partagé | HTTPS, Safari simulé et rupture réseau | S4 | Vérifié sur simulateur pour ces parcours | Installation et appareil physique à vérifier |
+| OPS-04 | Traces, notifications et récupération | Partiellement vérifié | Note privée | P1, délai de détection | Contrôles administratifs et restauration synthétique | S4 | Partiellement vérifié | Livraison des notifications et reprise complète à mesurer |
+
+Le [rapport du lot 04](lot-04.md) complète les mesures historiques. Aucun déploiement de l’application.
