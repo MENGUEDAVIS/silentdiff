@@ -51,6 +51,8 @@ COPY --from=builder /app/src/fixtures ./src/fixtures
 COPY --from=builder /app/src/i18n ./src/i18n
 COPY --from=builder /app/src/worker ./src/worker
 
+# Runtime CLIs need read access even when the local build context has mode 0600.
+RUN chmod -R a+rX ./src
 USER silentdiff
 EXPOSE 3000
 

@@ -202,6 +202,7 @@ jobs:
               CONTEXT_OAUTH_CLIENT_ID: secrets.CONTEXT_OAUTH_CLIENT_ID || "",
               CONTEXT_OAUTH_CLIENT_SECRET: secrets.CONTEXT_OAUTH_CLIENT_SECRET || "",
               ENABLE_GOOGLE_OAUTH: String(secrets.ENABLE_GOOGLE_OAUTH ?? "false"),
+              GOOGLE_ANDROID_CLIENT_ID: secrets.GOOGLE_ANDROID_CLIENT_ID ?? "",
               GOOGLE_OAUTH_CLIENT_ID: secrets.GOOGLE_OAUTH_CLIENT_ID || "",
               GOOGLE_OAUTH_CLIENT_SECRET: secrets.GOOGLE_OAUTH_CLIENT_SECRET || "",
               AWS_BEARER_TOKEN_BEDROCK: secrets.AWS_BEARER_TOKEN_BEDROCK || "",
@@ -214,6 +215,15 @@ jobs:
                 !["true", "false"].includes(env.ENABLE_GOOGLE_OAUTH) ||
                 (env.ENABLE_GOOGLE_OAUTH === "true" && (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET))) {
               throw new Error("Invalid reader, Google or change detection configuration.");
+            }
+            if (env.GOOGLE_ANDROID_CLIENT_ID !== "") {
+              const googleId = /^([0-9]+)-[A-Za-z0-9_-]{1,180}\.apps\.googleusercontent\.com$/;
+              const web = googleId.exec(env.GOOGLE_OAUTH_CLIENT_ID);
+              const android = googleId.exec(env.GOOGLE_ANDROID_CLIENT_ID);
+              if (env.ENABLE_GOOGLE_OAUTH !== "true" || !web || !android ||
+                  web[1] !== android[1] || web[0] === android[0]) {
+                throw new Error("Expected separate Google Web and Android clients in the same project.");
+              }
             }
             for (const k of Object.keys(env)) {
               if (!env[k]) delete env[k];
