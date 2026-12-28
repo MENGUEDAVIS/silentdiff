@@ -142,6 +142,52 @@ describe("Context.dev change detection", () => {
     },
   );
 
+  it.each(["1", "0", null, "invalid"])(
+    "honours a receipt %s even when the payload is unreadable",
+    async (header) => {
+      const client = reader(signal(null));
+      client.fetchImpl.mockResolvedValueOnce(
+        new Response("synthetic-private-body", {
+          headers: header === null ? undefined : { "x-credits-used": header },
+        }),
+      );
+      await expect(client.reader.check(source)).rejects.toMatchObject({
+        message: "Context.dev response could not be read.",
+      });
+      if (header === "1" || header === "0")
+        expect(client.settle).toHaveBeenCalledExactlyOnceWith(Number(header));
+      else expect(client.settle).not.toHaveBeenCalled();
+      expect(client.fetchImpl).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("propagates settlement failure after a stream interruption without retrying", async () => {
+    const client = reader(signal(null));
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.error(new Error("synthetic interruption"));
+      },
+    });
+    client.fetchImpl.mockResolvedValueOnce(
+      new Response(stream, { headers: { "x-credits-used": "1" } }),
+    );
+    client.settle.mockRejectedValueOnce(new Error("ledger unavailable"));
+    await expect(client.reader.check(source)).rejects.toThrow(
+      "ledger unavailable",
+    );
+    expect(client.settle).toHaveBeenCalledExactlyOnceWith(1);
+    expect(client.fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it("keeps contradictory receipts unresolved", async () => {
+    const client = reader(
+      { ...signal(null), key_metadata: { credits_consumed: 0 } },
+      "1",
+    );
+    await expect(client.reader.check(source)).rejects.toThrow("usage metadata");
+    expect(client.settle).not.toHaveBeenCalled();
+  });
+
   it("keeps an uncertain reservation and rejects malformed responses even when charged", async () => {
     const unknown = reader(signal(null), "unknown");
     await expect(unknown.reader.check(source)).rejects.toThrow("usage");

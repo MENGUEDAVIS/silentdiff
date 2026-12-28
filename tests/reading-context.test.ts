@@ -696,6 +696,20 @@ it.each([401, 402, 403, 429])("stops after map status %i", async (status) => {
   expect(await context.extract(url)).toBeNull();
   expect(request).toHaveBeenCalledOnce();
 });
+it("settles a truncated domain map once without paying for a fallback search", async () => {
+  const request = vi.fn(
+    async () =>
+      new Response('{"urls":[', { headers: { "x-credits-used": "1" } }),
+  );
+  const { context, ledger } = setup(request);
+  expect(await context.discover(url, "appeal")).toEqual([]);
+  expect(request).toHaveBeenCalledOnce();
+  expect(ledger.reserveReadingCredits).toHaveBeenCalledOnce();
+  expect(ledger.settleWebCredits).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    1,
+  );
+});
 it("searches only after mapping fails to find a relevant document", async () => {
   const actions: string[] = [];
   const { context } = setup(async (path) => {
